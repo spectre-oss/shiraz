@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-broker"
+description = "Async ServiceBroker (~60 ops), JobScheduler, SyncScheduler, AccountStore, PendingIntent, and Receivers."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+rusqlite.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2.workspace = true
+shiraz-platform.workspace = true
+shiraz-registry.workspace = true
+shiraz-types.workspace = true
+shiraz-wire.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

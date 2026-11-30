@@ -1,0 +1,46 @@
+[package]
+name = "skia-rs-canvas"
+description = "Canvas, surface, and recording for skia-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/skia-rs-canvas"
+authors.workspace = true
+rust-version.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[features]
+default = ["std", "simd"]
+std = ["skia-rs-core/std", "skia-rs-path/std", "skia-rs-paint/std"]
+simd = []  # Enable SIMD optimizations
+codec = ["dep:skia-rs-codec"]
+text = ["dep:skia-rs-text"]
+
+[dependencies]
+skia-rs-core = { workspace = true }
+skia-rs-path = { workspace = true }
+skia-rs-paint = { workspace = true }
+skia-rs-codec = { workspace = true, optional = true }
+skia-rs-text = { workspace = true, optional = true }
+smallvec = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+# Self dev-dependency enabling the optional `codec` feature so that
+# `#[cfg(feature = "codec")]` tests (e.g. BGRA snapshot tests in
+# surface.rs) run under a standalone `cargo test -p skia-rs-canvas`, not
+# just `cargo test --workspace` (where skia-rs-ffi's `codec` feature is
+# unified in via resolver-2). No cycle: skia-rs-codec does not depend on
+# skia-rs-canvas.
+skia-rs-canvas = { path = ".", features = ["codec"] }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true

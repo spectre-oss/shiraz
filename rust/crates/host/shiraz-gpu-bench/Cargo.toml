@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# nanobench-style GPU 2D benchmark for the Shiraz Rust renderer (skia-rs-gpu OpenGL2DRenderer).
+# Methodology and JSON layout follow Google Skia's bench/nanobench.cpp (BSD-3-Clause,
+# see LICENSES/SKIA-NOTICE.txt). Runs headless (EGL surfaceless/pbuffer) on desktop and on-device.
+[package]
+name = "shiraz-gpu-bench"
+description = "nanobench-compatible GPU 2D benchmark for Shiraz."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "shiraz-gpu-bench"
+path = "src/main.rs"
+
+[dependencies]
+glow = "0.16"
+libc.workspace = true
+skia-rs-core = { path = "../../../third_party/skia-rs/crates/skia-rs-core" }
+skia-rs-gpu = { path = "../../../third_party/skia-rs/crates/skia-rs-gpu", features = ["opengl"] }
+skia-rs-paint = { path = "../../../third_party/skia-rs/crates/skia-rs-paint" }
+skia-rs-path = { path = "../../../third_party/skia-rs/crates/skia-rs-path" }

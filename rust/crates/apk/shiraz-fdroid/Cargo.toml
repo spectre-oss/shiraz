@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-fdroid"
+description = "F-Droid index-v1 PKCS#7 RSA verifier, catalog selector, and bounded SHA-256 APK fetcher."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shiraz-types.workspace = true
+shiraz-apk.workspace = true

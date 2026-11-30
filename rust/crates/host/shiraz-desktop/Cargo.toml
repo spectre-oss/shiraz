@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-desktop"
+description = "Freedesktop .desktop/icons/MIME/autostart, fallback PNG encoder, macOS .app, and Windows Start Menu launchers."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+crc32fast.workspace = true
+flate2.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+shiraz-apk.workspace = true
+shiraz-platform.workspace = true
+shiraz-types.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+tempfile.workspace = true

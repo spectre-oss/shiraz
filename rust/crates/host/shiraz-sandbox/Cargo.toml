@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-sandbox"
+description = "Unified SandboxPolicy and Linux Landlock/seccomp, macOS Seatbelt, and Win32 Job+RestrictedToken adapters."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shiraz-platform.workspace = true
+shiraz-types.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

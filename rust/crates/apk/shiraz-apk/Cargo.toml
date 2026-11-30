@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-apk"
+description = "Bounded ZIP, DEX scanner, AXML BinaryXml, resources.arsc, manifest flags, icons, ELF, and metadata (wasm32-safe)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shiraz-types.workspace = true
+shiraz-wire.workspace = true
+crc32fast.workspace = true
+flate2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

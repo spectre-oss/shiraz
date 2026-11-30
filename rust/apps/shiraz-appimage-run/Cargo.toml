@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-appimage-run"
+description = "Native SHIRAZ01 AppImage launcher replacing packaging/app_run.cpp."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shiraz-types.workspace = true
+shiraz-platform.workspace = true
+shiraz-sandbox.workspace = true

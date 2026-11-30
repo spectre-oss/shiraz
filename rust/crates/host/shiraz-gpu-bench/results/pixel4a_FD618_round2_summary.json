@@ -1,0 +1,36 @@
+{
+ "nobatch": {
+  "fill_rect_1000": 11.3022,
+  "fill_rect_alpha_200_large": 12.9122,
+  "rrect_500": 27.3465,
+  "oval_300": 16.2708,
+  "path_star_100": 6.6089,
+  "stroke_circle_200": 13.9184,
+  "lingrad_100": 5.928,
+  "icons_tinted_300": 8.2019,
+  "icons_multitex_300": 8.128,
+  "fullscreen_blit_10": 6.8452,
+  "clip_rrect_50": 8.7143,
+  "stroke_icon_matrix_200": 12.8803,
+  "convex_poly_300": 14.9195,
+  "concave_star_matrix_100": 6.5572,
+  "ui_frame_mix": 8.0289
+ },
+ "batched": {
+  "fill_rect_1000": 3.1973,
+  "fill_rect_alpha_200_large": 8.7425,
+  "rrect_500": 3.9945,
+  "oval_300": 3.4107,
+  "path_star_100": 7.1676,
+  "stroke_circle_200": 6.8768,
+  "lingrad_100": 5.928,
+  "icons_tinted_300": 2.8856,
+  "icons_multitex_300": 2.8081,
+  "fullscreen_blit_10": 8.0755,
+  "clip_rrect_50": 9.3914,
+  "stroke_icon_matrix_200": 12.1558,
+  "convex_poly_300": 2.8732,
+  "concave_star_matrix_100": 6.83,
+  "ui_frame_mix": 5.3268
+ }
+}

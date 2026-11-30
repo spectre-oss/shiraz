@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-pkg"
+description = "Unified packager for AppImage (SHIRAZ01), Flatpak, macOS .app, Windows portable/MSIX, and .deb."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shiraz-types.workspace = true
+shiraz-apk.workspace = true
+shiraz-platform.workspace = true
+shiraz-desktop.workspace = true
+shiraz-ostree.workspace = true

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-art"
+description = "ART launch command builder, runtime inputs, device profile, and WarmArtPool (SEQPACKET+SCM_RIGHTS)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+shiraz-aot.workspace = true
+shiraz-apk.workspace = true
+shiraz-platform.workspace = true
+shiraz-sandbox.workspace = true
+shiraz-types.workspace = true
+shiraz-wire.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+zip.workspace = true

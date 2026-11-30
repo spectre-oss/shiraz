@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-aot"
+description = "Persistent ART AOT cache (boot.art, framework/warm-pool/app .odex), dex2oat wrapper, and MemoryWarmer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+memmap2.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+shiraz-platform.workspace = true
+shiraz-types.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

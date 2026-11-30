@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-warm-pool-jni"
+description = "Optional C-ABI/JNI Rust implementation of libshiraz-warm-pool.so."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shiraz-types.workspace = true
+shiraz-wire.workspace = true

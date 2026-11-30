@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-session"
+description = "HostSession, host_control, ProcessControl, and foreground admission."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+shiraz-aot.workspace = true
+shiraz-apk.workspace = true
+shiraz-art.workspace = true
+shiraz-broker.workspace = true
+shiraz-desktop.workspace = true
+shiraz-platform.workspace = true
+shiraz-registry.workspace = true
+shiraz-sandbox.workspace = true
+shiraz-types.workspace = true
+shiraz-wire.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true

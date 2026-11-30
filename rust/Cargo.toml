@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[workspace]
+resolver = "2"
+members = [
+    "crates/core/shiraz-types",
+    "crates/core/shiraz-wire",
+    "crates/apk/shiraz-apk",
+    "crates/apk/shiraz-verify",
+    "crates/apk/shiraz-fdroid",
+    "crates/host/shiraz-android-fonts",
+    "crates/host/shiraz-android-process",
+    "crates/host/shiraz-gpu",
+    "crates/host/shiraz-gpu-bench",
+    "crates/host/shiraz-platform",
+    "crates/host/shiraz-sandbox",
+    "crates/host/shiraz-desktop",
+    "crates/host/shiraz-resources",
+    "crates/art/shiraz-art",
+    "crates/art/shiraz-aot",
+    "crates/art/shiraz-warm-pool-jni",
+    "crates/services/shiraz-registry",
+    "crates/services/shiraz-broker",
+    "crates/services/shiraz-session",
+    "crates/packaging/shiraz-ostree",
+    "crates/packaging/shiraz-pkg",
+    "crates/ndk/shiraz-binder",
+    "crates/ndk/shiraz-window",
+    "crates/ndk/shiraz-media",
+    "crates/ndk/shiraz-elf-loader",
+    "apps/shiraz-cli",
+    "apps/shiraz-daemon",
+    "apps/shiraz-sandbox-exec",
+    "apps/shiraz-appimage-run",
+    "apps/shiraz-web",
+]
+exclude = ["third_party/skia-rs"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+shiraz-types = { path = "crates/core/shiraz-types" }
+shiraz-wire = { path = "crates/core/shiraz-wire" }
+shiraz-apk = { path = "crates/apk/shiraz-apk" }
+shiraz-verify = { path = "crates/apk/shiraz-verify" }
+shiraz-fdroid = { path = "crates/apk/shiraz-fdroid" }
+shiraz-platform = { path = "crates/host/shiraz-platform" }
+shiraz-sandbox = { path = "crates/host/shiraz-sandbox" }
+shiraz-desktop = { path = "crates/host/shiraz-desktop" }
+shiraz-resources = { path = "crates/host/shiraz-resources" }
+shiraz-art = { path = "crates/art/shiraz-art" }
+shiraz-aot = { path = "crates/art/shiraz-aot" }
+shiraz-warm-pool-jni = { path = "crates/art/shiraz-warm-pool-jni" }
+shiraz-registry = { path = "crates/services/shiraz-registry" }
+shiraz-broker = { path = "crates/services/shiraz-broker" }
+shiraz-session = { path = "crates/services/shiraz-session" }
+shiraz-ostree = { path = "crates/packaging/shiraz-ostree" }
+shiraz-pkg = { path = "crates/packaging/shiraz-pkg" }
+shiraz-binder = { path = "crates/ndk/shiraz-binder" }
+shiraz-window = { path = "crates/ndk/shiraz-window" }
+shiraz-media = { path = "crates/ndk/shiraz-media" }
+shiraz-elf-loader = { path = "crates/ndk/shiraz-elf-loader" }
+
+# Shared third-party dependencies (Waves 1-3)
+anyhow = "1.0.105"
+clap = { version = "4.5.61", features = ["derive"] }
+crc32fast = "1.5.6"
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+image = { version = "0.25.6", default-features = false, features = ["png", "jpeg", "webp"] }
+libc = "0.2.191"
+memmap2 = "0.9.12"
+png = "0.17.16"
+rusqlite = { version = "0.43", features = ["bundled"] }
+rustix = { version = "1.1.6", features = ["fs", "mm", "net", "process", "system", "thread", "time"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+zip = { version = "2.6.1", default-features = false, features = ["deflate"] }

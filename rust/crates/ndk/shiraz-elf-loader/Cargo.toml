@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-elf-loader"
+description = "Optional C-ABI Rust ELF64 ET_DYN parser/relocator, OBB v1 footer, and guest ABI scanner."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shiraz-types.workspace = true
+shiraz-apk.workspace = true

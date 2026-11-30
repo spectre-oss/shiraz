@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-cli"
+description = "Multicall native shiraz CLI (shiraz, shiraz-ctl, shiraz-launch, shiraz-install-apk)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shiraz-types.workspace = true
+shiraz-wire.workspace = true
+shiraz-apk.workspace = true
+shiraz-verify.workspace = true
+shiraz-fdroid.workspace = true
+shiraz-platform.workspace = true
+shiraz-sandbox.workspace = true
+shiraz-desktop.workspace = true
+shiraz-registry.workspace = true
+shiraz-aot.workspace = true
+shiraz-art.workspace = true
+shiraz-broker.workspace = true
+shiraz-session.workspace = true
+clap.workspace = true
+libc.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

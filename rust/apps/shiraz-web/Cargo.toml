@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-web"
+description = "Optional native WebRTC browser streaming host replacing go-server/."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shiraz-types.workspace = true
+shiraz-wire.workspace = true
+shiraz-session.workspace = true

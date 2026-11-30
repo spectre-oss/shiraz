@@ -1,0 +1,28 @@
+{
+ "before": {
+  "fill_rect_1000": 10.4536,
+  "fill_rect_alpha_200_large": 12.9491,
+  "rrect_500": 26.7398,
+  "oval_300": 10.1026,
+  "path_star_100": 7.3083,
+  "stroke_circle_200": 8.4107,
+  "lingrad_100": 5.894,
+  "icons_tinted_300": 7.6709,
+  "fullscreen_blit_10": 6.8802,
+  "clip_rrect_50": 9.1664,
+  "ui_frame_mix": 7.8825
+ },
+ "after": {
+  "fill_rect_1000": 3.0944,
+  "fill_rect_alpha_200_large": 8.6651,
+  "rrect_500": 4.321,
+  "oval_300": 3.3064,
+  "path_star_100": 6.4926,
+  "stroke_circle_200": 7.0069,
+  "lingrad_100": 5.3779,
+  "icons_tinted_300": 2.734,
+  "fullscreen_blit_10": 6.9045,
+  "clip_rrect_50": 9.9432,
+  "ui_frame_mix": 5.0585
+ }
+}

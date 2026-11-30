@@ -1,0 +1,12 @@
+bench                           before     after  speedup   (min_ms; FD618)
+fill_rect_1000                  12.476     3.010    4.14x
+fill_rect_alpha_200_large       13.499     8.762    1.54x
+rrect_500                       27.233     4.518    6.03x
+oval_300                         9.223     3.468    2.66x
+path_star_100                    7.294     7.228    1.01x
+stroke_circle_200                7.004     9.272    0.76x
+lingrad_100                      5.334     6.041    0.88x
+icons_tinted_300                 6.971     2.735    2.55x
+fullscreen_blit_10               6.473     6.964    0.93x
+clip_rrect_50                    8.496    10.054    0.85x
+ui_frame_mix                     8.082     5.436    1.49x

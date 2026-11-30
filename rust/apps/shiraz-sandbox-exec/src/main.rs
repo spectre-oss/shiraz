@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Linux pre-exec sandbox helper replacing Python `sandbox_exec.py`.
+//!
+//! Usage:
+//!     shiraz-sandbox-exec <plan.json> -- <command...>
+
+#![forbid(unsafe_code)]
+
+use std::ffi::{OsStr, OsString};
+use std::process::{Command, ExitCode};
+
+use shiraz_sandbox::policy::LinuxExecPlan;
+
+fn run() -> ExitCode {
+    let args: Vec<OsString> = std::env::args_os().collect();
+    if args.len() < 4 || args[2] != OsStr::new("--") || args[1].is_empty() || args[3].is_empty() {
+        eprintln!("usage: shiraz-sandbox-exec <plan.json> -- <command...>");
+        return ExitCode::from(2);
+    }
+
+    let plan_raw = match std::fs::read_to_string(&args[1]) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("shiraz sandbox: failed to read plan: {err}");
+            return ExitCode::from(126);
+        }
+    };
+    let plan: LinuxExecPlan = match serde_json::from_str(&plan_raw) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("shiraz sandbox: invalid plan JSON: {err}");
+            return ExitCode::from(126);
+        }
+    };
+    if let Err(err) = plan.validate() {
+        eprintln!("shiraz sandbox: invalid plan: {err}");
+        return ExitCode::from(126);
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        use shiraz_sandbox::linux_landlock::{apply_linux_landlock, apply_no_new_privs};
+        use shiraz_sandbox::linux_seccomp::apply_linux_seccomp_no_network;
+        use shiraz_sandbox::rlimits::apply_linux_rlimits;
+
+        if let Err(err) = apply_linux_rlimits(plan.rlimit_as_bytes, plan.rlimit_nproc) {
+            eprintln!("shiraz sandbox: rlimit failed ({err})");
+            return ExitCode::from(126);
+        }
+
+        if let Err(err) = apply_linux_landlock(&plan.read_only_paths, &plan.read_write_paths) {
+            let allow_fallback = std::env::var_os("SHIRAZ_SANDBOX_ALLOW_FALLBACK").as_deref()
+                == Some(OsStr::new("1"));
+            if err.is_enosys() && allow_fallback {
+                eprintln!("SHIRAZ_SANDBOX_WARN linux-landlock-unavailable");
+                if plan.no_new_privs
+                    && let Err(nnp_err) = apply_no_new_privs()
+                {
+                    eprintln!("shiraz sandbox: prctl(PR_SET_NO_NEW_PRIVS) failed ({nnp_err})");
+                    return ExitCode::from(126);
+                }
+            } else {
+                eprintln!("shiraz sandbox: Landlock failed ({err})");
+                return ExitCode::from(126);
+            }
+        }
+
+        if plan.seccomp_deny_network
+            && let Err(err) = apply_linux_seccomp_no_network()
+        {
+            eprintln!("shiraz sandbox: seccomp network deny failed ({err})");
+            return ExitCode::from(126);
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let err = Command::new(&args[3]).args(&args[4..]).exec();
+        eprintln!("shiraz sandbox: execvp failed: {err}");
+        ExitCode::from(127)
+    }
+
+    #[cfg(not(unix))]
+    {
+        match Command::new(&args[3]).args(&args[4..]).status() {
+            Ok(status) => {
+                let code = status.code().unwrap_or(1);
+                ExitCode::from(u8::try_from(code).unwrap_or(1))
+            }
+            Err(err) => {
+                eprintln!("shiraz sandbox: spawn failed: {err}");
+                ExitCode::from(127)
+            }
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    run()
+}
