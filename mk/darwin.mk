@@ -332,7 +332,7 @@ $(MACOS_OUT)/metal_probe.o: native/darwin/metal_probe.mm include/shiraz/darwin/m
 
 # Links libshiraz-gpu like the Linux shiraz-preview (SDL_LIBS -lshiraz-gpu).
 $(MACOS_OUT)/shiraz-preview: native/main.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) build/version.hpp $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG)
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) native/main.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) native/main.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation -framework CoreFoundation
 
 # Java surface bridge loaded by dalvikvm through java.library.path.
 MACOS_JNI_HEADERS := include/shiraz/window_snapshot.hpp include/shiraz/native_window.h include/shiraz/gpu.hpp build/version.hpp $(MACOS_PRESENTATION_HEADERS)
@@ -463,7 +463,7 @@ macos-egl-shim-no-angle-test: $(MACOS_OUT)/test-egl-shim-no-angle $(MACOS_OUT)/l
 # SDL is linked statically here and its public API stays exported, so test
 # helpers bind to this SDL instance instead of linking a second copy.
 $(MACOS_OUT)/libshiraz-jni.so: native/jni_surface.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o include/shiraz/window_aspect.hpp $(MACOS_JNI_HEADERS) mk/darwin.mk $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_SDL_ARCHIVE)
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) native/jni_surface.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) native/jni_surface.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation -framework CoreFoundation
 
 $(MACOS_OUT)/libshiraz-test-input.so: tests/native/input_injector.cpp $(MACOS_OUT)/libshiraz-jni.so $(MACOS_SDL_CONFIG)
 	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) tests/native/input_injector.cpp -o $@ $(MACOS_OUT)/libshiraz-jni.so $(MACOS_RPATH)
@@ -578,9 +578,9 @@ $(MACOS_OUT)/test-media-ndk: tests/media_ndk.cpp $(MACOS_OUT)/libandroid.so
 $(MACOS_OUT)/test-sync-fence: tests/darwin/sync_fence.cpp $(MACOS_OUT)/libandroid.so
 	$(MACOS_CXX) tests/darwin/sync_fence.cpp -o $@ $(MACOS_LINK_ANDROID) -pthread
 $(MACOS_OUT)/test-presentation: tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_OUT)/.dir
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation -framework CoreFoundation
 $(MACOS_OUT)/test-live-input: tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_OUT)/.dir
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation -framework CoreFoundation
 
 # macos-build (and so macos-check) needs SDL only. libshiraz-resources links
 # libandroidfw from the ART host tree, so it is built by macos-runtime-libs.
@@ -3447,6 +3447,108 @@ $(MACOS_OUT)/m5/live-moltenvk-test: tests/darwin/live_moltenvk_test.cpp native/d
 
 macos-live-vulkan-check: macos-vulkan-deps macos-guest-vulkan-fixture $(MACOS_OUT)/m5/live-moltenvk-test $(MACOS_OUT)/libvulkan.so
 	SHIRAZ_VULKAN_ICD="$(CURDIR)/.local/lib/libMoltenVK.dylib" $(MACOS_OUT)/m5/live-moltenvk-test "$(CURDIR)/$(MACOS_OUT)/libvulkan.so" $(MACOS_GUEST_DEP_DIR)
+
+# Native Mach-O .app embedding launcher + Cocoa CFRunLoop / main-thread rule check.
+MACOS_BOOT_JARS := core-oj-hostdex.jar core-libart-hostdex.jar okhttp-hostdex.jar bouncycastle-hostdex.jar wolfssljni-hostdex.jar
+MACOS_ART_RUNTIME_LIBS := $(addprefix $(MACOS_ANDROIDFW_LIB_DIR)/,libart.so libjavacore.so libopenjdk.so libopenjdkjvm.so libnativehelper.so libwolfssljni.so)
+MACOS_LAUNCHER_BUNDLE_LIBS := \
+	$(MACOS_ART_RUNTIME_LIBS) \
+	$(MACOS_OUT)/libandroid.so \
+	$(MACOS_OUT)/libshiraz-host.so \
+	$(MACOS_OUT)/libshiraz-thread-identity.so \
+	$(MACOS_OUT)/libshiraz-bitmap.so \
+	$(MACOS_OUT)/libshiraz-sqlite.so \
+	$(MACOS_OUT)/libshiraz-gpu.so \
+	$(MACOS_OUT)/libshiraz-jni.so \
+	$(MACOS_OUT)/libshiraz-resources.so \
+	$(MACOS_OUT)/libshiraz-text.so \
+	$(MACOS_OUT)/libshiraz-path.so \
+	$(MACOS_OUT)/libshiraz-image.so \
+	$(MACOS_OUT)/libshiraz-audio.so \
+	$(MACOS_OUT)/libshiraz-playback.so \
+	$(MACOS_OUT)/libshiraz-capture.so \
+	$(MACOS_OUT)/libshiraz-speech.so \
+	$(MACOS_OUT)/libshiraz-trust.so \
+	$(MACOS_OUT)/libshiraz-power.so \
+	$(MACOS_OUT)/libshiraz-video.so \
+	$(MACOS_OUT)/libshiraz-notifications.so \
+	$(MACOS_OUT)/libshiraz-location.so \
+	$(MACOS_OUT)/libshiraz-network.so \
+	$(MACOS_OUT)/libshiraz-gles1.so \
+	$(MACOS_OUT)/libshiraz-gles2.so \
+	$(MACOS_OUT)/libEGL_shim.so \
+	$(MACOS_OUT)/libEGL.dylib \
+	$(MACOS_OUT)/libGLESv2.dylib \
+	$(MACOS_OUT)/libGLESv1_CM.dylib \
+	$(MACOS_OUT)/libshiraz-guest.so \
+	$(MACOS_OUT)/libicu.so \
+	$(MACOS_OUT)/libvulkan.so
+
+$(MACOS_OUT)/shiraz-app: packaging/macos_app_run.cpp build/version.hpp $(MACOS_OUT)/.dir
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) packaging/macos_app_run.cpp -o $@ -Wl,-rpath,@executable_path/../Frameworks -Wl,-headerpad_max_install_names -framework CoreFoundation -framework Foundation
+
+$(MACOS_OUT)/test-main-thread-rule: tests/darwin/main_thread_rule_test.cpp $(MACOS_OUT)/libshiraz-jni.so $(MACOS_OUT)/.dir
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) tests/darwin/main_thread_rule_test.cpp -o $@ $(MACOS_OUT)/libshiraz-jni.so $(MACOS_RPATH) -framework CoreFoundation -pthread
+
+.PHONY: macos-embedding-launcher-check
+macos-embedding-launcher-check: $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/test-main-thread-rule macos-runtime-libs macos-framework macos-framework-resources macos-apk-fixture scripts/build_macos_app.py
+	@rm -rf $(MACOS_OUT)/launcher-test
+	@mkdir -p $(MACOS_OUT)/launcher-test/main-thread-data/dalvik-cache $(MACOS_OUT)/launcher-test/boot $(MACOS_OUT)/launcher-test/bundled/AppData $(MACOS_OUT)/launcher-test/sidecar/AppData $(MACOS_OUT)/launcher-test/bundled-data $(MACOS_OUT)/launcher-test/sidecar-data
+	$(MACOS_OUT)/test-main-thread-rule \
+		"$(MACOS_ANDROIDFW_LIB_DIR)/libart.so" \
+		"$(subst $(eval ) ,:,$(strip $(foreach j,$(MACOS_BOOT_JARS),$(MACOS_ART_HOST)/framework/$(j))))" \
+		"$(CURDIR)/build/shiraz-framework.jar" \
+		"$(MACOS_ART_HOST)" \
+		"$(CURDIR)/$(MACOS_OUT)/launcher-test/main-thread-data" \
+		"$(CURDIR)/$(MACOS_OUT)" > $(MACOS_OUT)/launcher-test/main-thread.out 2> $(MACOS_OUT)/launcher-test/main-thread.err; \
+		status=$$?; cat $(MACOS_OUT)/launcher-test/main-thread.out; cat $(MACOS_OUT)/launcher-test/main-thread.err >&2; test $$status -eq 0
+	grep -q 'MAIN_THREAD_RULE_PASS' $(MACOS_OUT)/launcher-test/main-thread.out
+	grep -q 'SHIRAZ_MAIN_THREAD pthread_main_np=0 entry=prepareDisplay' $(MACOS_OUT)/launcher-test/main-thread.err
+	grep -q 'SHIRAZ_MAIN_THREAD pthread_main_np=1 entry=prepareDisplay' $(MACOS_OUT)/launcher-test/main-thread.err
+	@for j in $(MACOS_BOOT_JARS); do cp -f "$(MACOS_ART_HOST)/framework/$$j" "$(MACOS_OUT)/launcher-test/boot/$$j"; done
+	uv run --no-project python -c 'import hashlib, pathlib, shutil, sys; sys.path.insert(0, "src"); from shiraz.apk import inspect_apk; from shiraz.runtime import application_metadata, properties_text; apk = pathlib.Path("build/macos-apk/minimal.apk"); rep = inspect_apk(apk); m = rep["manifest"]; pkg = m["package"]; act = m["launcher_activities"][0]["target"]; app = m.get("application_class") or "android.app.Application"; sha = hashlib.sha256(apk.read_bytes()).hexdigest(); ver = pathlib.Path("VERSION").read_text().strip(); props = f"package={pkg}\napplication={app}\nactivity={act}\nsha256={sha}\nversion={ver}\n"; meta = application_metadata(m, apk, pathlib.Path("/unused-data")); meta.pop("sourceDir", None); meta.pop("dataDir", None); meta_text = properties_text(meta); [ (pathlib.Path(d, "launch.properties").write_text(props), pathlib.Path(d, "application.properties").write_text(meta_text), shutil.copyfile(apk, pathlib.Path(d, "original.apk"))) for d in ("$(MACOS_OUT)/launcher-test/bundled/AppData", "$(MACOS_OUT)/launcher-test/sidecar/AppData") ]'
+	python3 scripts/build_macos_app.py \
+		--executable $(MACOS_OUT)/shiraz-app \
+		--output $(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app \
+		--name ShirazLauncherTest \
+		--bundle-id org.shiraz.test.launcher \
+		$(foreach lib,$(MACOS_LAUNCHER_BUNDLE_LIBS),--lib $(lib)) \
+		--search-dir $(MACOS_ANDROIDFW_LIB_DIR) \
+		--search-dir $(MACOS_OUT) \
+		--search-dir $(CURDIR)/.local/lib \
+		--search-dir $(CURDIR)/.local/lib/angle \
+		--resource $(MACOS_OUT)/launcher-test/boot \
+		--resource build/shiraz-framework.jar \
+		--resource build/framework-res/framework-res.apk \
+		--resource .local/share/shiraz/fonts \
+		--resource $(MACOS_OUT)/launcher-test/bundled/AppData
+	codesign --verify --deep --strict $(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app
+	test "$$($(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --version)" = "Shiraz $$(cat VERSION)"
+	$(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --diagnose | grep -q 'SHIRAZ_MACOS_APP_LAUNCHER mode=bundled pthread_main_np=1'
+	if DYLD_INSERT_LIBRARIES=/usr/lib/libSystem.B.dylib $(MACOS_OUT)/shiraz-app --diagnose 2>$(MACOS_OUT)/launcher-test/dyld-refuse.err; then exit 1; fi
+	grep -q 'DYLD_INSERT_LIBRARIES' $(MACOS_OUT)/launcher-test/dyld-refuse.err
+	if DYLD_INSERT_LIBRARIES=/usr/lib/libSystem.B.dylib $(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --diagnose | grep -q 'DYLD_INSERT_LIBRARIES'; then exit 1; fi
+	$(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --headless --frames 2 --width 96 --height 160 --data-dir $(CURDIR)/$(MACOS_OUT)/launcher-test/bundled-data > $(MACOS_OUT)/launcher-test/bundled.out 2> $(MACOS_OUT)/launcher-test/bundled.err || { cat $(MACOS_OUT)/launcher-test/bundled.err; exit 1; }
+	grep -q 'SHIRAZ_WINDOW backend=dummy' $(MACOS_OUT)/launcher-test/bundled.err
+	python3 scripts/build_macos_app.py \
+		--executable $(MACOS_OUT)/shiraz-app \
+		--output $(MACOS_OUT)/launcher-test/sidecar/ShirazLauncherTest.app \
+		--name ShirazLauncherTest \
+		--bundle-id org.shiraz.test.launcher.sidecar \
+		$(foreach lib,$(MACOS_LAUNCHER_BUNDLE_LIBS),--lib $(lib)) \
+		--search-dir $(MACOS_ANDROIDFW_LIB_DIR) \
+		--search-dir $(MACOS_OUT) \
+		--search-dir $(CURDIR)/.local/lib \
+		--search-dir $(CURDIR)/.local/lib/angle \
+		--resource $(MACOS_OUT)/launcher-test/boot \
+		--resource build/shiraz-framework.jar \
+		--resource build/framework-res/framework-res.apk \
+		--resource .local/share/shiraz/fonts
+	codesign --verify --deep --strict $(MACOS_OUT)/launcher-test/sidecar/ShirazLauncherTest.app
+	$(MACOS_OUT)/launcher-test/sidecar/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --diagnose | grep -q 'SHIRAZ_MACOS_APP_LAUNCHER mode=sidecar pthread_main_np=1'
+	$(MACOS_OUT)/launcher-test/sidecar/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --headless --frames 2 --width 96 --height 160 --data-dir $(CURDIR)/$(MACOS_OUT)/launcher-test/sidecar-data > $(MACOS_OUT)/launcher-test/sidecar.out 2> $(MACOS_OUT)/launcher-test/sidecar.err || { cat $(MACOS_OUT)/launcher-test/sidecar.err; exit 1; }
+	grep -q 'SHIRAZ_WINDOW backend=dummy' $(MACOS_OUT)/launcher-test/sidecar.err
+	@echo "MACOS_EMBEDDING_LAUNCHER_PASS"
 
 
 

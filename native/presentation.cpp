@@ -11,6 +11,7 @@
 #if defined(__APPLE__)
 #include "shiraz/darwin/metal_probe.hpp"
 #include "shiraz/frame_export.hpp"
+#include <CoreFoundation/CoreFoundation.h>
 #endif
 #if defined(_WIN32)
 #include "shiraz/win32/d3d11_probe.hpp"
@@ -1280,6 +1281,15 @@ void present(const Surface& initial, const std::string& title, int frames,
                 throw std::runtime_error("Cannot enqueue live input");
             std::cerr << "SHIRAZ_LIVE_INPUT " << ++liveSequence << " queued\n";
         }
+#if defined(__APPLE__)
+        // Pump main-thread CoreFoundation sources/timers on the SDL presentation loop.
+        for (int cfIter = 0; cfIter < 16; ++cfIter) {
+            if (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.0, true) !=
+                kCFRunLoopRunHandledSource) {
+                break;
+            }
+        }
+#endif
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID)) {
