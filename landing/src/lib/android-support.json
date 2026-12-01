@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-24",
+  "updated": "2026-12-01",
   "note": "Maintained subsystem notes describe bounded development support. Partial never means a whole subsystem is complete. Shared framework rows do not certify every host backend.",
   "areas": [
     {
@@ -45,7 +45,7 @@
       "scope": "Shared framework",
       "status": "Partial",
       "verification": "App and component tests",
-      "notes": "Host SQLite, CursorWindow, MergeCursor, CursorJoiner, SQLiteQueryBuilder and SQLiteRawStatement are exercised; every Android SQLite edge case is not established.",
+      "notes": "Host SQLite, CursorWindow, MergeCursor, CursorJoiner, SQLiteQueryBuilder and SQLiteRawStatement are exercised, including lock-free isReadOnly/inTransaction checks and bounded shutdown disposal fixing Room ProcessLock AB-BA deadlock; every Android SQLite edge case is not established.",
       "evidence": "docs/tested.md"
     },
     {
@@ -126,7 +126,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "App and component tests",
-      "notes": "Opt-in guest loader (SHIRAZ_GUEST_LOADER=1) boots OsmAnd+ (7 native libs, 4,090 TPIDR rewrites, live Tehran vector maps, turn-by-turn pedestrian routing & 468 MB HTTPS downloads), F-Droid v2.0.2, Math (2 ARM64 libs), and Telegram (18 constructors, JNI_OnLoad), adds pinned MoltenVK v1.4.2 live Metal Vulkan 1.4.357 + Darwin guest libvulkan.so AAPCS64 thunks, powl/sqrtl, property read callbacks, dynamic library admission, and unified 16 KB page-size policy. M5 strict hardened-runtime signing gate and full syscall coverage remain open.",
+      "notes": "Opt-in guest loader (SHIRAZ_GUEST_LOADER=1) boots OsmAnd+ (7 native libs, 4,090 TPIDR rewrites, live Tehran vector maps, turn-by-turn pedestrian routing & 468 MB HTTPS downloads), F-Droid v2.0.2, Math (2 ARM64 libs), and Telegram (18 constructors, JNI_OnLoad), adds pinned MoltenVK v1.4.2 (unknown-layer guard, live Metal Vulkan 1.4.357 + Darwin guest libvulkan.so AAPCS64 thunks), 10-function __system_property_* layout, powl/sqrtl, dynamic library admission, and unified 16 KB page-size policy. M5 strict hardened-runtime signing gate and full syscall coverage remain open.",
       "evidence": "docs/macos_final_goal.md"
     },
     {
@@ -153,7 +153,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "Native and app tests",
-      "notes": "UNUserNotificationCenter notifications, CoreLocation wired into Android LocationManager, 120 Hz CVDisplayLink hardware vsync pacing, zero-copy IOSurface swapchain, SurfaceTexture, AHardwareBuffer EGLImage & EGL_ANDROID_native_fence_sync (MTLSharedEvent), Security.framework TLS trust (32/32 wolfJSSE/OkHttp + OsmAnd+ HTTPS fetch), AVFoundation speech voices, App Nap guard, Cocoa live-resize events, Retina 2x/fractional pointer mapping, Cmd-to-Ctrl shortcuts and trackpad pinch/touch filtering are verified on Apple Silicon; interactive TCC prompts in end-user apps remain under test.",
+      "notes": "UNUserNotificationCenter notifications, CoreLocation wired into Android LocationManager, 120 Hz CVDisplayLink hardware vsync pacing, ANGLE-Metal CAMetalLayer reporting, GLES1 gap diagnostics, GPU-producer ImageReader, zero-copy IOSurface swapchain, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & EGL_ANDROID_native_fence_sync (MTLSharedEvent), Security.framework TLS trust (32/32 wolfJSSE/OkHttp + OsmAnd+ HTTPS fetch), AVFoundation speech voices, App Nap guard, primordial Cocoa main-thread rule, live-resize events, Retina 2x/fractional pointer mapping, Cmd-to-Ctrl shortcuts and trackpad pinch/touch filtering are verified on Apple Silicon; interactive TCC prompts in end-user apps remain under test.",
       "evidence": "docs/macos_final_goal.md"
     },
     {
@@ -162,7 +162,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "macOS build and bundle tests",
-      "notes": "Builds self-contained signed Shiraz.app bundles with hardened runtime, allow-jit and optional --sandbox App Sandbox entitlements, @rpath library closure and generated .icns icons, plus browser Go/WASM .app sidecar zip packaging (keeping signed Shiraz.app byte-for-byte untouched beside AppData/) and SwiftUI Launcher default-on Seatbelt + MoltenVK ICD wiring; notarized release distribution is not yet published.",
+      "notes": "Builds native Mach-O shiraz-app embedding launcher + self-contained signed Shiraz.app bundles with hardened runtime, allow-jit and optional --sandbox App Sandbox entitlements, @rpath library closure and generated .icns icons, plus browser Go/WASM .app sidecar zip packaging (keeping signed Shiraz.app byte-for-byte untouched beside AppData/) and SwiftUI Launcher default-on Seatbelt + MoltenVK ICD wiring; notarized release distribution is not yet published.",
       "evidence": "docs/macos_final_goal.md"
     },
     {

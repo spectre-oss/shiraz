@@ -7,7 +7,7 @@
       "name": "OsmAnd",
       "framework": "Android framework + JNI",
       "status": "Partial",
-      "observed": "Live 2026-11-23–24 macOS ARM64 Metal/ANGLE walkthrough of OsmAnd+ rendered native vector maps (with Persian RTL labels), ran offline search (185 results), completed turn-by-turn pedestrian routing & navigation (maneuver countdown, live GPS updates, TTS prompts, arrival), downloaded offline maps over HTTPS (World_basemap.obf 468 MB & altitude data), resized portrait ↔ landscape, and persisted zoom across restart (9.42 s WarmArtPool standby reuse / 9.84 s warm first present). Earlier Linux runs also reached maps, drawer, and route details.",
+      "observed": "Live 2026-11-23–24 macOS ARM64 Metal/ANGLE walkthrough of OsmAnd+ rendered native vector maps (with Persian RTL labels), ran offline search (185 results), completed turn-by-turn pedestrian routing & navigation (maneuver countdown, live GPS updates, TTS prompts, arrival), downloaded offline maps over HTTPS (World_basemap.obf 468 MB & altitude data), resized portrait ↔ landscape, and persisted zoom across restart; 2026-12-01 startup benchmark (scripts/benchmark_startup.py) measured 12,768.45 ms cold / 13,176.46 ms warm / 8,133.42 ms WarmArtPool first-frame medians (0/6 failures). Earlier Linux runs also reached maps, drawer, and route details.",
       "limitations": "Building libart-compiler.so for ART JIT (beyond MAP_JIT code cache/remap/fault primitives), M5 hardened-runtime signing gates, and Linux/Waydroid visual parity comparison remain open.",
       "source": "tested.md"
     },
@@ -18,8 +18,8 @@
       "version": "2.0.2",
       "framework": "Android framework + JNI",
       "status": "Partial",
-      "observed": "Live 2026-11-24 macOS ARM64 Metal/ANGLE walkthrough of F-Droid v2.0.2 (Jetpack Compose + WorkManager + Room SQLite) rendered Material 3 Discover, Search, My apps, and Repositories screens, switched to two-pane tablet landscape (left navigation rail + detail pane) and back to portrait, and triggered RepoUpdateWorker on Fetch repositories.",
-      "limitations": "Full index-v2 repository ingestion did not finish within 50 s under -Xint, clean exit waits on background coroutine threads, and APK installation via F-Droid remains unverified.",
+      "observed": "Live 2026-11-24 macOS ARM64 Metal/ANGLE walkthrough of F-Droid v2.0.2 (Jetpack Compose + WorkManager + Room SQLite) rendered Material 3 Discover, Search, My apps, and Repositories screens, switched to two-pane tablet landscape (left navigation rail + detail pane) and back to portrait, and triggered RepoUpdateWorker on Fetch repositories. On 2026-12-01, fixing the Room ProcessLock/SQLiteDatabase AB-BA deadlock yielded clean rc=0 exits on fresh and persisted runs, with 10,311.62 ms cold / 4,518.43 ms warm / 2,632.24 ms WarmArtPool first-frame medians.",
+      "limitations": "Full index-v2 repository ingestion did not finish within 50 s under -Xint (abrupt external kills mid-sync can still leave WAL files), and APK installation via F-Droid remains unverified.",
       "source": "tested.md"
     },
     {
@@ -163,7 +163,7 @@
       "version": "1.3.3",
       "framework": "Android framework",
       "status": "Partial",
-      "observed": "Upstream 1.3.3 renders the board; pointer swipes move tiles, two 2 tiles merge into 4 and score increases. Landscape relayout works; board, score and high score survive a clean restart. On macOS Apple Silicon, wired WarmArtPool standby reuse launches in 402 ms vs 1,072 ms direct (2.67× faster).",
+      "observed": "Upstream 1.3.3 renders the board; pointer swipes move tiles, two 2 tiles merge into 4 and score increases. Landscape relayout works; board, score and high score survive a clean restart. On macOS Apple Silicon (Metal/skia-ganesh, scripts/benchmark_startup.py 2026-12-01), first-frame medians are 3,505.3 ms cold, 2,181.64 ms warm, and 413.87 ms (min 380.63 ms) via WarmArtPool standby reuse.",
       "limitations": "A dismissible Google Play Services warning appears on startup and activity recreation. Long games, reaching 2048, Play services features and the current Google Play build remain unverified.",
       "source": "tested.md"
     },
