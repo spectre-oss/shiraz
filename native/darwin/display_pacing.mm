@@ -15,7 +15,10 @@
 #import <Security/Security.h>
 
 #if defined(__APPLE__)
+#import <dispatch/dispatch.h>
 #include <atomic>
+#include <memory>
+#include <mutex>
 #endif
 #include <cerrno>
 #if defined(__APPLE__)
@@ -222,5 +225,77 @@ std::size_t darwin_speech_voice_count() {
         return voices ? static_cast<std::size_t>([voices count]) : 0;
     }
 }
+#if defined(__APPLE__)
+
+int darwin_speech_synthesize_probe(const char* text, std::uint32_t* outFrames,
+                                   double* outSampleRate) {
+    if (outFrames)
+        *outFrames = 0;
+    if (outSampleRate)
+        *outSampleRate = 0.0;
+    if (!text || !*text)
+        return -EINVAL;
+    @autoreleasepool {
+        if (darwin_speech_voice_count() == 0)
+            return -ENODEV;
+        NSString* nsText = [NSString stringWithUTF8String:text];
+        if (!nsText)
+            return -EINVAL;
+        AVSpeechSynthesizer* synth = [[AVSpeechSynthesizer alloc] init];
+        AVSpeechUtterance* utterance = [AVSpeechUtterance speechUtteranceWithString:nsText];
+        if (!synth || !utterance)
+            return -ENODEV;
+
+        struct SynthState {
+            std::mutex mutex;
+            std::uint32_t frames = 0;
+            double sampleRate = 0.0;
+        };
+        auto state = std::make_shared<SynthState>();
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        if (!sem)
+            return -ENOMEM;
+
+        auto signaledFlag = std::make_shared<std::atomic<bool>>(false);
+
+        [synth writeUtterance:utterance
+             toBufferCallback:^(AVAudioBuffer* buffer) {
+               if ([buffer isKindOfClass:[AVAudioPCMBuffer class]]) {
+                   AVAudioPCMBuffer* pcm = static_cast<AVAudioPCMBuffer*>(buffer);
+                   const std::uint32_t n = static_cast<std::uint32_t>(pcm.frameLength);
+                   if (n > 0) {
+                       std::lock_guard<std::mutex> lock(state->mutex);
+                       state->frames += n;
+                       if (state->sampleRate == 0.0 && pcm.format && pcm.format.sampleRate > 0.0)
+                           state->sampleRate = pcm.format.sampleRate;
+                       return;
+                   }
+               }
+               if (!signaledFlag->exchange(true, std::memory_order_acq_rel))
+                   dispatch_semaphore_signal(sem);
+             }];
+
+        const dispatch_time_t deadline =
+            dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(3LL * NSEC_PER_SEC));
+        const long waitRc = dispatch_semaphore_wait(sem, deadline);
+        [synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+
+        std::uint32_t frames = 0;
+        double rate = 0.0;
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            frames = state->frames;
+            rate = state->sampleRate;
+        }
+        if (outFrames)
+            *outFrames = frames;
+        if (outSampleRate)
+            *outSampleRate = rate;
+        if (frames > 0 && rate > 0.0)
+            return 0;
+        return waitRc != 0 ? -ETIMEDOUT : -ENODEV;
+    }
+}
+#endif
 
 } // namespace shiraz

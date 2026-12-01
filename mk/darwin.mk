@@ -1579,11 +1579,17 @@ macos-audio-check: macos-audio-deps $(MACOS_OUT)/test-audio $(MACOS_OUT)/test-au
 	$(MACOS_OUT)/test-audio
 macos-runtime-libs: $(MACOS_OUT)/libshiraz-audio.so
 
-.PHONY: macos-sensor-check
+.PHONY: macos-sensor-check macos-keystore-smoke
 macos-sensor-check: macos-framework
 	mkdir -p $(MACOS_OUT)/sensor-smoke/classes
 	javac --release 8 -cp build/framework/classes -d $(MACOS_OUT)/sensor-smoke/classes tests/java/SensorDiscoverySmoke.java
 	java -cp $(MACOS_OUT)/sensor-smoke/classes:build/framework/classes SensorDiscoverySmoke $(MACOS_OUT)/sensor-smoke
+
+macos-keystore-smoke: macos-framework
+	rm -rf $(MACOS_OUT)/keystore-smoke && mkdir -p $(MACOS_OUT)/keystore-smoke/classes $(MACOS_OUT)/keystore-smoke/data
+	$(MACOS_JAVAC) --release 8 -Xlint:-options -cp build/framework/classes -d $(MACOS_OUT)/keystore-smoke/classes tests/java/KeyStoreSmoke.java
+	$(MACOS_JAVA) -cp $(MACOS_OUT)/keystore-smoke/classes:build/framework/classes KeyStoreSmoke $(MACOS_OUT)/keystore-smoke/data
+	$(MACOS_JAVA) -cp $(MACOS_OUT)/keystore-smoke/classes:build/framework/classes KeyStoreSmoke $(MACOS_OUT)/keystore-smoke/data reopen
 
 $(MACOS_OUT)/m5/lifecycle-sanitized: tests/darwin/guest/lifecycle_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
 	mkdir -p $(dir $@)

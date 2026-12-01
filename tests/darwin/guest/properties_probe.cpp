@@ -106,10 +106,18 @@ int main() {
         invoke(read_callback_fn,
                {number(readable_handle), number(reinterpret_cast<uintptr_t>(read_cb)),
                 number(reinterpret_cast<uintptr_t>(read_cb_cookie))});
+#if defined(__APPLE__)
+        const uint32_t expected_serial = (uint32_t(expected->second.size()) << 24) | 1u;
+        require(read_cb_calls == 1 && read_cb_name == expected->first &&
+                    read_cb_value == expected->second && read_cb_serial == expected_serial &&
+                    errno == EBUSY && *guest_errno_location() == 73,
+                "__system_property_read_callback delivers name/value/serial");
+#else
         require(read_cb_calls == 1 && read_cb_name == expected->first &&
                     read_cb_value == expected->second && read_cb_serial == 0 && errno == EBUSY &&
                     *guest_errno_location() == 73,
                 "__system_property_read_callback delivers name/value/serial");
+#endif
         invoke(read_callback_fn, {number(1), number(reinterpret_cast<uintptr_t>(read_cb)),
                                   number(reinterpret_cast<uintptr_t>(read_cb_cookie))});
         invoke(read_callback_fn, {number(readable_handle), number(1),
@@ -144,6 +152,44 @@ int main() {
             }
         }
         require(rejected == 3, "invalid property namespaces rejected");
+#if defined(__APPLE__)
+        auto init_fn = address("__system_properties_init");
+        auto find_fn = address("__system_property_find");
+        auto serial_fn = address("__system_property_serial");
+        auto area_serial_fn = address("__system_property_area_serial");
+        auto set_fn = address("__system_property_set");
+        require(exports.size() == 10, "all 10 __system_property_* symbols exported");
+        require(invoke(init_fn, {}).result_integers[0] == 0, "__system_properties_init returns 0");
+        auto pi_sdk = invoke(find_fn, {number(reinterpret_cast<uintptr_t>("ro.build.version.sdk"))})
+                          .result_integers[0];
+        require(pi_sdk != 0, "__system_property_find locates existing property");
+        require(invoke(find_fn, {number(reinterpret_cast<uintptr_t>("no.such.property"))})
+                        .result_integers[0] == 0,
+                "__system_property_find returns null for missing property");
+        require(invoke(find_fn, {number(0)}).result_integers[0] == 0,
+                "__system_property_find returns null for null pointer");
+        // Verify Bionic prop_info struct layout directly in guest-visible memory.
+        const auto* pi_bytes = reinterpret_cast<const uint8_t*>(pi_sdk);
+        uint32_t mem_serial = 0;
+        std::memcpy(&mem_serial, pi_bytes, sizeof(mem_serial));
+        require(mem_serial == ((uint32_t(2) << 24) | 1u), "Bionic prop_info serial at offset 0");
+        require(std::strcmp(reinterpret_cast<const char*>(pi_bytes + 4), "27") == 0,
+                "Bionic prop_info value at offset 4");
+        require(std::strcmp(reinterpret_cast<const char*>(pi_bytes + 96), "ro.build.version.sdk") ==
+                    0,
+                "Bionic prop_info name at offset 96");
+        require(uint32_t(invoke(serial_fn, {number(pi_sdk)}).result_integers[0]) == mem_serial,
+                "__system_property_serial matches prop_info serial");
+        require(uint32_t(invoke(serial_fn, {number(1)}).result_integers[0]) == 0,
+                "__system_property_serial rejects invalid handle");
+        require(uint32_t(invoke(area_serial_fn, {}).result_integers[0]) == 1u,
+                "__system_property_area_serial returns monotonic nonzero serial");
+        auto set_rc = invoke(set_fn, {number(reinterpret_cast<uintptr_t>("ro.test")),
+                                      number(reinterpret_cast<uintptr_t>("val"))})
+                          .result_integers[0];
+        require(int32_t(set_rc) == -1 && *guest_errno_location() == errno_to_guest(EACCES),
+                "__system_property_set denies writes with EACCES");
+#endif
         std::puts("M5_PROPERTIES_PASS profile=27 guest_abi=arm64-v8a missing=empty length=91 "
                   "rejected=3 errno_preserved=1");
     } catch (const std::exception& error) {

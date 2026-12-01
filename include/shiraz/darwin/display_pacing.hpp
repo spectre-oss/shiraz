@@ -35,5 +35,13 @@ std::size_t darwin_trust_anchor_count();
 
 // Queries macOS AVFoundation AVSpeechSynthesisVoice voice catalog count.
 std::size_t darwin_speech_voice_count();
+#if defined(__APPLE__)
+
+// Probes AVSpeechSynthesizer buffer synthesis via writeUtterance:toBufferCallback:
+// up to a 3-second timeout. Returns 0 when audio buffers are delivered, or
+// -ETIMEDOUT / -ENODEV if headless synthesis is unavailable.
+int darwin_speech_synthesize_probe(const char* text, std::uint32_t* outFrames,
+                                   double* outSampleRate);
+#endif
 
 } // namespace shiraz

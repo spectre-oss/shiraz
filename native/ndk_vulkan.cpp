@@ -176,6 +176,32 @@ const HostVulkanLoader& host_loader() {
     static HostVulkanLoader loader;
     return loader;
 }
+#if defined(__APPLE__)
+bool darwin_host_has_layer(const HostVulkanLoader& loader, const char* layerName) {
+    if (!layerName || !*layerName) {
+        return true;
+    }
+    auto fn = loader.instanceProc<PFN_vkEnumerateInstanceLayerProperties>(
+        nullptr, "vkEnumerateInstanceLayerProperties");
+    if (!fn) {
+        return false;
+    }
+    uint32_t count = 0;
+    if (fn(&count, nullptr) != VK_SUCCESS || count == 0) {
+        return false;
+    }
+    std::vector<VkLayerProperties> layers(count);
+    if (fn(&count, layers.data()) != VK_SUCCESS) {
+        return false;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        if (std::strcmp(layers[i].layerName, layerName) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
 
 struct AndroidSurfaceRecord {
     VkInstance instance = nullptr;
@@ -517,6 +543,12 @@ VkResult vkEnumerateInstanceExtensionProperties(const char* pLayerName, uint32_t
     }
     const auto& loader = host_loader();
     if (pLayerName && *pLayerName) {
+#if defined(__APPLE__)
+        if (!darwin_host_has_layer(loader, pLayerName)) {
+            *pPropertyCount = 0;
+            return VK_ERROR_LAYER_NOT_PRESENT;
+        }
+#endif
         if (auto fn = loader.instanceProc<PFN_vkEnumerateInstanceExtensionProperties>(
                 nullptr, "vkEnumerateInstanceExtensionProperties")) {
             return fn(pLayerName, pPropertyCount, pProperties);
@@ -716,6 +748,12 @@ VkResult vkEnumerateDeviceExtensionProperties(VkPhysicalDevice physicalDevice,
     }
     const auto& loader = host_loader();
     if (pLayerName && *pLayerName) {
+#if defined(__APPLE__)
+        if (!darwin_host_has_layer(loader, pLayerName)) {
+            *pPropertyCount = 0;
+            return VK_ERROR_LAYER_NOT_PRESENT;
+        }
+#endif
         if (auto fn = load_dlsym<PFN_vkEnumerateDeviceExtensionProperties>(
                 loader.handle, "vkEnumerateDeviceExtensionProperties")) {
             return fn(physicalDevice, pLayerName, pPropertyCount, pProperties);
