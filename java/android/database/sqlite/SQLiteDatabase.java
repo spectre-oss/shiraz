@@ -217,7 +217,7 @@ public final class SQLiteDatabase extends SQLiteClosable {
     public long setMaximumSize(long bytes) { if (bytes < 0) throw new IllegalArgumentException("Negative size"); long page = getPageSize(); return scalar("PRAGMA max_page_count=" + (bytes / page + (bytes % page == 0 ? 0 : 1))) * page; }
     public boolean needUpgrade(int version) { return getVersion() < version; }
     public boolean isOpen() { return !disposed; }
-    public boolean isReadOnly() { live(); return readOnly; }
+    public boolean isReadOnly() { if (disposed) throw new IllegalStateException("Database is closed"); return readOnly; }
     public String getPath() { return path; }
     public List<Pair<String, String>> getAttachedDbs() {
         if (!isOpen()) return null;
@@ -233,7 +233,7 @@ public final class SQLiteDatabase extends SQLiteClosable {
     public boolean isWriteAheadLoggingEnabled() { try (SQLiteStatement statement = compileStatement("PRAGMA journal_mode")) { walConfigured = "wal".equalsIgnoreCase(statement.simpleQueryForString()); return walConfigured; } }
     public void setLocale(Locale locale) { throw new UnsupportedOperationException("Localized SQLite collations are not implemented"); }
     public void setMaxSqlCacheSize(int size) { live(); if (size > 100 || size < 0) throw new IllegalStateException("expected value between 0 and 100"); }
-    public boolean inTransaction() { live(); return !transactions.get().isEmpty() || manual.get(); }
+    public boolean inTransaction() { if (disposed) throw new IllegalStateException("Database is closed"); return !transactions.get().isEmpty() || manual.get(); }
     public boolean isDbLockedByCurrentThread() { return lock.isHeldByCurrentThread(); }
     public boolean isDbLockedByOtherThreads() { return lock.isLocked() && !lock.isHeldByCurrentThread(); }
     public void beginTransaction() { begin("BEGIN EXCLUSIVE", null); }
@@ -271,9 +271,25 @@ public final class SQLiteDatabase extends SQLiteClosable {
         if (failure instanceof RuntimeException) throw (RuntimeException)failure; if (failure instanceof Error) throw (Error)failure; if (failure != null) throw new SQLiteException(failure.toString());
     }
     private void dispose() { lock.lock(); try { disposed = true; long owned = handle.getAndSet(0); try { if (owned != 0) NativeSqlite.close(owned); } finally { guard.close(); synchronized (ACTIVE) { ACTIVE.remove(this); } } } finally { lock.unlock(); } }
+    private void disposeForShutdown() {
+        boolean locked = false;
+        try { locked = lock.tryLock(2000L, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        try {
+            disposed = true;
+            if (locked) {
+                long owned = handle.getAndSet(0);
+                if (owned != 0) NativeSqlite.close(owned);
+            }
+        } finally {
+            guard.close();
+            synchronized (ACTIVE) { ACTIVE.remove(this); }
+            if (locked) lock.unlock();
+        }
+    }
     @Override protected void onAllReferencesReleased() { dispose(); }
     @Override protected void finalize() throws Throwable { try { if (guard != null) { guard.warnIfOpen(); dispose(); } } finally { super.finalize(); } }
-    public static void shirazShutdown() { SQLiteDatabase[] active; synchronized (ACTIVE) { active = ACTIVE.toArray(new SQLiteDatabase[0]); } for (SQLiteDatabase database : active) database.dispose(); }
+    public static void shirazShutdown() { SQLiteDatabase[] active; synchronized (ACTIVE) { active = ACTIVE.toArray(new SQLiteDatabase[0]); } for (SQLiteDatabase database : active) database.disposeForShutdown(); }
     public static boolean deleteDatabase(File file) { boolean existed = false, success = true; for (String suffix : new String[]{"", "-journal", "-wal", "-shm"}) { File part = new File(file.getPath() + suffix); if (part.exists()) { existed = true; success &= part.delete(); } } return existed && success; }
 
     public static SQLiteDatabase openDatabase(File path, OpenParams openParams) {

@@ -219,10 +219,12 @@ macos-os-primitives-check: $(MACOS_OUT)/os-primitives-test
 $(MACOS_OUT)/m5/libsqlite-exception-fixture.so: tests/darwin/sqlite_exception_fixture.cpp native/sqlite.cpp
 	mkdir -p $(dir $@)
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -std=c++17 -Wall -Wextra -Werror -fPIC $(MACOS_DYLIB) $< -o $@ -lsqlite3 -pthread
-.PHONY: macos-sqlite-exception-check
+.PHONY: macos-sqlite-exception-check macos-sqlite-deadlock-smoke
 macos-sqlite-exception-check: macos-framework $(MACOS_OUT)/m5/libsqlite-exception-fixture.so
 	uv run --no-project python scripts/java_framework_smoke.py SqliteExceptionMappingSmoke --marker SQLITE_EXCEPTION_MAPPING_PASS
-macos-check: macos-sqlite-exception-check
+macos-sqlite-deadlock-smoke: macos-framework macos-jvm-native $(MACOS_OUT)/libshiraz-sqlite.so
+	uv run --no-project python scripts/java_framework_smoke.py SQLiteDeadlockSmoke --marker SQLITE_DEADLOCK_PASS
+macos-check: macos-sqlite-exception-check macos-sqlite-deadlock-smoke
 
 # libandroidfw's install name is @rpath/libandroidfw.so; the absolute rpath
 # resolves it (and its @rpath libbase/libutils/... siblings) in-tree, and
