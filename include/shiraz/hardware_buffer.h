@@ -24,5 +24,12 @@ int shiraz_hardware_buffer_export(AHardwareBuffer*, uint32_t* format, uint32_t* 
 #if defined(__APPLE__)
 // Returns a retained IOSurfaceRef (+1, release via CFRelease / shiraz_mtl_release) or nullptr.
 void* shiraz_hardware_buffer_iosurface(const AHardwareBuffer*);
+// Exports a Mach port send right referencing the underlying IOSurface (+1 send right; caller
+// releases via mach_port_deallocate). Returns 0 on success or -errno on failure.
+int shiraz_hardware_buffer_export_mach_port(const AHardwareBuffer* buffer, uint32_t* outPort);
+// Imports an AHardwareBuffer backed by the IOSurface referenced by machPort, validating
+// width, height, and pixel format against desc. Caller keeps ownership of machPort.
+int shiraz_hardware_buffer_import_mach_port(uint32_t machPort, const AHardwareBuffer_Desc* desc,
+                                            AHardwareBuffer** outBuffer);
 #endif
 }

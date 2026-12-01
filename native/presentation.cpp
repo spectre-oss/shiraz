@@ -12,6 +12,8 @@
 #include "shiraz/darwin/metal_probe.hpp"
 #include "shiraz/frame_export.hpp"
 #include <CoreFoundation/CoreFoundation.h>
+#include <SDL_syswm.h>
+#include <cstdint>
 #endif
 #if defined(_WIN32)
 #include "shiraz/win32/d3d11_probe.hpp"
@@ -909,6 +911,27 @@ void present(const Surface& initial, const std::string& title, int frames,
               << " requested=" << rendererMode << " refresh_hz=" << initialRefreshHz << "\n";
     if (rendererInfo.flags & SDL_RENDERER_ACCELERATED)
         std::cerr << "SHIRAZ_GPU device=" << deviceName << " vendor=" << vendorName << "\n";
+#if defined(__APPLE__)
+    {
+        void* sdlMetalLayer = SDL_RenderGetMetalLayer(renderer.get());
+        void* nsWin = nullptr;
+#if defined(SDL_VIDEO_DRIVER_COCOA)
+        SDL_SysWMinfo wmInfo{};
+        SDL_VERSION(&wmInfo.version);
+        if (SDL_GetWindowWMInfo(window.get(), &wmInfo) == SDL_TRUE &&
+            wmInfo.subsystem == SDL_SYSWM_COCOA)
+            nsWin = static_cast<void*>(wmInfo.info.cocoa.window);
+#endif
+        void* metalLayer = nullptr;
+        double metalScale = 0.0;
+        if (darwin_window_metal_layer_info(sdlMetalLayer, nsWin, &metalLayer, &metalScale) &&
+            metalLayer) {
+            std::cerr << "SHIRAZ_METAL_LAYER handle=0x" << std::hex
+                      << reinterpret_cast<std::uintptr_t>(metalLayer) << std::dec
+                      << " scale=" << metalScale << "\n";
+        }
+    }
+#endif
     const bool gpuCanvas = (rendererInfo.flags & SDL_RENDERER_ACCELERATED) &&
                            SDL_GL_GetCurrentContext() && gpu_initialize(SDL_GL_GetProcAddress);
     struct GpuLifetime {

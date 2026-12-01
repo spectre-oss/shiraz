@@ -6,10 +6,12 @@
 #include <cstdio>
 #include <cstring>
 #include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
-// macOS: IOSurface-backed CPU allocate/describe/lock run for real. EGL dma-buf
-// import, sync_file fences and SCM_RIGHTS handle transfer are not available yet
-// and must fail explicitly instead of pretending to work.
+// macOS: IOSurface-backed CPU allocate/describe/lock and Mach-port same-process
+// Unix socket transfer run for real; dma-buf export and cross-process Unix
+// socket handle transfer fail explicitly with -ENOTSUP.
 int main() {
     AHardwareBuffer_Desc desc{4, 4, 1, 1, 0x333, 0, 0, 0};
     AHardwareBuffer* buffer = nullptr;
@@ -97,25 +99,83 @@ int main() {
         assert(AHardwareBuffer_unlock(extra, nullptr) == 0);
         AHardwareBuffer_release(extra);
     }
-    // Cross-process export/import and the EGL dma-buf export fail explicitly.
+    // Same-process Unix socket transfer passes a Mach port right over IOSurface;
+    // cross-process Unix socket transfer and dma-buf export fail explicitly with -ENOTSUP.
     int pair[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
     assert(AHardwareBuffer_sendHandleToUnixSocket(nullptr, pair[0]) == -EINVAL);
-    errno = 0;
-    assert(AHardwareBuffer_sendHandleToUnixSocket(buffer, pair[0]) == -ENOTSUP && errno == ENOTSUP);
+    assert(AHardwareBuffer_sendHandleToUnixSocket(buffer, pair[0]) == 0);
     AHardwareBuffer* imported = reinterpret_cast<AHardwareBuffer*>(1);
     assert(AHardwareBuffer_recvHandleFromUnixSocket(pair[1], nullptr) == -EINVAL);
-    errno = 0;
-    assert(AHardwareBuffer_recvHandleFromUnixSocket(pair[1], &imported) == -ENOTSUP && !imported &&
-           errno == ENOTSUP);
+    assert(AHardwareBuffer_recvHandleFromUnixSocket(pair[1], &imported) == 0 && imported);
+    AHardwareBuffer_describe(imported, &actual);
+    void* impPtr = nullptr;
+    assert(AHardwareBuffer_lock(imported, 0x03, -1, nullptr, &impPtr) == 0 && impPtr);
+    assert(std::memcmp(impPtr, "\x33\x66\x99\xff", 4) == 0);
+    assert(std::memcmp(static_cast<unsigned char*>(impPtr) + (3 * actual.stride + 3) * 4,
+                       "\x33\x66\x99\xff", 4) == 0);
+    assert(AHardwareBuffer_unlock(imported, nullptr) == 0);
+    // Mutating the imported buffer updates the shared IOSurface seen by source.
+    assert(AHardwareBuffer_lock(imported, 0x30, -1, nullptr, &impPtr) == 0 && impPtr);
+    static_cast<uint32_t*>(impPtr)[0] = 0xAABBCCDDu;
+    assert(AHardwareBuffer_unlock(imported, nullptr) == 0);
+    void* verifyPtr = nullptr;
+    assert(AHardwareBuffer_lock(buffer, 0x03, -1, nullptr, &verifyPtr) == 0 && verifyPtr);
+    assert(static_cast<uint32_t*>(verifyPtr)[0] == 0xAABBCCDDu);
+    assert(AHardwareBuffer_unlock(buffer, nullptr) == 0);
+    AHardwareBuffer_release(imported);
     close(pair[0]);
     close(pair[1]);
+
+    // Bound AF_UNIX socket across fork() so XNU LOCAL_PEERPID sees a distinct PID.
+    char dirTmpl[] = "/tmp/shiraz_ahb_ipc_XXXXXX";
+    char* tmpDir = mkdtemp(dirTmpl);
+    assert(tmpDir != nullptr);
+    char sockPath[sizeof(sockaddr_un{}.sun_path)] = {};
+    int pathLen = std::snprintf(sockPath, sizeof(sockPath), "%s/ahb.sock", tmpDir);
+    assert(pathLen > 0 && static_cast<size_t>(pathLen) < sizeof(sockPath));
+    int listenFd = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(listenFd >= 0);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, sockPath, static_cast<size_t>(pathLen) + 1);
+    assert(bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    assert(listen(listenFd, 1) == 0);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        close(listenFd);
+        int cfd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (cfd < 0 || connect(cfd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0)
+            _exit(2);
+        char byte = 0;
+        (void)read(cfd, &byte, 1);
+        close(cfd);
+        _exit(0);
+    }
+    int accepted = accept(listenFd, nullptr, nullptr);
+    assert(accepted >= 0);
+    errno = 0;
+    assert(AHardwareBuffer_sendHandleToUnixSocket(buffer, accepted) == -ENOTSUP &&
+           errno == ENOTSUP);
+    imported = reinterpret_cast<AHardwareBuffer*>(1);
+    errno = 0;
+    assert(AHardwareBuffer_recvHandleFromUnixSocket(accepted, &imported) == -ENOTSUP && !imported &&
+           errno == ENOTSUP);
+    close(accepted);
+    close(listenFd);
+    int childStatus = 0;
+    assert(waitpid(pid, &childStatus, 0) == pid && WIFEXITED(childStatus) &&
+           WEXITSTATUS(childStatus) == 0);
+    unlink(sockPath);
+    rmdir(tmpDir);
+
     uint32_t format = 0, pitch = 0;
     assert(shiraz_hardware_buffer_export(buffer, nullptr, &pitch) == -EINVAL);
     errno = 0;
     assert(shiraz_hardware_buffer_export(buffer, &format, &pitch) == -ENOTSUP && errno == ENOTSUP);
     AHardwareBuffer_release(buffer);
-    std::puts("HARDWARE_BUFFER_CPU_OK IPC_GPU=unsupported");
+    std::puts("HARDWARE_BUFFER_CPU_OK IPC_SAME_PROCESS=mach_port IPC_CROSS_PROCESS=unsupported");
 }
 #else
 #include <EGL/egl.h>

@@ -22,6 +22,14 @@ void darwin_end_presentation_activity(void* token);
 // NSScreen.maximumFramesPerSecond (reporting 120 Hz on ProMotion panels where
 // CoreGraphics reports 0). Returns a bounded rate in [24.0f, 480.0f].
 float darwin_presentation_refresh_hz();
+#if defined(__APPLE__)
+
+// Extracts the backing CAMetalLayer pointer and its contentsScale either from an
+// SDL_RenderGetMetalLayer() handle (SDL Metal renderer) or by walking the Cocoa
+// NSWindow contentView layer tree (ANGLE Metal opengles2 renderer).
+bool darwin_window_metal_layer_info(void* sdlMetalLayer, void* nsWindow, void** outLayer,
+                                    double* outScale);
+#endif
 
 // Delegates to shared cross-platform touch/pinch helpers in presentation_input.hpp.
 inline bool darwin_allow_touch_device_type(int touchDeviceType) {

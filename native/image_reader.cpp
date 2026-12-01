@@ -85,12 +85,37 @@ class Retirement {
             } while (result < 0 && errno == EINTR);
             lock.lock();
 #if defined(__APPLE__)
+            if (result < 0) {
+                if (errno == EBADF) {
+                    for (size_t i = entries.size(); i > 0; --i) {
+                        if (fcntl(entries[i - 1].fence, F_GETFD) < 0) {
+                            auto entry = entries[i - 1];
+                            AHardwareBuffer_release(entry.buffer);
+                            entries.erase(entries.begin() + i - 1);
+                        }
+                    }
+                } else {
+                    lock.unlock();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    lock.lock();
+                }
+                continue;
+            }
             // Draining every queued byte resets the wake pipe as one eventfd read resets its
             // counter.
             if (descriptors[0].revents) {
                 char drain[64];
                 while (read(wake, drain, sizeof(drain)) > 0) {
                 }
+            }
+            if (descriptors[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                for (auto& entry : entries) {
+                    if (fcntl(entry.fence, F_GETFD) >= 0)
+                        close(entry.fence);
+                    AHardwareBuffer_release(entry.buffer);
+                }
+                entries.clear();
+                break;
             }
 #else
             if (descriptors[0].revents) {
@@ -284,6 +309,10 @@ extern "C" void AImage_deleteAsync(AImage* image, int fence) {
     }
     if (image->mapping)
         AHardwareBuffer_unlock(image->buffer, nullptr);
+#if defined(__APPLE__)
+    if (fence >= 0 && fcntl(fence, F_GETFD) < 0)
+        fence = -1;
+#endif
     if (fence >= 0) {
         try {
             retirement().add(image->buffer, fence);

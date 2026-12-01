@@ -2,6 +2,42 @@
 #include <jni.h>
 #include <GLES/gl.h>
 #include <cstdint>
+#if defined(__APPLE__)
+#include <atomic>
+#include <cstdio>
+namespace {
+void darwin_warn_gles1_gap(jint capability) {
+    auto warnOnce = [](std::atomic<bool>& warned, const char* name) {
+        if (!warned.exchange(true, std::memory_order_relaxed))
+            std::fprintf(stderr, "SHIRAZ_UNSUPPORTED gles1-%s\n", name);
+    };
+    switch (capability) {
+    case 0x0BF2: {
+        static std::atomic<bool> warned{false};
+        warnOnce(warned, "color-logic-op");
+        break;
+    }
+    case 0x0B20: {
+        static std::atomic<bool> warned{false};
+        warnOnce(warned, "line-smooth");
+        break;
+    }
+    case 0x0B52: {
+        static std::atomic<bool> warned{false};
+        warnOnce(warned, "light-model-two-side");
+        break;
+    }
+    case 0x8840: {
+        static std::atomic<bool> warned{false};
+        warnOnce(warned, "matrix-palette-oes");
+        break;
+    }
+    default:
+        break;
+    }
+}
+} // namespace
+#endif
 extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_HostGL10_glFlush(JNIEnv*, jobject) {
     glFlush();
 }
@@ -34,6 +70,9 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_HostGL10_glBlendFunc(JNIEn
 }
 extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_HostGL10_glEnable(JNIEnv*, jobject,
                                                                         jint capability) {
+#if defined(__APPLE__)
+    darwin_warn_gles1_gap(capability);
+#endif
     glEnable(capability);
 }
 extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_HostGL10_glEnableClientState(JNIEnv*, jobject,

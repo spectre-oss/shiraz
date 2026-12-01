@@ -5,6 +5,9 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#if defined(__APPLE__)
+#import <QuartzCore/CAMetalLayer.h>
+#endif
 
 #include <cstring>
 
@@ -36,6 +39,20 @@ const char* infer_vendor(NSString* name) {
         return "Intel";
     return "Metal";
 }
+#if defined(__APPLE__)
+
+CAMetalLayer* find_metal_layer(CALayer* layer, int depth) {
+    if (!layer || depth > 8)
+        return nil;
+    if ([layer isKindOfClass:[CAMetalLayer class]])
+        return static_cast<CAMetalLayer*>(layer);
+    for (CALayer* sub in [layer sublayers]) {
+        if (CAMetalLayer* found = find_metal_layer(sub, depth + 1))
+            return found;
+    }
+    return nil;
+}
+#endif
 
 } // namespace
 
@@ -104,5 +121,47 @@ float darwin_presentation_refresh_hz() {
         return best >= 24.0 ? static_cast<float>(best) : 60.0f;
     }
 }
+#if defined(__APPLE__)
+
+bool darwin_window_metal_layer_info(void* sdlMetalLayer, void* nsWindow, void** outLayer,
+                                    double* outScale) {
+    if (outLayer)
+        *outLayer = nullptr;
+    if (outScale)
+        *outScale = 0.0;
+    @autoreleasepool {
+        if (sdlMetalLayer) {
+            id obj = (__bridge id)sdlMetalLayer;
+            if (outLayer)
+                *outLayer = sdlMetalLayer;
+            if (outScale) {
+                if ([obj isKindOfClass:[CAMetalLayer class]]) {
+                    const CGFloat scale = [static_cast<CAMetalLayer*>(obj) contentsScale];
+                    *outScale = scale > 0.0 ? static_cast<double>(scale) : 1.0;
+                } else {
+                    *outScale = 1.0;
+                }
+            }
+            return true;
+        }
+        if (nsWindow && [NSThread isMainThread]) {
+            NSWindow* win = (__bridge NSWindow*)nsWindow;
+            NSView* view = [win contentView];
+            CAMetalLayer* found = view ? find_metal_layer([view layer], 0) : nil;
+            if (found) {
+                CGFloat scale = [found contentsScale];
+                if (scale <= 0.0)
+                    scale = [win backingScaleFactor];
+                if (outLayer)
+                    *outLayer = (__bridge void*)found;
+                if (outScale)
+                    *outScale = scale > 0.0 ? static_cast<double>(scale) : 1.0;
+                return true;
+            }
+        }
+        return false;
+    }
+}
+#endif
 
 } // namespace shiraz

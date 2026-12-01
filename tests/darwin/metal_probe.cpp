@@ -70,6 +70,16 @@ int main() {
     // 5. Verify display refresh rate query (CoreGraphics + ProMotion NSScreen).
     const float refreshHz = shiraz::darwin_presentation_refresh_hz();
     assert(refreshHz >= 24.0f && refreshHz <= 480.0f);
+#if defined(__APPLE__)
+
+    // 6. Verify window CAMetalLayer helper null-safety.
+    void* missingLayer = reinterpret_cast<void*>(1);
+    double missingScale = 99.0;
+    assert(!shiraz::darwin_window_metal_layer_info(nullptr, nullptr, &missingLayer, &missingScale));
+    assert(missingLayer == nullptr);
+    assert(missingScale == 0.0);
+    assert(!shiraz::darwin_window_metal_layer_info(nullptr, nullptr, nullptr, nullptr));
+#endif
 
     std::cout << "MACOS_METAL_PROBE device=" << device << " vendor=" << vendor
               << " refresh_hz=" << refreshHz << "\n";

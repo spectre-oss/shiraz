@@ -332,7 +332,7 @@ $(MACOS_OUT)/metal_probe.o: native/darwin/metal_probe.mm include/shiraz/darwin/m
 
 # Links libshiraz-gpu like the Linux shiraz-preview (SDL_LIBS -lshiraz-gpu).
 $(MACOS_OUT)/shiraz-preview: native/main.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) build/version.hpp $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG)
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) native/main.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation -framework CoreFoundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) native/main.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
 
 # Java surface bridge loaded by dalvikvm through java.library.path.
 MACOS_JNI_HEADERS := include/shiraz/window_snapshot.hpp include/shiraz/native_window.h include/shiraz/gpu.hpp build/version.hpp $(MACOS_PRESENTATION_HEADERS)
@@ -463,7 +463,7 @@ macos-egl-shim-no-angle-test: $(MACOS_OUT)/test-egl-shim-no-angle $(MACOS_OUT)/l
 # SDL is linked statically here and its public API stays exported, so test
 # helpers bind to this SDL instance instead of linking a second copy.
 $(MACOS_OUT)/libshiraz-jni.so: native/jni_surface.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o include/shiraz/window_aspect.hpp $(MACOS_JNI_HEADERS) mk/darwin.mk $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_SDL_ARCHIVE)
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) native/jni_surface.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation -framework CoreFoundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) native/jni_surface.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
 
 $(MACOS_OUT)/libshiraz-test-input.so: tests/native/input_injector.cpp $(MACOS_OUT)/libshiraz-jni.so $(MACOS_SDL_CONFIG)
 	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) tests/native/input_injector.cpp -o $@ $(MACOS_OUT)/libshiraz-jni.so $(MACOS_RPATH)
@@ -569,6 +569,11 @@ $(MACOS_OUT)/test-image-reader: tests/image_reader.cpp include/shiraz/image_read
 	$(MACOS_CXX) tests/image_reader.cpp -o $@ $(MACOS_LINK_ANDROID) -pthread
 $(MACOS_OUT)/test-hardware-buffer: tests/hardware_buffer.cpp include/shiraz/hardware_buffer.h $(MACOS_OUT)/libandroid.so
 	$(MACOS_CXX) tests/hardware_buffer.cpp -o $@ $(MACOS_LINK_ANDROID)
+.PHONY: macos-ahb-mach-port-check
+$(MACOS_OUT)/test-ahb-mach-port: tests/darwin/ahb_mach_port_test.mm include/shiraz/hardware_buffer.h $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/.dir
+	$(MACOS_CXX) -fobjc-arc tests/darwin/ahb_mach_port_test.mm -o $@ $(MACOS_LINK_ANDROID) -framework Metal -framework IOSurface -framework CoreFoundation
+macos-ahb-mach-port-check: $(MACOS_OUT)/test-ahb-mach-port
+	./$(MACOS_OUT)/test-ahb-mach-port
 $(MACOS_OUT)/test-system-fonts: tests/system_fonts.cpp $(MACOS_OUT)/libandroid.so
 	$(MACOS_CXX) tests/system_fonts.cpp -o $@ $(MACOS_LINK_ANDROID)
 $(MACOS_OUT)/test-media-crypto: tests/media_crypto.cpp include/shiraz/media_crypto.h $(MACOS_OUT)/libandroid.so
@@ -578,9 +583,9 @@ $(MACOS_OUT)/test-media-ndk: tests/media_ndk.cpp $(MACOS_OUT)/libandroid.so
 $(MACOS_OUT)/test-sync-fence: tests/darwin/sync_fence.cpp $(MACOS_OUT)/libandroid.so
 	$(MACOS_CXX) tests/darwin/sync_fence.cpp -o $@ $(MACOS_LINK_ANDROID) -pthread
 $(MACOS_OUT)/test-presentation: tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_OUT)/.dir
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation -framework CoreFoundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
 $(MACOS_OUT)/test-live-input: tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_OUT)/.dir
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation -framework CoreFoundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
 
 # macos-build (and so macos-check) needs SDL only. libshiraz-resources links
 # libandroidfw from the ART host tree, so it is built by macos-runtime-libs.
@@ -609,6 +614,7 @@ macos-smoke: macos-build
 	./$(MACOS_OUT)/shiraz-preview --version
 	./$(MACOS_OUT)/shiraz-preview --frames 30 --snapshot $(MACOS_OUT)/preview.ppm 2> $(MACOS_OUT)/preview.err; status=$$?; cat $(MACOS_OUT)/preview.err; test $$status -eq 0
 	grep -q 'SHIRAZ_PRESENTATION renderer=metal' $(MACOS_OUT)/preview.err
+	grep -q 'SHIRAZ_METAL_LAYER handle=0x' $(MACOS_OUT)/preview.err
 # The preview on SDL's opengles2 renderer (ANGLE Metal, as `shiraz run` picks
 # for a Cocoa window): SDL's output must equal ANGLE's EGL window surface. On a
 # 1x display a stale CALayer contentsScale made the surface 2x the output and
@@ -616,6 +622,7 @@ macos-smoke: macos-build
 macos-smoke-gles2: macos-build
 	env -u SDL_VIDEODRIVER SDL_RENDER_DRIVER=opengles2 SDL_VIDEO_EGL_DRIVER=$(CURDIR)/$(MACOS_OUT)/libEGL.dylib SDL_VIDEO_GL_DRIVER=$(CURDIR)/$(MACOS_OUT)/libGLESv2.dylib ./$(MACOS_OUT)/shiraz-preview --frames 30 --snapshot $(MACOS_OUT)/preview-gles2.ppm 2> $(MACOS_OUT)/preview-gles2.err; status=$$?; cat $(MACOS_OUT)/preview-gles2.err; test $$status -eq 0
 	grep -q 'SHIRAZ_PRESENTATION renderer=opengles2 accelerated=1' $(MACOS_OUT)/preview-gles2.err
+	grep -q 'SHIRAZ_METAL_LAYER handle=0x' $(MACOS_OUT)/preview-gles2.err
 	grep -q 'SHIRAZ_EGL_SURFACE .* match=1' $(MACOS_OUT)/preview-gles2.err
 	! grep -q 'SHIRAZ_EGL_SURFACE .* match=0' $(MACOS_OUT)/preview-gles2.err
 
@@ -751,6 +758,11 @@ $(MACOS_OUT)/test-gles-probe: tests/darwin/gles/gles_probe.cpp native/gles_versi
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) $(MACOS_ANGLE_CFLAGS) tests/darwin/gles/gles_probe.cpp native/gles_version.cpp -o $@ $(MACOS_OUT)/libEGL_shim.so $(MACOS_RPATH)
 macos-gles-probe-smoke: $(MACOS_OUT)/test-gles-probe $(addprefix $(MACOS_OUT)/,$(MACOS_ANGLE_LIBRARIES))
 	$(MACOS_JVM_ENV) ./$(MACOS_OUT)/test-gles-probe
+.PHONY: macos-gles1-gaps-check
+$(MACOS_OUT)/test-gles1-gaps: tests/darwin/gles/gles1_gaps_test.cpp $(MACOS_OUT)/libEGL_shim.so $(MACOS_OUT)/libshiraz-gles1.so $(MACOS_ANGLE_STAMP)
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) $(MACOS_ANGLE_CFLAGS) tests/darwin/gles/gles1_gaps_test.cpp -o $@ $(MACOS_OUT)/libEGL_shim.so $(MACOS_RPATH)
+macos-gles1-gaps-check: $(MACOS_OUT)/test-gles1-gaps $(addprefix $(MACOS_OUT)/,$(MACOS_ANGLE_LIBRARIES)) $(MACOS_OUT)/libshiraz-gles1.so
+	$(MACOS_JVM_ENV) ./$(MACOS_OUT)/test-gles1-gaps $(CURDIR)/$(MACOS_OUT)/libshiraz-gles1.so
 # Opens Cocoa windows (gpu, forced and metal cases) on both OpenJDK and ART.
 macos-gpu-canvas-smoke: macos-runtime-libs macos-framework
 	python3 scripts/macos_gpu_canvas_smoke.py
@@ -3358,7 +3370,7 @@ macos-notifications-check: $(MACOS_OUT)/libshiraz-notifications.so $(MACOS_OUT)/
 macos-runtime-libs: $(MACOS_OUT)/libshiraz-notifications.so
 
 $(MACOS_OUT)/test-metal-probe: tests/darwin/metal_probe.cpp $(MACOS_OUT)/metal_probe.o include/shiraz/darwin/metal_probe.hpp $(MACOS_OUT)/.dir
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/darwin/metal_probe.cpp $(MACOS_OUT)/metal_probe.o -o $@ -framework Metal -framework AppKit -framework CoreGraphics -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/darwin/metal_probe.cpp $(MACOS_OUT)/metal_probe.o -o $@ -framework Metal -framework QuartzCore -framework AppKit -framework CoreGraphics -framework Foundation
 
 .PHONY: macos-metal-probe-check
 macos-metal-probe-check: $(MACOS_OUT)/test-metal-probe
