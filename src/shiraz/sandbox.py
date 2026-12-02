@@ -169,6 +169,18 @@ def build_macos_seatbelt_profile(policy: SandboxPolicy) -> str:
             ')',
         ]
     )
+    lines.append('(allow file-issue-extension')
+    for path in rw_paths:
+        lines.append(f'  (subpath "{_escape_sbpl(path)}")')
+    lines.append(')')
+    if policy.read_only_paths:
+        lines.append('(allow file-issue-extension')
+        lines.append('  (require-all')
+        lines.append('    (extension-class "com.apple.app-sandbox.read")')
+        lines.append('    (require-any')
+        for path in dict.fromkeys(policy.read_only_paths):
+            lines.append(f'      (subpath "{_escape_sbpl(path)}")')
+        lines.append('    )))')
 
     if policy.allow_jit:
         lines.append('(allow process-info-codesignature)')
