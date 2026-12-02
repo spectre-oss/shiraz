@@ -8,6 +8,8 @@
 #include <cassert>
 #if defined(__APPLE__)
 #include <cerrno>
+#include <cstdlib>
+#include <cstring>
 #endif
 #include <cstdint>
 #include <cstdio>
@@ -54,6 +56,10 @@ int main() {
     double ttsRate = 0.0;
     const int ttsRc = shiraz::darwin_speech_synthesize_probe("hello", &ttsFrames, &ttsRate);
     assert(ttsRc == 0 || ttsRc == -ETIMEDOUT || ttsRc == -ENODEV);
+    const char* reqTts = std::getenv("SHIRAZ_REQUIRE_LIVE_TTS");
+    if (reqTts && std::strcmp(reqTts, "1") == 0) {
+        assert(ttsRc == 0 && ttsFrames > 0 && ttsRate > 0.0);
+    }
     if (ttsRc == 0) {
         assert(ttsFrames > 0);
         assert(ttsRate > 0.0);

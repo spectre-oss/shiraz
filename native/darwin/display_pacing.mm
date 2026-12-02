@@ -7,6 +7,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #if defined(__APPLE__)
+#import <CoreFoundation/CoreFoundation.h>
 #import <CoreVideo/CoreVideo.h>
 #endif
 #import <Foundation/Foundation.h>
@@ -250,13 +251,21 @@ int darwin_speech_synthesize_probe(const char* text, std::uint32_t* outFrames,
             std::mutex mutex;
             std::uint32_t frames = 0;
             double sampleRate = 0.0;
+            std::atomic<bool> done{false};
+            CFRunLoopRef loop = nullptr;
+            ~SynthState() {
+                if (loop) {
+                    CFRelease(loop);
+                    loop = nullptr;
+                }
+            }
         };
         auto state = std::make_shared<SynthState>();
-        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        if (!sem)
-            return -ENOMEM;
-
-        auto signaledFlag = std::make_shared<std::atomic<bool>>(false);
+        CFRunLoopRef callerLoop = CFRunLoopGetCurrent();
+        if (callerLoop) {
+            CFRetain(callerLoop);
+            state->loop = callerLoop;
+        }
 
         [synth writeUtterance:utterance
              toBufferCallback:^(AVAudioBuffer* buffer) {
@@ -271,14 +280,32 @@ int darwin_speech_synthesize_probe(const char* text, std::uint32_t* outFrames,
                        return;
                    }
                }
-               if (!signaledFlag->exchange(true, std::memory_order_acq_rel))
-                   dispatch_semaphore_signal(sem);
+               state->done.store(true, std::memory_order_release);
+               std::lock_guard<std::mutex> lock(state->mutex);
+               if (state->loop)
+                   CFRunLoopWakeUp(state->loop);
              }];
 
-        const dispatch_time_t deadline =
-            dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(3LL * NSEC_PER_SEC));
-        const long waitRc = dispatch_semaphore_wait(sem, deadline);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (!state->done.load(std::memory_order_acquire)) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline)
+                break;
+            const auto rem = std::chrono::duration<double>(deadline - now).count();
+            const double slice = rem < 0.05 ? rem : 0.05;
+            const CFRunLoopRunResult runRc = CFRunLoopRunInMode(kCFRunLoopDefaultMode, slice, true);
+            if (runRc == kCFRunLoopRunFinished && !state->done.load(std::memory_order_acquire))
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        const bool completed = state->done.load(std::memory_order_acquire);
         [synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (state->loop) {
+                CFRelease(state->loop);
+                state->loop = nullptr;
+            }
+        }
 
         std::uint32_t frames = 0;
         double rate = 0.0;
@@ -293,7 +320,7 @@ int darwin_speech_synthesize_probe(const char* text, std::uint32_t* outFrames,
             *outSampleRate = rate;
         if (frames > 0 && rate > 0.0)
             return 0;
-        return waitRc != 0 ? -ETIMEDOUT : -ENODEV;
+        return !completed ? -ETIMEDOUT : -ENODEV;
     }
 }
 #endif
