@@ -1,0 +1,21 @@
+macOS Video Codecs Notice (third-party dependencies not vendored in source)
+
+On macOS arm64, `make macos-vpx-deps` (`scripts/bootstrap_macos_vpx.py`) downloads,
+checksum-verifies, configures, and statically compiles the pinned upstream
+WebM Project `libvpx` library in the ignored `.deps/` directory and installs
+only its headers, static archive, and license/provenance files into the ignored
+`.local/` directory. Nothing is installed into the host system.
+
+libvpx (scripts/bootstrap_macos_vpx.py)
+  https://github.com/webmproject/libvpx/archive/refs/tags/v1.15.0.tar.gz
+  SHA-256: e935eded7d81631a538bfae703fd1e293aad1c7fd3407ba00440c95105d2011e
+  Installed library:    .local/lib/libvpx.a
+  Installed headers:    .local/include/vpx/{vpx_codec,vpx_decoder,vpx_encoder,vpx_image,vp8dx,vp8cx}.h
+  License & provenance: .local/share/licenses/libvpx/{LICENSE,PATENTS,PROVENANCE}
+  - libvpx: BSD-3-Clause (`LICENSE`) with accompanying Google VP8 patent grant (`PATENTS`).
+  - Any redistribution of `libshiraz-video.so` statically linked with `libvpx.a`
+    must retain `LICENSE`, `PATENTS`, and `PROVENANCE`.
+
+Shiraz's original macOS video bridge (`native/darwin/video_codec.cpp`,
+`native/darwin/vp8_codec.cpp`, `include/shiraz/darwin/vp8_codec.hpp`) and
+bootstrap script (`scripts/bootstrap_macos_vpx.py`) are GPL-3.0-only.

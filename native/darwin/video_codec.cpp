@@ -16,6 +16,10 @@
 #include <string>
 #include <vector>
 
+#if defined(__APPLE__)
+#include "shiraz/darwin/vp8_codec.hpp"
+
+#endif
 extern "C" bool shiraz_opus_available();
 
 namespace {
@@ -96,6 +100,10 @@ bool codecAvailable(const char* mime) {
         return true;
     if (std::strcmp(mime, "video/hevc") == 0)
         return true;
+#if defined(__APPLE__)
+    if (std::strcmp(mime, "video/x-vnd.on2.vp8") == 0)
+        return shiraz_vp8_available();
+#endif
     if (std::strcmp(mime, "video/x-vnd.on2.vp9") == 0) {
         static const bool ok = probeSimpleCodec(kCMVideoCodecType_VP9);
         return ok;
@@ -193,6 +201,9 @@ struct Decoder {
 
     CMVideoFormatDescriptionRef formatDesc = nullptr;
     VTDecompressionSessionRef session = nullptr;
+#if defined(__APPLE__)
+    void* vp8 = nullptr;
+#endif
 
     // Stored parameter sets for Annex-B H.264 / HEVC streams.
     std::vector<uint8_t> vps;
@@ -225,6 +236,12 @@ struct Decoder {
             CFRelease(formatDesc);
             formatDesc = nullptr;
         }
+#if defined(__APPLE__)
+        if (vp8) {
+            shiraz_vp8_close(vp8);
+            vp8 = nullptr;
+        }
+#endif
     }
 
     ~Decoder() {
@@ -453,7 +470,12 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_shiraz_runtime_NativeVideo_native
                                                                                        jclass) {
     registerSupplementalDecoders();
     std::vector<const char*> supported;
+#if defined(__APPLE__)
+    for (const char* mime :
+         {"video/avc", "video/hevc", "video/x-vnd.on2.vp8", "video/x-vnd.on2.vp9", "video/av01"}) {
+#else
     for (const char* mime : {"video/avc", "video/hevc", "video/x-vnd.on2.vp9", "video/av01"}) {
+#endif
         if (codecAvailable(mime))
             supported.push_back(mime);
     }
@@ -494,6 +516,27 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativeVideo_open(JNIEnv* 
     std::string type = text;
     env->ReleaseStringUTFChars(mime, text);
 
+#if defined(__APPLE__)
+    if (type == "video/x-vnd.on2.vp8") {
+        if (!shiraz_vp8_available()) {
+            fail(env, "No libvpx VP8 decoder available");
+            return 0;
+        }
+        void* vp8 = shiraz_vp8_open(width, height);
+        if (!vp8) {
+            fail(env, "libvpx VP8 session creation failed");
+            return 0;
+        }
+        auto* d = new Decoder;
+        d->mime = type;
+        d->width = width;
+        d->height = height;
+        d->vp8 = vp8;
+        std::fprintf(stderr, "SHIRAZ_VIDEO preferred_decoder=libvpx mime=%s\n", type.c_str());
+        return reinterpret_cast<jlong>(d);
+    }
+
+#endif
     CMVideoCodecType codecType = codecTypeForMime(type);
     if (!codecType || !codecAvailable(type.c_str())) {
         fail(env, "No VideoToolbox decoder for video format");
@@ -572,6 +615,25 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeVideo_queue(
         if (env->ExceptionCheck())
             return;
 
+#if defined(__APPLE__)
+        if (d->vp8) {
+            CVPixelBufferRef frames[4]{};
+            char vp8Err[256]{};
+            int decoded = shiraz_vp8_decode(d->vp8, raw.data(), raw.size(), frames, 4, vp8Err,
+                                            sizeof(vp8Err));
+            if (decoded < 0) {
+                fail(env, vp8Err[0] ? vp8Err : "libvpx VP8 decode failed");
+                return;
+            }
+            std::lock_guard<std::mutex> lock(d->mutex);
+            for (int i = 0; i < decoded; ++i)
+                d->ready.push_back(DecodedFrame{frames[i], static_cast<int64_t>(timeUs)});
+            if (eos)
+                d->eosReceived = true;
+            return;
+        }
+
+#endif
         std::vector<uint8_t> payload;
         const uint8_t* sampleBytes = raw.data();
         size_t sampleSize = raw.size();
