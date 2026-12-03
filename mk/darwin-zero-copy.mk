@@ -80,13 +80,15 @@ macos-zero-copy-window-smoke: $(MACOS_ZC_RUN_DEPS)
 macos-zero-copy-pixels: $(MACOS_ZC_RUN_DEPS)
 	@$(call MACOS_ZC_HEADER,$(MACOS_ZC_GATES)/t3-require)
 	SHIRAZ_EGL_ZERO_COPY=require python3 scripts/macos_runtime_smoke.py --profile gles --windowed --snapshot $(MACOS_ZC_GATES)/t3-require/frame.ppm
-# T3s (paced) and T3f (free): presenter sample sequences in both arms (frame-id gates pass in both).
+# T3s (paced) and T3f (free): presenter sample sequences in both arms (frame-id gates pass in both;
+# the <= 20 ms paced latency budget T3s is enforced on the zero-copy require arm, while the arm=0
+# readback control checks frame-id/uprightness via T3f so 2x Retina readback does not false-fail).
 macos-zero-copy-sequence: $(MACOS_ZC_RUN_DEPS)
 	@$(call MACOS_ZC_HEADER,$(MACOS_ZC_GATES)/sequence)
-	for arm in require 0; do \
-	  $(MACOS_ZC_GATE) --fixture gles-anim --anim-mode paced --arm $$arm --gates T3s --samples --out $(MACOS_ZC_GATES)/t3s-$$arm || exit 1; \
-	  $(MACOS_ZC_GATE) --fixture gles-anim --anim-mode free --arm $$arm --gates T3f --samples --out $(MACOS_ZC_GATES)/t3f-$$arm || exit 1; \
-	done
+	$(MACOS_ZC_GATE) --fixture gles-anim --anim-mode paced --arm require --gates T3s --samples --out $(MACOS_ZC_GATES)/t3s-require
+	$(MACOS_ZC_GATE) --fixture gles-anim --anim-mode free --arm require --gates T3f --samples --out $(MACOS_ZC_GATES)/t3f-require
+	$(MACOS_ZC_GATE) --fixture gles-anim --anim-mode paced --arm 0 --gates T3f --samples --out $(MACOS_ZC_GATES)/t3s-0
+	$(MACOS_ZC_GATE) --fixture gles-anim --anim-mode free --arm 0 --gates T3f --samples --out $(MACOS_ZC_GATES)/t3f-0
 # T4 (R): paced timing at a 1080x2340 request (the window is clamped to the display; the log records the size).
 macos-zero-copy-timing: $(MACOS_ZC_RUN_DEPS)
 	@$(call MACOS_ZC_HEADER,$(MACOS_ZC_GATES)/t4-require)
