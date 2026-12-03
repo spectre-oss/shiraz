@@ -31,22 +31,22 @@
       "name": "macOS",
       "architectures": "Apple Silicon ARM64",
       "maturity": "Experimental port",
-      "summary": "Standalone ART (with mach_vm_remap, MAP_JIT + pthread_jit_write_protect_np, and ARM64 fault-handler primitives) plus native Mach-O shiraz-app embedding launcher enforcing the Cocoa main-thread rule, WarmArtPool standby wired into HostSession & ShirazDaemon (413.87 ms 2048 / 2.63 s F-Droid / 8.13 s OsmAnd+ first-frame medians via scripts/benchmark_startup.py), opt-in guest ELF/Bionic loader (10-function __system_property_*; booting OsmAnd+, F-Droid v2.0.2 with Room/SQLite deadlock fix, Math, and Telegram native libs), pinned MoltenVK v1.4.2 (unknown-layer guard; live Metal Vulkan 1.4.357 on Apple M2 Pro across host libvulkan.so, guest AAPCS64 thunks & Java PackageManager level=1), 15/15 NDK libraries, ANGLE-Metal CAMetalLayer & GLES1 gap diagnostics, zero-copy IOSurface swapchain, GPU-producer ImageReader, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & MTLSharedEvent fences, 120 Hz CVDisplayLink vsync, CoreAudio/VideoToolbox, Security.framework TLS trust, CoreLocation, notifications, default-on Seatbelt sandboxing, signed Shiraz.app bundles, and browser .app sidecar zip packaging.",
+      "summary": "Standalone ART (with mach_vm_remap, MAP_JIT + pthread_jit_write_protect_np, and ARM64 fault-handler primitives) plus native Mach-O shiraz-app embedding launcher enforcing the Cocoa main-thread rule, WarmArtPool standby wired into HostSession & ShirazDaemon (413.87 ms 2048 / 2.63 s F-Droid / 8.13 s OsmAnd+ first-frame medians via scripts/benchmark_startup.py), opt-in guest ELF/Bionic loader (10-function __system_property_*; booting OsmAnd+, F-Droid v2.0.2 with Room/SQLite deadlock fix, Math, and Telegram native libs), pinned MoltenVK v1.4.2 (unknown-layer guard; live Metal Vulkan 1.4.357 on Apple M2 Pro across host libvulkan.so, guest AAPCS64 thunks & Java PackageManager level=1), 15/15 NDK libraries, ANGLE-Metal CAMetalLayer & GLES1 gap diagnostics, zero-copy IOSurface swapchain & presenter, GPU-producer ImageReader, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & MTLSharedEvent fences, 120 Hz CVDisplayLink vsync, CoreAudio/VideoToolbox + pinned libvpx v1.15.0 VP8 decode, live AVSpeechSynthesizer PCM TTS, Security.framework TLS trust, CoreLocation, notifications, default-on Seatbelt sandboxing, signed Shiraz.app bundles, and browser .app sidecar zip packaging.",
       "evidence": "docs/macos_final_goal.md",
       "progress": {
         "label": "macOS goal checklist (91 items)",
-        "verified": 54,
-        "partial": 17,
+        "verified": 57,
+        "partial": 14,
         "open": 20,
-        "note": "Counts audited programmatically from docs/macos_final_goal.md. Promoted native .app embedding launcher, Cocoa main-thread rule, CAMetalLayer reporting, GLES1 gap reporting, AHardwareBuffer same-process Mach-port IPC, and GPU-producer ImageReader alongside MoltenVK v1.4.2 layer guard, 10-function guest properties, F-Droid SQLite/Room deadlock fix, and startup benchmarks; 18 guest ELF rows stay open until M5 hardened-runtime signing passes.",
+        "note": "Counts audited programmatically from docs/macos_final_goal.md. Closed zero-copy EGL window surfaces (Seatbelt shader-cache & sample allowances), live CFRunLoop-pumped AVSpeechSynthesizer PCM synthesis, and pinned libvpx v1.15.0 VP8 decode with IOSurface-backed 32BGRA output alongside earlier native .app launcher, Metal/ANGLE, MoltenVK v1.4.2, F-Droid SQLite/Room, and startup benchmark milestones; 18 guest ELF rows stay open until M5 hardened-runtime signing passes.",
         "areas": [
-          { "name": "Graphics & Metal/ANGLE", "verified": 14, "partial": 3, "open": 0 },
+          { "name": "Graphics & Metal/ANGLE", "verified": 15, "partial": 2, "open": 0 },
           { "name": "Platform services", "verified": 9, "partial": 1, "open": 0 },
           { "name": "Input & windowing", "verified": 8, "partial": 0, "open": 0 },
           { "name": "OS primitives", "verified": 8, "partial": 0, "open": 1 },
           { "name": "Runtime hosting (ART)", "verified": 6, "partial": 3, "open": 1 },
+          { "name": "Media & codecs", "verified": 6, "partial": 4, "open": 0 },
           { "name": "Build, signing & CI", "verified": 5, "partial": 4, "open": 0 },
-          { "name": "Media & codecs", "verified": 4, "partial": 6, "open": 0 },
           { "name": "Guest ELF / Bionic (M5 gate)", "verified": 0, "partial": 0, "open": 18 }
         ]
       }
@@ -98,7 +98,7 @@
       "layer": "Audio & video codecs",
       "status": { "linux": "ready", "macos": "partial", "windows": "partial" },
       "linux": "ALSA / PulseAudio / PipeWire audio, OpenSL ES & runtime libasound AAudio, MediaCodec / libmediandk software and host codecs.",
-      "macos": "AudioToolbox / CoreAudio AudioQueue hardware AAudio, OpenSL ES, PCM, WAV, AAC & Opus; VideoToolbox H.264, HEVC, VP9 & AV1 decode; video recording unsupported.",
+      "macos": "AudioToolbox / CoreAudio AudioQueue hardware AAudio, OpenSL ES, PCM, WAV, AAC & Opus; VideoToolbox H.264, HEVC, VP9 & AV1 decode + pinned libvpx v1.15.0 VP8 decode (IOSurface 32BGRA); live CFRunLoop-pumped AVSpeechSynthesizer PCM TTS; video recording unsupported.",
       "windows": "WASAPI PCM16 playback & capture bridge backing libaaudio.dll & libOpenSLES.dll; Media Foundation H.264, HEVC, VP9 & AV1 decoder probe, MFEnumDeviceSources camera enumeration, and IMFSourceReader RGBA frame-capture bridge."
     },
     {

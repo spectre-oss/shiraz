@@ -140,11 +140,11 @@
     },
     {
       "id": "video-decode-macos",
-      "name": "VideoToolbox hardware decode",
+      "name": "VideoToolbox & libvpx decode",
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "Native unit tests",
-      "notes": "libshiraz-video.so decodes H.264, HEVC, VP9 and AV1 through VideoToolbox alongside AudioToolbox Opus; end-to-end app playback and DRM remain unverified.",
+      "notes": "libshiraz-video.so decodes H.264, HEVC, VP9 and AV1 through VideoToolbox plus VP8 through pinned in-tree libvpx v1.15.0 (IOSurface-backed 32BGRA CVPixelBuffer output) alongside AudioToolbox Opus; end-to-end app playback and DRM remain unverified.",
       "evidence": "docs/macos_final_goal.md"
     },
     {
@@ -153,7 +153,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "Native and app tests",
-      "notes": "UNUserNotificationCenter notifications, CoreLocation wired into Android LocationManager, 120 Hz CVDisplayLink hardware vsync pacing, ANGLE-Metal CAMetalLayer reporting, GLES1 gap diagnostics, GPU-producer ImageReader, zero-copy IOSurface swapchain, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & EGL_ANDROID_native_fence_sync (MTLSharedEvent), Security.framework TLS trust (32/32 wolfJSSE/OkHttp + OsmAnd+ HTTPS fetch), AVFoundation speech voices, App Nap guard, primordial Cocoa main-thread rule, live-resize events, Retina 2x/fractional pointer mapping, Cmd-to-Ctrl shortcuts and trackpad pinch/touch filtering are verified on Apple Silicon; interactive TCC prompts in end-user apps remain under test.",
+      "notes": "UNUserNotificationCenter notifications, CoreLocation wired into Android LocationManager, 120 Hz CVDisplayLink hardware vsync pacing, ANGLE-Metal CAMetalLayer reporting, GLES1 gap diagnostics, GPU-producer ImageReader, zero-copy IOSurface swapchain & presenter (all Seatbelt shader-cache & T1-T4 gates green), SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & EGL_ANDROID_native_fence_sync (MTLSharedEvent), Security.framework TLS trust (32/32 wolfJSSE/OkHttp + OsmAnd+ HTTPS fetch), live CFRunLoop-pumped AVSpeechSynthesizer PCM synthesis & voices, App Nap guard, primordial Cocoa main-thread rule, live-resize events, Retina 2x/fractional pointer mapping, Cmd-to-Ctrl shortcuts and trackpad pinch/touch filtering are verified on Apple Silicon; interactive TCC prompts in end-user apps remain under test.",
       "evidence": "docs/macos_final_goal.md"
     },
     {
