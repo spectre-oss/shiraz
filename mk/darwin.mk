@@ -210,11 +210,39 @@ $(MACOS_OUT)/libshiraz-bitmap.so: native/bitmap.cpp include/shiraz/color_filter.
 $(MACOS_OUT)/libshiraz-sqlite.so: native/sqlite.cpp mk/darwin.mk $(MACOS_OUT)/.dir
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) native/sqlite.cpp -o $@ -lsqlite3 -pthread
 
+$(MACOS_OUT)/libshiraz-android-fonts.so: native/android_font_files.c mk/darwin.mk $(MACOS_OUT)/.dir
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fPIC $(MACOS_DYLIB) native/android_font_files.c -o $@
+
+$(MACOS_OUT)/libshiraz-android-process.so: native/android_process_compat.c native/android_profile_properties.h native/virtual_file_metadata.h mk/darwin.mk $(MACOS_OUT)/.dir
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fPIC $(MACOS_DYLIB) native/android_process_compat.c -o $@
+
+$(MACOS_OUT)/test-darwin-interpose: tests/darwin/interpose_test.c $(MACOS_OUT)/.dir
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror tests/darwin/interpose_test.c -o $@
+
+.PHONY: macos-interpose-check
+macos-interpose-check: $(MACOS_OUT)/libshiraz-android-fonts.so $(MACOS_OUT)/libshiraz-android-process.so $(MACOS_OUT)/test-darwin-interpose
+	@rm -rf $(MACOS_OUT)/interpose-test
+	@mkdir -p $(MACOS_OUT)/interpose-test/fonts $(MACOS_OUT)/interpose-test/proc
+	@printf 'FONT' > $(MACOS_OUT)/interpose-test/fonts/android-fonts.xml
+	@printf 'FONT' > $(MACOS_OUT)/interpose-test/fonts/Roboto-Regular.ttf
+	@printf 'FONT' > $(MACOS_OUT)/interpose-test/fonts/NotoSans-Regular.ttf
+	@ln -s $(CURDIR)/$(MACOS_OUT)/interpose-test/fonts/NotoSans-Regular.ttf $(MACOS_OUT)/interpose-test/fonts/NotoSans-Bold.ttf
+	@: > $(MACOS_OUT)/interpose-test/fonts/NotoSansArabic-Regular.ttf
+	@printf 'FONT' > $(MACOS_OUT)/interpose-test/host.txt
+	@printf '1' > $(MACOS_OUT)/interpose-test/proc/enforce
+	@printf 'u:r:untrusted_app:s0' > $(MACOS_OUT)/interpose-test/proc/current
+	@printf 'HOST' > $(MACOS_OUT)/interpose-test/proc/host.txt
+	DYLD_INSERT_LIBRARIES=$(CURDIR)/$(MACOS_OUT)/libshiraz-android-fonts.so SHIRAZ_ANDROID_FONT_DIR=$(CURDIR)/$(MACOS_OUT)/interpose-test/fonts $(MACOS_OUT)/test-darwin-interpose fonts $(CURDIR)/$(MACOS_OUT)/interpose-test/host.txt
+	DYLD_INSERT_LIBRARIES=$(CURDIR)/$(MACOS_OUT)/libshiraz-android-process.so SHIRAZ_GUEST_SELINUX_ENFORCE_FILE=$(CURDIR)/$(MACOS_OUT)/interpose-test/proc/enforce SHIRAZ_GUEST_SELINUX_CONTEXT_FILE=$(CURDIR)/$(MACOS_OUT)/interpose-test/proc/current SHIRAZ_GUEST_METADATA_EPOCH=1700000000 SHIRAZ_ANDROID_DISPLAY_ID=shiraz-test-display SHIRAZ_ANDROID_RELEASE=15 SHIRAZ_ANDROID_MODEL=ShirazMac $(MACOS_OUT)/test-darwin-interpose process $(CURDIR)/$(MACOS_OUT)/interpose-test/proc/host.txt
+	@echo "MACOS_INTERPOSE_PASS"
+
 $(MACOS_OUT)/os-primitives-test: tests/darwin/os_primitives_test.cpp native/host_process.cpp native/ipc_spawn.cpp native/fds.cpp native/sqlite.cpp include/shiraz/darwin/thread_identity.hpp include/shiraz/darwin/process_arguments.hpp $(MACOS_OUT)/libshiraz-thread-identity.so $(MACOS_OUT)/.dir
 	$(MACOS_CXX) -Iinclude $(MACOS_JNI_CFLAGS) tests/darwin/os_primitives_test.cpp native/host_process.cpp native/ipc_spawn.cpp native/fds.cpp native/sqlite.cpp $(MACOS_OUT)/libshiraz-thread-identity.so $(MACOS_RPATH) -lsqlite3 -pthread -o $@
 .PHONY: macos-os-primitives-check
-macos-os-primitives-check: $(MACOS_OUT)/os-primitives-test
+macos-os-primitives-check: $(MACOS_OUT)/os-primitives-test macos-interpose-check
 	./$(MACOS_OUT)/os-primitives-test
+
+macos-runtime-libs: $(MACOS_OUT)/libshiraz-android-fonts.so $(MACOS_OUT)/libshiraz-android-process.so
 
 $(MACOS_OUT)/m5/libsqlite-exception-fixture.so: tests/darwin/sqlite_exception_fixture.cpp native/sqlite.cpp
 	mkdir -p $(dir $@)

@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 // Loaded only into the host ART process by its ELF loader. No global installation.
+#if !defined(__APPLE__)
 static pthread_once_t initialized = PTHREAD_ONCE_INIT;
 static FILE* (*host_fopen)(const char*, const char*);
 static FILE* (*host_fopen64)(const char*, const char*);
@@ -18,6 +19,7 @@ static void initialize(void) {
     *(void**)(&host_fopen) = dlsym(RTLD_NEXT, "fopen");
     *(void**)(&host_fopen64) = dlsym(RTLD_NEXT, "fopen64");
 }
+#endif
 static const char* font_name(const char* path) {
     static const char* names[] = {
         "Roboto-Regular.ttf",          "DroidSansMono.ttf",          "NotoSerif-Regular.ttf",
@@ -87,6 +89,27 @@ static FILE* open_font(const char* path, const char* mode, int* handled) {
     }
     return stream;
 }
+#if defined(__APPLE__)
+static FILE* shiraz_interpose_fopen(const char* path, const char* mode) {
+    if (path && mode) {
+        int handled;
+        FILE* stream = open_font(path, mode, &handled);
+        if (handled)
+            return stream;
+    }
+    return fopen(path, mode);
+}
+typedef void (*shiraz_interpose_fn)(void);
+typedef struct {
+    shiraz_interpose_fn replacement;
+    shiraz_interpose_fn replacee;
+} shiraz_interpose_pair;
+__attribute__((
+    used,
+    section("__DATA,__interpose"))) static const shiraz_interpose_pair shiraz_font_interposers[] = {
+    {(shiraz_interpose_fn)shiraz_interpose_fopen, (shiraz_interpose_fn)fopen},
+};
+#else
 FILE* fopen(const char* path, const char* mode) {
     int handled;
     FILE* stream = open_font(path, mode, &handled);
@@ -111,3 +134,4 @@ FILE* fopen64(const char* path, const char* mode) {
     }
     return host_fopen64(path, mode);
 }
+#endif
