@@ -286,7 +286,7 @@ int darwin_speech_synthesize_probe(const char* text, std::uint32_t* outFrames,
                    CFRunLoopWakeUp(state->loop);
              }];
 
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
         while (!state->done.load(std::memory_order_acquire)) {
             const auto now = std::chrono::steady_clock::now();
             if (now >= deadline)

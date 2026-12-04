@@ -173,9 +173,14 @@ def verify_patches(root: Path = ROOT) -> list[dict]:
         patch_path = root / entry['path']
         if not patch_path.is_file():
             raise RuntimeError(f'Missing pinned Win32 ART patch: {entry["path"]}')
-        verify_sha256(patch_path, entry['sha256'])
+        verify_text_sha256(patch_path, entry['sha256'])
         verified.append(dict(entry))
     return verified
+
+
+def _check_digest(path: Path, actual: str, expected: str) -> None:
+    if actual != expected:
+        raise RuntimeError(f'SHA-256 mismatch for {path.name}: expected {expected}, got {actual}')
 
 
 def verify_sha256(path: Path, expected: str) -> None:
@@ -183,9 +188,13 @@ def verify_sha256(path: Path, expected: str) -> None:
     with path.open('rb') as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b''):
             digest.update(chunk)
-    actual = digest.hexdigest()
-    if actual != expected:
-        raise RuntimeError(f'SHA-256 mismatch for {path.name}: expected {expected}, got {actual}')
+    _check_digest(path, digest.hexdigest(), expected)
+
+
+def verify_text_sha256(path: Path, expected: str) -> None:
+    """Hash a patch file after normalizing CRLF checkouts to LF."""
+    normalized = path.read_bytes().replace(b'\r\n', b'\n')
+    _check_digest(path, hashlib.sha256(normalized).hexdigest(), expected)
 
 
 def fetch_dependencies(deps_dir: Path = DEPS) -> dict[str, Path]:

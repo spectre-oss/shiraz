@@ -67,6 +67,20 @@ class BootstrapWindowsTests(unittest.TestCase):
         if not bw.host_is_windows():
             self.assertEqual(bw.main(['art']), 2)
 
+    def test_verify_patches_normalizes_crlf_and_rejects_tampering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = ROOT / 'patches/art-win32-build.patch'
+            dst = root / 'patches/art-win32-build.patch'
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            lf_bytes = src.read_bytes().replace(b'\r\n', b'\n')
+            dst.write_bytes(lf_bytes.replace(b'\n', b'\r\n'))
+            verified = bw.verify_patches(root)
+            self.assertEqual(len(verified), len(bw.WIN32_ART_PATCHES))
+            dst.write_bytes(lf_bytes + b'\n# tampered\n')
+            with self.assertRaisesRegex(RuntimeError, 'SHA-256 mismatch'):
+                bw.verify_patches(root)
+
 
 if __name__ == '__main__':
     unittest.main()
