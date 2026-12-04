@@ -31,22 +31,22 @@
       "name": "macOS",
       "architectures": "Apple Silicon ARM64",
       "maturity": "Experimental port",
-      "summary": "Standalone ART (with mach_vm_remap, MAP_JIT + pthread_jit_write_protect_np, and ARM64 fault-handler primitives) plus native Mach-O shiraz-app embedding launcher enforcing the Cocoa main-thread rule, WarmArtPool standby wired into HostSession & ShirazDaemon (413.87 ms 2048 / 2.63 s F-Droid / 8.13 s OsmAnd+ first-frame medians via scripts/benchmark_startup.py), opt-in guest ELF/Bionic loader (10-function __system_property_*; booting OsmAnd+, F-Droid v2.0.2 with Room/SQLite deadlock fix, Math, and Telegram native libs), Mach-O __DATA,__interpose host shims (completing OS Primitives 9/9), pinned MoltenVK v1.4.2 (unknown-layer guard; live Metal Vulkan 1.4.357 on Apple M2 Pro across host libvulkan.so, guest AAPCS64 thunks & Java PackageManager level=1), 15/15 NDK libraries, ANGLE-Metal CAMetalLayer & GLES1 gap diagnostics, zero-copy IOSurface swapchain & presenter, headless GLES/software/Choreographer gate (macos-headless-check), in-tree runtime dependency audit (macos-runtime-deps-audit: zero Homebrew refs), GPU-producer ImageReader, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & MTLSharedEvent fences, 120 Hz CVDisplayLink vsync, CoreAudio/VideoToolbox + OpenSL ES SLRecordItf capture & effects + pinned libvpx v1.15.0 VP8 decode, live AVSpeechSynthesizer PCM TTS, Security.framework TLS trust, CoreLocation, notifications, default-on Seatbelt sandboxing, signed Shiraz.app bundles, and browser .app sidecar zip packaging.",
+      "summary": "Standalone ART (with mach_vm_remap, MAP_JIT + pthread_jit_write_protect_np, and ARM64 fault-handler primitives) plus native Mach-O shiraz-app embedding launcher enforcing the Cocoa main-thread rule, WarmArtPool standby wired into HostSession & ShirazDaemon (413.87 ms 2048 / 2.63 s F-Droid / 8.13 s OsmAnd+ first-frame medians via scripts/benchmark_startup.py), opt-in guest ELF/Bionic loader (10-function __system_property_*; booting OsmAnd+, F-Droid v2.0.2 with Room/SQLite deadlock fix, Math, and Telegram native libs), Mach-O __DATA,__interpose host shims (completing OS Primitives 9/9), pinned MoltenVK v1.4.2 (unknown-layer guard; live Metal Vulkan 1.4.357 on Apple M2 Pro across host libvulkan.so, guest AAPCS64 thunks & Java PackageManager level=1), 15/15 NDK libraries, ANGLE-Metal CAMetalLayer & GLES1 gap diagnostics, zero-copy IOSurface swapchain & presenter, headless GLES/software/Choreographer gate (macos-headless-check), in-tree runtime dependency audit (macos-runtime-deps-audit: zero Homebrew refs), GPU-producer ImageReader, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & MTLSharedEvent fences, 120 Hz CVDisplayLink vsync, CoreAudio/VideoToolbox + OpenSL ES SLRecordItf capture & effects + pinned libvpx v1.15.0 VP8 decode, live AVSpeechSynthesizer PCM TTS, Security.framework TLS trust + AES/RSA/EC/HMAC AndroidKeyStore (completing Platform services 10/10), CoreLocation, notifications, default-on Seatbelt sandboxing, signed/notarizable Shiraz.app bundles (Developer ID --timestamp, TeamIdentifier & notarytool flow), macOS Browser Base ZIP + WASM .app sidecar zip packaging.",
       "evidence": "docs/macos_final_goal.md",
       "progress": {
         "label": "macOS goal checklist (91 items)",
-        "verified": 62,
-        "partial": 10,
+        "verified": 64,
+        "partial": 8,
         "open": 19,
-        "note": "Counts audited programmatically from docs/macos_final_goal.md. Closed Mach-O __DATA,__interpose host shims (completing OS Primitives 9/9), OpenSL ES SLRecordItf capture & effects (BassBoost, EnvironmentalReverb, EffectSend), and automated headless verification + in-tree runtime dependency audit (macos-headless-check & macos-runtime-deps-audit) alongside earlier zero-copy IOSurface swapchain, live AVSpeechSynthesizer PCM synthesis, libvpx VP8 decode, native .app launcher, Metal/ANGLE, MoltenVK v1.4.2, F-Droid SQLite/Room, and startup benchmark milestones; 18 guest ELF rows stay open until M5 hardened-runtime signing passes.",
+        "note": "Counts audited programmatically from docs/macos_final_goal.md. Closed Keystore (AES/RSA/EC/HmacSHA256/384/512 persistence across OpenJDK & ART + Security.framework trust, completing Platform services 10/10) and Code signing (Developer ID --timestamp, TeamIdentifier audit, strict library validation & --notarize/notarytool flow in scripts/build_macos_app.py), plus end-to-end macOS Browser Base ZIP + Go/WASM sidecar verification (make macos-browser-base-check), alongside earlier Mach-O interpose, OpenSL ES capture/effects, headless & runtime-deps audit, zero-copy IOSurface swapchain, AVSpeechSynthesizer TTS, libvpx VP8 decode, and startup benchmark milestones; 18 guest ELF rows stay open until M5 hardened-runtime signing passes.",
         "areas": [
           { "name": "Graphics & Metal/ANGLE", "verified": 16, "partial": 1, "open": 0 },
-          { "name": "Platform services", "verified": 9, "partial": 1, "open": 0 },
+          { "name": "Platform services", "verified": 10, "partial": 0, "open": 0 },
           { "name": "Input & windowing", "verified": 8, "partial": 0, "open": 0 },
           { "name": "OS primitives", "verified": 9, "partial": 0, "open": 0 },
           { "name": "Runtime hosting (ART)", "verified": 6, "partial": 3, "open": 1 },
           { "name": "Media & codecs", "verified": 7, "partial": 3, "open": 0 },
-          { "name": "Build, signing & CI", "verified": 7, "partial": 2, "open": 0 },
+          { "name": "Build, signing & CI", "verified": 8, "partial": 1, "open": 0 },
           { "name": "Guest ELF / Bionic (M5 gate)", "verified": 0, "partial": 0, "open": 18 }
         ]
       }
@@ -114,7 +114,7 @@
       "layer": "Desktop services, trust & fonts",
       "status": { "linux": "ready", "macos": "ready", "windows": "ready" },
       "linux": "XDG directories, Fontconfig, desktop notifications, file picker, connectivity, Freedesktop .desktop install & URL/file launcher hooks.",
-      "macos": "~/Library paths, CoreText fonts, Security.framework trust anchors (wolfJSSE + OkHttp 32/32), AVFoundation speech voices, UNUserNotificationCenter, CoreLocation, /usr/bin/open & osascript picker.",
+      "macos": "~/Library paths, CoreText fonts, Security.framework trust anchors (wolfJSSE + OkHttp 32/32) + AES/RSA/EC/HMAC AndroidKeyStore persistence across OpenJDK & ART (completing Platform services 10/10), AVFoundation speech voices, UNUserNotificationCenter, CoreLocation, /usr/bin/open & osascript picker.",
       "windows": "LOCALAPPDATA / APPDATA paths, DirectWrite fonts, native UTF-16/UTF-8 Win32 clipboard, DPAPI keystore, SAPI5 speech probe, GetAdaptersAddresses connectivity, Shell_NotifyIconW, Windows Location COM, WinForms picker & rundll32 URL launcher."
     },
     {
@@ -122,7 +122,7 @@
       "layer": "Packaging & CI",
       "status": { "linux": "ready", "macos": "ready", "windows": "ready" },
       "linux": "Browser & CLI per-app AppImage and sandboxed Flatpak (.flatpak) builders (with bundled libvulkan.so, default-on Landlock sandbox, and Digitalis ARM64-on-x86_64 bundling support), .deb packages, shiraz install-desktop, Linux x86_64 & ARM64 CI releases.",
-      "macos": "Native Mach-O shiraz-app embedding launcher + signed Shiraz.app bundle builder (hardened runtime, allow-jit, optional --sandbox entitlements, @rpath closure, .icns), browser .app sidecar zip packager (go-wasm/macos_app.go, leaving signed Shiraz.app untouched), SwiftUI Launcher (default-on Seatbelt + MoltenVK ICD), per-APK install-desktop (~/Applications), in-tree runtime dependency audit (macos-runtime-deps-audit: zero Homebrew refs), headless verification gate (macos-headless-check), macOS ARM64 CI.",
+      "macos": "Native Mach-O shiraz-app embedding launcher + signed/notarizable Shiraz.app bundle builder (hardened runtime, allow-jit, Developer ID --timestamp, TeamIdentifier & notarytool flow, optional --sandbox entitlements, @rpath closure, .icns), macOS Browser Base ZIP + browser .app sidecar zip packager (make macos-browser-base-check, leaving signed Shiraz.app untouched), SwiftUI Launcher (default-on Seatbelt + MoltenVK ICD), per-APK install-desktop (~/Applications), in-tree runtime dependency audit (macos-runtime-deps-audit: zero Homebrew refs), headless verification gate (macos-headless-check), macOS ARM64 CI.",
       "windows": "Portable Shiraz\\ & MSIX AppxManifest.xml bundler (PE32/PE32+ import resolver, .ico generator), Start Menu install-desktop, Windows x64 MinGW-w64 CI (make windows-check, libshiraz-win32-guest.dll, windows-presentation-check & test-win32-guest-elf.exe)."
     }
   ]
