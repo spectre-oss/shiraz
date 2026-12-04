@@ -2568,15 +2568,22 @@ $(MACOS_OUT)/libshiraz-playback.so: native/darwin/playback.cpp include/shiraz/da
 macos-runtime-libs macos-jvm-native: $(MACOS_OUT)/libshiraz-playback.so
 
 .PHONY: macos-media-jvm-native macos-playback-api-smoke
-macos-media-jvm-native: $(MACOS_OUT)/libshiraz-playback.so $(MACOS_OUT)/libshiraz-capture.so
+macos-media-jvm-native: $(MACOS_OUT)/libshiraz-playback.so $(MACOS_OUT)/libshiraz-capture.so $(MACOS_OUT)/libshiraz-video.so
 	mkdir -p $(MACOS_JVM_NATIVE)
 	ln -sfn ../libshiraz-playback.so $(MACOS_JVM_NATIVE)/libshiraz-playback.dylib
 	ln -sfn ../libshiraz-capture.so $(MACOS_JVM_NATIVE)/libshiraz-capture.dylib
+	ln -sfn ../libshiraz-video.so $(MACOS_JVM_NATIVE)/libshiraz-video.dylib
 $(MACOS_OUT)/extract-aac-fixture: tests/darwin/audio/extract_aac.cpp
 	$(MACOS_CXX) -std=c++17 -O1 -Wall -Wextra -Werror $< -framework AudioToolbox -framework CoreFoundation -o $@
-macos-playback-api-smoke: macos-framework macos-media-jvm-native $(MACOS_OUT)/extract-aac-fixture
+$(MACOS_OUT)/make-av-mp4: tests/darwin/audio/make_av_mp4.mm
+	$(MACOS_CXX) -std=c++17 -O1 -Wall -Wextra -Werror -fobjc-arc $< -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation -o $@
+macos-playback-api-smoke: macos-framework macos-jvm-native macos-media-jvm-native $(MACOS_OUT)/extract-aac-fixture $(MACOS_OUT)/make-av-mp4
 	uv run --no-project python scripts/prepare_darwin_audio_fixture.py
+	$(MACOS_OUT)/make-av-mp4 build/darwin-playback-fixture/av_sync.mp4
+	$(MACOS_OUT)/make-av-mp4 build/darwin-playback-fixture/video_only.mp4 --video-only
 	uv run --no-project python scripts/java_framework_smoke.py DarwinPlaybackSmoke --marker DARWIN_PLAYBACK_PCM_AAC_OK
+	uv run --no-project python scripts/java_framework_smoke.py DarwinMediaPlayerAvSmoke --marker DARWIN_MEDIA_PLAYER_AV_OK
+	uv run --no-project python scripts/media_player_smoke.py
 
 $(CURDIR)/.local/lib/libvo-aacenc.a: scripts/bootstrap_capture_codec.py
 	uv run --no-project python scripts/bootstrap_capture_codec.py
@@ -3403,6 +3410,7 @@ macos-video-check: $(MACOS_OUT)/libshiraz-video.so $(MACOS_OUT)/test-video-codec
 	$(MACOS_OUT)/test-vp8-codec $(CURDIR)/$(MACOS_OUT)/libshiraz-video.so
 
 macos-runtime-libs: $(MACOS_OUT)/libshiraz-video.so
+macos-jvm-native: $(MACOS_OUT)/libshiraz-video.so
 
 # DesktopNotifications on macOS: UserNotifications (UNUserNotificationCenter).
 MACOS_NOTIFICATIONS_JAVA := java/shiraz/runtime/DesktopNotifications.java

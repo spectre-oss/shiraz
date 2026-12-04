@@ -639,8 +639,13 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeVideo_queue(
         size_t sampleSize = raw.size();
         std::string err;
 
+#if defined(__APPLE__)
+        if (d->codecType == kCMVideoCodecType_H264 || d->codecType == kCMVideoCodecType_HEVC) {
+            if (!d->usingRawBoxConfig && hasAnnexBStartCode(raw.data(), raw.size())) {
+#else
         if (d->codecType == kCMVideoCodecType_H264 || d->codecType == kCMVideoCodecType_HEVC) {
             if (hasAnnexBStartCode(raw.data(), raw.size())) {
+#endif
                 bool paramChanged = false;
                 auto nals = splitAnnexB(raw.data(), raw.size());
                 payload.reserve(raw.size() + nals.size() * 4);

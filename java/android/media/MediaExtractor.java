@@ -71,13 +71,19 @@ public final class MediaExtractor {
         final int offset;
         final int size;
         final long timeUs;
+        final long dtsUs;
         final int flags;
 
         SampleEntry(int trackIndex, int offset, int size, long timeUs, int flags) {
+            this(trackIndex, offset, size, timeUs, timeUs, flags);
+        }
+
+        SampleEntry(int trackIndex, int offset, int size, long timeUs, long dtsUs, int flags) {
             this.trackIndex = trackIndex;
             this.offset = offset;
             this.size = size;
             this.timeUs = timeUs;
+            this.dtsUs = dtsUs;
             this.flags = flags;
         }
     }
@@ -348,7 +354,8 @@ public final class MediaExtractor {
         Collections.sort(mAllSamples, new java.util.Comparator<SampleEntry>() {
             @Override
             public int compare(SampleEntry a, SampleEntry b) {
-                return Long.compare(a.timeUs, b.timeUs);
+                int cmp = Long.compare(a.dtsUs, b.dtsUs);
+                return cmp != 0 ? cmp : Integer.compare(a.trackIndex, b.trackIndex);
             }
         });
     }
@@ -418,6 +425,8 @@ public final class MediaExtractor {
         int[] stscSamplesPerChunk = new int[0];
         int[] sttsCounts = new int[0];
         int[] sttsDeltas = new int[0];
+        int[] cttsCounts = new int[0];
+        int[] cttsOffsets = new int[0];
         java.util.Set<Integer> syncSamples;
     }
 
@@ -450,10 +459,13 @@ public final class MediaExtractor {
             return;
         }
         int sampleIdx = 0;
-        long ptsTicks = 0;
+        long dtsTicks = 0;
         int sttsEntry = 0;
         int sttsRemaining = tb.sttsCounts.length > 0 ? tb.sttsCounts[0] : Integer.MAX_VALUE;
         int sttsDelta = tb.sttsDeltas.length > 0 ? tb.sttsDeltas[0] : 1024;
+        int cttsEntry = 0;
+        int cttsRemaining = tb.cttsCounts.length > 0 ? tb.cttsCounts[0] : Integer.MAX_VALUE;
+        int cttsOffset = tb.cttsOffsets.length > 0 ? tb.cttsOffsets[0] : 0;
 
         for (int chunk = 0; chunk < tb.chunkOffsets.length && sampleIdx < tb.sampleSizes.length; chunk++) {
             int chunkOneBased = chunk + 1;
@@ -467,21 +479,183 @@ public final class MediaExtractor {
             for (int s = 0; s < spc && sampleIdx < tb.sampleSizes.length; s++) {
                 int sz = tb.sampleSizes[sampleIdx];
                 if (offset >= 0 && offset + sz <= mData.length) {
+                    long dtsUs = tb.timescale > 0 ? (dtsTicks * 1000000L) / tb.timescale : 0L;
+                    long ptsTicks = Math.max(0L, dtsTicks + (long) cttsOffset);
                     long ptsUs = tb.timescale > 0 ? (ptsTicks * 1000000L) / tb.timescale : 0L;
                     int flags = (tb.syncSamples == null
                             || tb.syncSamples.contains(Integer.valueOf(sampleIdx + 1)))
                             ? SAMPLE_FLAG_SYNC : 0;
-                    mAllSamples.add(new SampleEntry(trackIndex, (int) offset, sz, ptsUs, flags));
+                    mAllSamples.add(new SampleEntry(trackIndex, (int) offset, sz, ptsUs, dtsUs, flags));
                 }
                 offset += sz;
                 sampleIdx++;
-                ptsTicks += sttsDelta;
+                dtsTicks += sttsDelta;
                 if (--sttsRemaining <= 0 && sttsEntry + 1 < tb.sttsCounts.length) {
                     sttsEntry++;
                     sttsRemaining = tb.sttsCounts[sttsEntry];
                     sttsDelta = tb.sttsDeltas[sttsEntry];
                 }
+                if (--cttsRemaining <= 0 && cttsEntry + 1 < tb.cttsCounts.length) {
+                    cttsEntry++;
+                    cttsRemaining = tb.cttsCounts[cttsEntry];
+                    cttsOffset = tb.cttsOffsets[cttsEntry];
+                }
             }
+        }
+        if (tb.durationTicks <= 0 && tb.timescale > 0 && dtsTicks > 0) {
+            fmt.setLong(MediaFormat.KEY_DURATION, (dtsTicks * 1000000L) / tb.timescale);
+        }
+    }
+
+    private static byte[] copyBoxRange(ByteBuffer be, int start, int end, int maxBytes) {
+        int len = end - start;
+        if (len <= 0 || len > maxBytes) {
+            return null;
+        }
+        byte[] out = new byte[len];
+        for (int i = 0; i < len; i++) {
+            out[i] = be.get(start + i);
+        }
+        return out;
+    }
+
+    private static String readFourCc(ByteBuffer be, int pos) {
+        byte[] tag = {be.get(pos), be.get(pos + 1), be.get(pos + 2), be.get(pos + 3)};
+        return new String(tag, StandardCharsets.US_ASCII);
+    }
+
+    private static int readDescriptorLength(ByteBuffer be, int[] posRef, int end) {
+        int len = 0;
+        for (int i = 0; i < 4 && posRef[0] < end; i++) {
+            int b = be.get(posRef[0]++) & 0xFF;
+            len = (len << 7) | (b & 0x7F);
+            if ((b & 0x80) == 0) {
+                return len;
+            }
+        }
+        return -1;
+    }
+
+    private static byte[] extractEsdsConfig(ByteBuffer be, int start, int end) {
+        int pos = start;
+        int[] cursor = new int[1];
+        while (pos + 2 <= end) {
+            int tag = be.get(pos) & 0xFF;
+            cursor[0] = pos + 1;
+            int size = readDescriptorLength(be, cursor, end);
+            int body = cursor[0];
+            if (size < 0 || body + size > end) {
+                break;
+            }
+            int descEnd = body + size;
+            if (tag == 0x05) {
+                if (size >= 2 && size <= 64) {
+                    return copyBoxRange(be, body, descEnd, 64);
+                }
+                return null;
+            } else if (tag == 0x03 && body + 3 <= descEnd) {
+                int flags = be.get(body + 2) & 0xFF;
+                int nested = body + 3;
+                if ((flags & 0x80) != 0) {
+                    nested += 2;
+                }
+                if ((flags & 0x40) != 0 && nested < descEnd) {
+                    int urlLen = be.get(nested) & 0xFF;
+                    nested += 1 + urlLen;
+                }
+                if ((flags & 0x20) != 0) {
+                    nested += 2;
+                }
+                if (nested < descEnd) {
+                    byte[] inner = extractEsdsConfig(be, nested, descEnd);
+                    if (inner != null) {
+                        return inner;
+                    }
+                }
+            } else if (tag == 0x04 && body + 13 <= descEnd) {
+                byte[] inner = extractEsdsConfig(be, body + 13, descEnd);
+                if (inner != null) {
+                    return inner;
+                }
+            }
+            pos = descEnd;
+        }
+        return null;
+    }
+
+    private static void scanMp4VisualConfig(ByteBuffer be, int start, int end, String expectedBox, Mp4TrakBuilder tb) {
+        int pos = start;
+        while (pos + 8 <= end) {
+            long size = be.getInt(pos) & 0xFFFFFFFFL;
+            String type = readFourCc(be, pos + 4);
+            int header = 8;
+            if (size == 1 && pos + 16 <= end) {
+                size = be.getLong(pos + 8);
+                header = 16;
+            } else if (size == 0) {
+                size = end - pos;
+            }
+            if (size < header || pos + size > end) {
+                break;
+            }
+            int body = pos + header;
+            int boxEnd = (int) (pos + size);
+            if (expectedBox.equals(type)) {
+                byte[] cfg = copyBoxRange(be, body, boxEnd, 65536);
+                if (cfg != null) {
+                    tb.csd0 = cfg;
+                    return;
+                }
+            }
+            pos = boxEnd;
+        }
+    }
+
+    private static void scanMp4AudioConfig(ByteBuffer be, int start, int end, Mp4TrakBuilder tb, int depth) {
+        if (depth > 3) {
+            return;
+        }
+        int pos = start;
+        while (pos + 8 <= end) {
+            long size = be.getInt(pos) & 0xFFFFFFFFL;
+            String type = readFourCc(be, pos + 4);
+            int header = 8;
+            if (size == 1 && pos + 16 <= end) {
+                size = be.getLong(pos + 8);
+                header = 16;
+            } else if (size == 0) {
+                size = end - pos;
+            }
+            if (size < header || pos + size > end) {
+                break;
+            }
+            int body = pos + header;
+            int boxEnd = (int) (pos + size);
+            if ("wave".equals(type)) {
+                scanMp4AudioConfig(be, body, boxEnd, tb, depth + 1);
+                if (tb.csd0 != null) {
+                    return;
+                }
+            } else if ("esds".equals(type) && boxEnd - body >= 4) {
+                byte[] asc = extractEsdsConfig(be, body + 4, boxEnd);
+                if (asc != null) {
+                    tb.csd0 = asc;
+                    if (asc.length >= 2) {
+                        int[] rates = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000};
+                        int aot = (asc[0] >>> 3) & 0x1F;
+                        int freqIdx = ((asc[0] & 0x07) << 1) | ((asc[1] >>> 7) & 0x01);
+                        int ch = (asc[1] >>> 3) & 0x0F;
+                        if (freqIdx >= 0 && freqIdx < rates.length && (tb.sampleRate <= 0 || aot == 2)) {
+                            tb.sampleRate = rates[freqIdx];
+                        }
+                        if (ch > 0 && ch <= 8) {
+                            tb.channels = ch;
+                        }
+                    }
+                    return;
+                }
+            }
+            pos = boxEnd;
         }
     }
 
@@ -489,11 +663,7 @@ public final class MediaExtractor {
         int pos = start;
         while (pos + 8 <= end) {
             long size = be.getInt(pos) & 0xFFFFFFFFL;
-            byte[] t = new byte[4];
-            for (int i = 0; i < 4; i++) {
-                t[i] = be.get(pos + 4 + i);
-            }
-            String type = new String(t, StandardCharsets.US_ASCII);
+            String type = readFourCc(be, pos + 4);
             int header = 8;
             if (size == 1 && pos + 16 <= end) {
                 size = be.getLong(pos + 8);
@@ -518,37 +688,52 @@ public final class MediaExtractor {
                     tb.durationTicks = be.getLong(body + 24);
                 }
             } else if ("hdlr".equals(type) && boxEnd - body >= 12) {
-                byte[] h = {be.get(body + 8), be.get(body + 9), be.get(body + 10), be.get(body + 11)};
-                tb.handler = new String(h, StandardCharsets.US_ASCII);
+                tb.handler = readFourCc(be, body + 8);
             } else if ("stsd".equals(type) && boxEnd - body >= 16) {
                 int entryPos = body + 8;
                 if (entryPos + 8 <= boxEnd) {
-                    int entrySize = be.getInt(entryPos);
-                    byte[] c = {be.get(entryPos + 4), be.get(entryPos + 5), be.get(entryPos + 6), be.get(entryPos + 7)};
-                    String fourcc = new String(c, StandardCharsets.US_ASCII);
+                    long rawEntrySize = be.getInt(entryPos) & 0xFFFFFFFFL;
+                    int entryEnd = (rawEntrySize >= 8 && entryPos + rawEntrySize <= boxEnd)
+                            ? (int) (entryPos + rawEntrySize) : boxEnd;
+                    String fourcc = readFourCc(be, entryPos + 4);
                     if ("mp4a".equals(fourcc)) {
                         tb.mime = "audio/mp4a-latm";
-                        if (entryPos + 36 <= boxEnd) {
+                        int version = (entryPos + 18 <= entryEnd) ? (be.getShort(entryPos + 16) & 0xFFFF) : 0;
+                        if (version == 2 && entryPos + 52 <= entryEnd) {
+                            tb.sampleRate = (int) Math.round(be.getDouble(entryPos + 40));
+                            tb.channels = be.getInt(entryPos + 48);
+                        } else if (entryPos + 36 <= entryEnd) {
                             tb.channels = be.getShort(entryPos + 24) & 0xFFFF;
                             tb.sampleRate = (be.getInt(entryPos + 32) >>> 16) & 0xFFFF;
                         }
+                        int childStart = entryPos + (version == 1 ? 52 : (version == 2 ? 72 : 36));
+                        if (childStart < entryEnd) {
+                            scanMp4AudioConfig(be, childStart, entryEnd, tb, 0);
+                        }
                     } else if ("Opus".equals(fourcc)) {
                         tb.mime = "audio/opus";
+                        tb.sampleRate = 48000;
+                        if (entryPos + 26 <= entryEnd) {
+                            tb.channels = be.getShort(entryPos + 24) & 0xFFFF;
+                        }
                     } else if ("avc1".equals(fourcc) || "avc3".equals(fourcc)) {
                         tb.mime = "video/avc";
-                        if (entryPos + 36 <= boxEnd) {
+                        if (entryPos + 36 <= entryEnd) {
                             tb.width = be.getShort(entryPos + 32) & 0xFFFF;
                             tb.height = be.getShort(entryPos + 34) & 0xFFFF;
+                        }
+                        if (entryPos + 86 < entryEnd) {
+                            scanMp4VisualConfig(be, entryPos + 86, entryEnd, "avcC", tb);
                         }
                     } else if ("hev1".equals(fourcc) || "hvc1".equals(fourcc)) {
                         tb.mime = "video/hevc";
-                        if (entryPos + 36 <= boxEnd) {
+                        if (entryPos + 36 <= entryEnd) {
                             tb.width = be.getShort(entryPos + 32) & 0xFFFF;
                             tb.height = be.getShort(entryPos + 34) & 0xFFFF;
                         }
-                    }
-                    if (entrySize > 0 && entryPos + entrySize <= boxEnd) {
-                        // keep valid bounds
+                        if (entryPos + 86 < entryEnd) {
+                            scanMp4VisualConfig(be, entryPos + 86, entryEnd, "hvcC", tb);
+                        }
                     }
                 }
             } else if ("stsz".equals(type) && boxEnd - body >= 12) {
@@ -598,6 +783,16 @@ public final class MediaExtractor {
                     for (int i = 0; i < count; i++) {
                         tb.sttsCounts[i] = be.getInt(body + 8 + i * 8);
                         tb.sttsDeltas[i] = be.getInt(body + 12 + i * 8);
+                    }
+                }
+            } else if ("ctts".equals(type) && boxEnd - body >= 8) {
+                int count = be.getInt(body + 4);
+                if (count >= 0 && count <= 1000000 && body + 8L + count * 8L <= boxEnd) {
+                    tb.cttsCounts = new int[count];
+                    tb.cttsOffsets = new int[count];
+                    for (int i = 0; i < count; i++) {
+                        tb.cttsCounts[i] = be.getInt(body + 8 + i * 8);
+                        tb.cttsOffsets[i] = be.getInt(body + 12 + i * 8);
                     }
                 }
             } else if ("stss".equals(type) && boxEnd - body >= 8) {
