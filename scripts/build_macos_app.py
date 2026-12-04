@@ -87,14 +87,49 @@ def parse_otool_rpaths(output):
     return rpaths
 
 
-def run_tool(cmd, *, cwd=None):
+def run_tool(cmd, *, cwd=None, include_stderr=False):
     result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         raise BundleError(
             f'Command failed ({result.returncode}): {" ".join(map(str, cmd))}: {detail}'
         )
+    if include_stderr:
+        return result.stdout + result.stderr
     return result.stdout
+
+
+def parse_codesign_team_id(output):
+    """Extract a non-empty TeamIdentifier from `codesign -dvv` output, or None."""
+    for line in output.splitlines():
+        if line.startswith('TeamIdentifier='):
+            value = line.split('=', 1)[1].strip()
+            if not value or value == 'not set':
+                return None
+            return value
+    return None
+
+
+def verify_team_identifiers(app_dir, frameworks_dir):
+    """Ensure the app executable and every bundled framework share one TeamIdentifier."""
+    macos_dir = Path(app_dir) / 'Contents' / 'MacOS'
+    targets = [p for p in sorted(macos_dir.iterdir()) if p.is_file()]
+    if not targets:
+        raise BundleError(f'No main executable found in {macos_dir}')
+    if Path(frameworks_dir).is_dir():
+        targets.extend(p for p in sorted(Path(frameworks_dir).iterdir()) if p.is_file())
+
+    expected = None
+    for target in targets:
+        info = run_tool(['codesign', '-dvv', str(target)], include_stderr=True)
+        team_id = parse_codesign_team_id(info)
+        if team_id is None:
+            raise BundleError(f'Missing TeamIdentifier on signed Mach-O binary {target}')
+        if expected is None:
+            expected = team_id
+        elif team_id != expected:
+            raise BundleError(f'TeamIdentifier mismatch on {target}: {team_id!r} != {expected!r}')
+    return expected
 
 
 def inspect_macho(binary_path):
@@ -335,6 +370,8 @@ def sign_bundle(
     entitlements_path=None,
 ):
     options = ['--options', 'runtime'] if hardened_runtime else []
+    if identity != '-':
+        options.append('--timestamp')
     for item in sorted(frameworks_dir.iterdir()):
         if item.is_file():
             run_tool(['codesign', '--force', '--sign', identity, *options, str(item)])
@@ -344,6 +381,31 @@ def sign_bundle(
     cmd.append(str(app_dir))
     run_tool(cmd)
     run_tool(['codesign', '--verify', '--deep', '--strict', str(app_dir)])
+    if identity != '-':
+        verify_team_identifiers(app_dir, frameworks_dir)
+
+
+def notarize_bundle(app_dir, *, notary_profile):
+    """Submit a Developer ID-signed .app bundle to Apple notarytool and staple it."""
+    if not notary_profile:
+        raise BundleError('Notarization requires --notary-profile')
+    app_dir = Path(app_dir)
+    with tempfile.TemporaryDirectory(prefix='shiraz-notarize-') as tmp:
+        archive = Path(tmp) / f'{app_dir.name}.zip'
+        run_tool(['ditto', '-c', '-k', '--keepParent', str(app_dir), str(archive)])
+        run_tool(
+            [
+                'xcrun',
+                'notarytool',
+                'submit',
+                str(archive),
+                '--keychain-profile',
+                str(notary_profile),
+                '--wait',
+            ]
+        )
+    run_tool(['xcrun', 'stapler', 'staple', str(app_dir)])
+    run_tool(['xcrun', 'stapler', 'validate', str(app_dir)])
 
 
 def build_macos_app(
@@ -365,7 +427,20 @@ def build_macos_app(
     app_sandbox=False,
     allow_network_client=True,
     entitlements=None,
+    notarize=False,
+    notary_profile=None,
 ):
+    if notarize:
+        if not sign:
+            raise BundleError('Cannot notarize an unsigned .app bundle (--no-sign)')
+        if sign_identity == '-':
+            raise BundleError(
+                'Notarization requires a Developer ID --sign-identity, not ad-hoc "-"'
+            )
+        if not hardened_runtime:
+            raise BundleError('Notarization requires hardened runtime (--options runtime)')
+        if not notary_profile:
+            raise BundleError('Notarization requires --notary-profile')
     executable_src = Path(executable).resolve()
     if not executable_src.is_file():
         raise BundleError(f'Executable not found: {executable}')
@@ -480,6 +555,8 @@ def build_macos_app(
                 hardened_runtime=hardened_runtime,
                 entitlements_path=ent_file,
             )
+            if notarize:
+                notarize_bundle(staging_app, notary_profile=notary_profile)
 
         if output_app.exists():
             shutil.rmtree(output_app)
@@ -552,6 +629,16 @@ def main(argv=None):
         help='Omit com.apple.security.network.client when --sandbox is set',
     )
     parser.add_argument('--entitlements', type=Path, default=None, help='Custom entitlements plist')
+    parser.add_argument(
+        '--notarize',
+        action='store_true',
+        help='Submit Developer ID-signed .app to notarytool and staple ticket',
+    )
+    parser.add_argument(
+        '--notary-profile',
+        default=None,
+        help='Keychain profile name for xcrun notarytool --keychain-profile',
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -573,6 +660,8 @@ def main(argv=None):
             app_sandbox=args.sandbox,
             allow_network_client=not args.no_network,
             entitlements=args.entitlements,
+            notarize=args.notarize,
+            notary_profile=args.notary_profile,
         )
     except BundleError as exc:
         print(f'error: {exc}', file=sys.stderr)
