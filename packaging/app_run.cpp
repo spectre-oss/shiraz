@@ -320,6 +320,13 @@ int main(int argc, char** argv) {
                  share = usr / "share/shiraz", lib = usr / "lib", art = usr / "art";
         if (root.string().find(':') != std::string::npos)
             fail("AppDir path cannot contain a colon (Java classpath separator)");
+        for (int i = 1; i < argc; i++) {
+            std::string option = argv[i];
+            if (option == "--help" || option == "-h") {
+                help();
+                return 0;
+            }
+        }
         auto facts = config(share / "launch.properties");
         int width = 720, height = 1280, frames = -1;
         std::string snapshot = "-", dataOption;
@@ -334,10 +341,6 @@ int main(int argc, char** argv) {
         }
         for (int i = 1; i < argc; i++) {
             std::string option = argv[i];
-            if (option == "--help") {
-                help();
-                return 0;
-            }
             if (option == "--version") {
                 std::cout << "Shiraz " << facts["version"] << " (" << facts["package"] << ")\n";
                 return 0;
