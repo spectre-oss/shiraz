@@ -9,9 +9,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
-from package_browser_site import MAX_PAGES_SITE_BYTES, verify_flatpak_base
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_macos_browser_base import verify_macos_browser_base  # noqa: E402
+from package_browser_site import MAX_PAGES_SITE_BYTES, verify_flatpak_base  # noqa: E402
 
 
 def select_release(releases):
@@ -70,6 +73,19 @@ def install_runtime(site, source, version):
                 base_sha256=fp_digest,
                 base_size=fp_path.stat().st_size,
             )
+
+        if arch == 'aarch64':
+            mac_name = f'Shiraz-macOS-Base-{version}-arm64.zip'
+            mac_path = source / mac_name
+            if mac_path.exists():
+                mac_digest = _verify_sha256_file(mac_path, '.zip')
+                verify_macos_browser_base(mac_path)
+                shutil.copy2(mac_path, site / 'base' / mac_name)
+                formats['macos'] = dict(
+                    base_file='base/' + mac_name,
+                    base_sha256=mac_digest,
+                    base_size=mac_path.stat().st_size,
+                )
 
         bases[arch] = {**appimage_entry, 'formats': formats}
 
@@ -163,6 +179,22 @@ def main():
                     'spectre-oss/shiraz',
                     '--pattern',
                     'Shiraz-Flatpak-Base-*.flatpak-base*',
+                    '--dir',
+                    tmp,
+                ],
+                check=True,
+            )
+        if any(name.startswith('Shiraz-macOS-Base-') for name in asset_names):
+            subprocess.run(
+                [
+                    'gh',
+                    'release',
+                    'download',
+                    release['tag_name'],
+                    '--repo',
+                    'spectre-oss/shiraz',
+                    '--pattern',
+                    'Shiraz-macOS-Base-*.zip*',
                     '--dir',
                     tmp,
                 ],

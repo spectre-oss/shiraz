@@ -3620,7 +3620,7 @@ macos-embedding-launcher-check: $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/test-main-t
 	grep -q 'SHIRAZ_WINDOW backend=dummy' $(MACOS_OUT)/launcher-test/sidecar.err
 	@echo "MACOS_EMBEDDING_LAUNCHER_PASS"
 
-.PHONY: macos-runtime-deps-audit macos-headless-check
+.PHONY: macos-runtime-deps-audit macos-headless-check macos-browser-base macos-browser-base-check
 macos-runtime-deps-audit: macos-runtime-libs macos-ndk-build $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/shiraz-preview
 	python3 scripts/audit_darwin_runtime_deps.py
 
@@ -3632,6 +3632,64 @@ macos-headless-check:
 	$(MAKE) --no-print-directory macos-runtime-gles-smoke
 	$(MAKE) --no-print-directory macos-runtime-gles-es2-pair-smoke
 	@echo "MACOS_HEADLESS_VERIFICATION_PASS"
+
+macos-browser-base: $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-framework macos-framework-resources scripts/make_macos_browser_base.py scripts/build_macos_app.py
+	@rm -rf $(MACOS_OUT)/browser-base-boot && mkdir -p $(MACOS_OUT)/browser-base-boot dist
+	@for j in $(MACOS_BOOT_JARS); do cp -f "$(MACOS_ART_HOST)/framework/$$j" "$(MACOS_OUT)/browser-base-boot/$$j"; done
+	python3 scripts/make_macos_browser_base.py \
+		--executable $(MACOS_OUT)/shiraz-app \
+		--output "dist/Shiraz-macOS-Base-$$(cat VERSION)-arm64.zip" \
+		--bundle-id org.shiraz.app \
+		$(foreach lib,$(MACOS_LAUNCHER_BUNDLE_LIBS),--lib $(lib)) \
+		--search-dir $(MACOS_ANDROIDFW_LIB_DIR) \
+		--search-dir $(MACOS_OUT) \
+		--search-dir $(CURDIR)/.local/lib \
+		--search-dir $(CURDIR)/.local/lib/angle \
+		--resource $(MACOS_OUT)/browser-base-boot \
+		--resource build/shiraz-framework.jar \
+		--resource build/framework-res/framework-res.apk \
+		--resource .local/share/shiraz/fonts
+
+macos-browser-base-check: $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-framework macos-framework-resources macos-apk-fixture scripts/make_macos_browser_base.py scripts/build_macos_app.py
+	@rm -rf $(MACOS_OUT)/browser-base-test && mkdir -p $(MACOS_OUT)/browser-base-test/boot $(MACOS_OUT)/browser-base-test/unpacked $(MACOS_OUT)/browser-base-test/sidecar-data
+	@for j in $(MACOS_BOOT_JARS); do cp -f "$(MACOS_ART_HOST)/framework/$$j" "$(MACOS_OUT)/browser-base-test/boot/$$j"; done
+	python3 scripts/make_macos_browser_base.py \
+		--executable $(MACOS_OUT)/shiraz-app \
+		--output $(MACOS_OUT)/browser-base-test/Shiraz-macOS-Base-test-arm64.zip \
+		--bundle-id org.shiraz.test.browserbase \
+		$(foreach lib,$(MACOS_LAUNCHER_BUNDLE_LIBS),--lib $(lib)) \
+		--search-dir $(MACOS_ANDROIDFW_LIB_DIR) \
+		--search-dir $(MACOS_OUT) \
+		--search-dir $(CURDIR)/.local/lib \
+		--search-dir $(CURDIR)/.local/lib/angle \
+		--resource $(MACOS_OUT)/browser-base-test/boot \
+		--resource build/shiraz-framework.jar \
+		--resource build/framework-res/framework-res.apk \
+		--resource .local/share/shiraz/fonts
+	(cd go-wasm && GOOS=js GOARCH=wasm go build -o "$(CURDIR)/$(MACOS_OUT)/browser-base-test/shiraz-assemble.wasm" .)
+	@wasm_exec="$$(go env GOROOT)/lib/wasm/wasm_exec.js"; \
+	if command -v node >/dev/null 2>&1; then \
+		node_cmd="node"; \
+	elif command -v fnm >/dev/null 2>&1; then \
+		node_cmd="fnm exec --using=24 node"; \
+	else \
+		echo "node not found for macos-browser-base-check" >&2; exit 1; \
+	fi; \
+	$$node_cmd --max-old-space-size=4096 -e 'const fs=require("node:fs"),c=require("node:crypto"),[b,a,w,x,v,o]=process.argv.slice(1);globalThis.crypto=c.webcrypto;require(x);(async()=>{const g=new Go(),{instance}=await WebAssembly.instantiate(fs.readFileSync(w),g.importObject);g.run(instance);const bb=fs.readFileSync(b),ab=fs.readFileSync(a),r=globalThis.shirazBuildMacAppFromApk(new Uint8Array(bb),new Uint8Array(ab),v,{allowNetwork:true,sandbox:true});if(r.error)throw new Error(r.error);if(!r.bytes||r.bytes.length<=bb.length)throw new Error("missing sidecar payload");fs.writeFileSync(o,Buffer.from(r.bytes));process.exit(0);})().catch(e=>{console.error(e);process.exit(1);});' \
+		"$(CURDIR)/$(MACOS_OUT)/browser-base-test/Shiraz-macOS-Base-test-arm64.zip" \
+		"$(CURDIR)/build/macos-apk/minimal.apk" \
+		"$(CURDIR)/$(MACOS_OUT)/browser-base-test/shiraz-assemble.wasm" \
+		"$$wasm_exec" \
+		"$$(cat VERSION)" \
+		"$(CURDIR)/$(MACOS_OUT)/browser-base-test/sidecar.zip"
+	ditto -x -k "$(MACOS_OUT)/browser-base-test/sidecar.zip" "$(MACOS_OUT)/browser-base-test/unpacked"
+	@app=$$(echo "$(MACOS_OUT)"/browser-base-test/unpacked/*-Shiraz/Shiraz.app); \
+	test -d "$$app" || { echo "Unpacked Shiraz.app not found under sidecar zip" >&2; exit 1; }; \
+	codesign --verify --deep --strict "$$app"; \
+	"$$app/Contents/MacOS/Shiraz" --diagnose | grep -q 'SHIRAZ_MACOS_APP_LAUNCHER mode=sidecar pthread_main_np=1'; \
+	"$$app/Contents/MacOS/Shiraz" --headless --frames 2 --width 96 --height 160 --data-dir "$(CURDIR)/$(MACOS_OUT)/browser-base-test/sidecar-data" > "$(MACOS_OUT)/browser-base-test/sidecar.out" 2> "$(MACOS_OUT)/browser-base-test/sidecar.err" || { cat "$(MACOS_OUT)/browser-base-test/sidecar.err"; exit 1; }; \
+	grep -q 'SHIRAZ_WINDOW backend=dummy' "$(MACOS_OUT)/browser-base-test/sidecar.err"
+	@echo "MACOS_BROWSER_BASE_PASS"
 
 
 

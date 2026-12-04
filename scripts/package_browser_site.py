@@ -7,7 +7,11 @@ import json
 from pathlib import Path
 import shutil
 import struct
+import sys
 from zipfile import ZIP_DEFLATED, ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_macos_browser_base import MacBrowserBaseError, verify_macos_browser_base  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_PAGES_SITE_BYTES = 850 * 1024 * 1024  # Leave safety margin under GitHub Pages' 1 GB limit.
@@ -80,6 +84,26 @@ def main():
             formats['flatpak'] = dict(
                 base_file=fp_location, base_sha256=fp_digest, base_size=fp_base.stat().st_size
             )
+
+        if architecture == 'aarch64':
+            mac_name = f'Shiraz-macOS-Base-{version}-arm64.zip'
+            mac_base = ROOT / 'dist' / mac_name
+            if mac_base.is_file():
+                mac_sha_path = Path(f'{mac_base}.sha256')
+                mac_digest, mac_named = mac_sha_path.read_text().strip().split(None, 1)
+                if (
+                    mac_named != mac_name
+                    or hashlib.sha256(mac_base.read_bytes()).hexdigest() != mac_digest
+                ):
+                    raise MacBrowserBaseError('macOS base checksum mismatch: ' + mac_name)
+                verify_macos_browser_base(mac_base)
+                mac_location = 'base/' + mac_name
+                shutil.copy2(mac_base, site / mac_location)
+                formats['macos'] = dict(
+                    base_file=mac_location,
+                    base_sha256=mac_digest,
+                    base_size=mac_base.stat().st_size,
+                )
 
         bases[architecture] = {**appimage_entry, 'formats': formats}
 

@@ -3,11 +3,13 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import plistlib
 import struct
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -17,7 +19,7 @@ spec = importlib.util.spec_from_file_location(
 site = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(site)
 
-
+import make_macos_browser_base as mbb  # noqa: E402
 import prepare_pages_runtime as runtime  # noqa: E402
 
 
@@ -133,6 +135,64 @@ class BrowserSiteTests(unittest.TestCase):
             self.base(root, 'aarch64', 62)
             with self.assertRaises(RuntimeError):
                 runtime.install_runtime(output, root / 'dist', '1.2.3')
+
+    def macos_base(self, root, *, corrupt_digest=False, bad_macho=False):
+        app = root / 'tmp_macos_app' / 'Shiraz.app'
+        macos = app / 'Contents/MacOS'
+        sig = app / 'Contents/_CodeSignature'
+        macos.mkdir(parents=True, exist_ok=True)
+        sig.mkdir(parents=True, exist_ok=True)
+        (app / 'Contents/Info.plist').write_bytes(
+            plistlib.dumps({'CFBundleExecutable': 'Shiraz', 'CFBundleIdentifier': 'org.shiraz.app'})
+        )
+        (sig / 'CodeResources').write_text('<plist/>', encoding='utf-8')
+        cpu = 0x01000007 if bad_macho else mbb.CPU_TYPE_ARM64
+        exec_file = macos / 'Shiraz'
+        exec_file.write_bytes(struct.pack('<II', mbb.MACHO_MAGIC_64, cpu) + b'\x00' * 24)
+        exec_file.chmod(0o755)
+        out = root / 'dist' / 'Shiraz-macOS-Base-1.2.3-arm64.zip'
+        if bad_macho:
+            with ZipFile(out, 'w') as zf:
+                zf.writestr(
+                    'Shiraz.app/Contents/Info.plist', (app / 'Contents/Info.plist').read_bytes()
+                )
+                zf.writestr('Shiraz.app/Contents/_CodeSignature/CodeResources', b'<plist/>')
+                zf.writestr('Shiraz.app/Contents/MacOS/Shiraz', exec_file.read_bytes())
+            digest = hashlib.sha256(out.read_bytes()).hexdigest()
+        else:
+            digest, _ = mbb.pack_macos_app_zip(app, out)
+        if corrupt_digest:
+            digest = '0' * 64
+        Path(f'{out}.sha256').write_text(f'{digest}  {out.name}\n', encoding='utf-8')
+        return out
+
+    def test_package_browser_site_and_pages_include_verified_macos_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.prepare(root)
+            self.macos_base(root)
+            with patch.object(site, 'ROOT', root):
+                site.main()
+            manifest = json.loads((root / 'build/pages-site/release.json').read_text())
+            mac_fmt = manifest['architectures']['aarch64']['formats']['macos']
+            self.assertEqual(mac_fmt['base_file'], 'base/Shiraz-macOS-Base-1.2.3-arm64.zip')
+            self.assertTrue((root / 'build/pages-site' / mac_fmt['base_file']).is_file())
+
+            out = root / 'landing/build'
+            runtime.install_runtime(out, root / 'dist', '1.2.3')
+            rt_manifest = json.loads((out / 'release.json').read_text())
+            self.assertEqual(rt_manifest['architectures']['aarch64']['formats']['macos'], mac_fmt)
+
+    def test_rejects_corrupt_or_wrong_arch_macos_base(self):
+        for bad_macho in (False, True):
+            with self.subTest(bad_macho=bad_macho), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.prepare(root)
+                self.macos_base(root, corrupt_digest=not bad_macho, bad_macho=bad_macho)
+                with patch.object(site, 'ROOT', root), self.assertRaises(RuntimeError):
+                    site.main()
+                with self.assertRaises(RuntimeError):
+                    runtime.install_runtime(root / 'landing/build', root / 'dist', '1.2.3')
 
     def test_rejects_relabelled_or_corrupt_base(self):
         for wrong_machine in (True, False):
