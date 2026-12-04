@@ -3619,6 +3619,19 @@ macos-embedding-launcher-check: $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/test-main-t
 	grep -q 'SHIRAZ_WINDOW backend=dummy' $(MACOS_OUT)/launcher-test/sidecar.err
 	@echo "MACOS_EMBEDDING_LAUNCHER_PASS"
 
+.PHONY: macos-runtime-deps-audit macos-headless-check
+macos-runtime-deps-audit: macos-runtime-libs macos-ndk-build $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/shiraz-preview
+	python3 scripts/audit_darwin_runtime_deps.py
+
+macos-check: macos-runtime-deps-audit
+
+macos-headless-check:
+	SHIRAZ_REQUIRE_LIVE_TTS=1 $(MAKE) --no-print-directory macos-platform-extras-check
+	$(MAKE) --no-print-directory macos-runtime-smoke
+	$(MAKE) --no-print-directory macos-runtime-gles-smoke
+	$(MAKE) --no-print-directory macos-runtime-gles-es2-pair-smoke
+	@echo "MACOS_HEADLESS_VERIFICATION_PASS"
+
 
 
 
