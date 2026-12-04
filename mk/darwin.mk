@@ -3389,6 +3389,13 @@ $(MACOS_OUT)/test-video-codec: tests/darwin/video_codec.cpp include/shiraz/nativ
 $(MACOS_OUT)/test-vp8-codec: tests/darwin/vp8_codec_test.cpp include/shiraz/darwin/vp8_codec.hpp include/shiraz/native_window.h $(MACOS_OUT)/vp8_codec.o $(MACOS_VPX_LIB) $(MACOS_OUT)/libshiraz-video.so $(MACOS_OUT)/libandroid.so
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -Iinclude -I.local/include -Wall -Wextra -Wpedantic -Werror tests/darwin/vp8_codec_test.cpp $(MACOS_OUT)/vp8_codec.o $(MACOS_VPX_LIB) -o $@ $(MACOS_LINK_ANDROID) $(MACOS_VIDEO_FRAMEWORKS) -pthread
 
+$(MACOS_OUT)/test-opensles-recorder-effects: tests/darwin/opensles_recorder_effects_test.cpp $(MACOS_OUT)/libOpenSLES.so $(MACOS_OUT)/.dir
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -isystem third_party/opensles -Wall -Wextra -Werror tests/darwin/opensles_recorder_effects_test.cpp -o $@ $(MACOS_OUT)/libOpenSLES.so $(MACOS_RPATH) -pthread
+
+.PHONY: macos-opensles-check
+macos-opensles-check: $(MACOS_OUT)/test-opensles-recorder-effects $(MACOS_OUT)/libOpenSLES.so
+	SHIRAZ_AUDIO_BACKEND=null $(MACOS_OUT)/test-opensles-recorder-effects
+
 .PHONY: macos-video-check
 macos-video-check: $(MACOS_OUT)/libshiraz-video.so $(MACOS_OUT)/test-video-codec $(MACOS_OUT)/test-vp8-codec
 	$(MACOS_OUT)/test-video-codec $(CURDIR)/$(MACOS_OUT)/libshiraz-video.so

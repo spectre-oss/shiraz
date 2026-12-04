@@ -242,6 +242,65 @@ SLAndroidConfigurationItf_ guest_table(SLAndroidConfigurationItf_ table) {
     table.ReleaseJavaProxy = guest_method(table.ReleaseJavaProxy);
     return table;
 }
+#if defined(__APPLE__)
+SLRecordItf_ guest_table(SLRecordItf_ table) {
+    table.SetRecordState = guest_method(table.SetRecordState);
+    table.GetRecordState = guest_method(table.GetRecordState);
+    table.SetDurationLimit = guest_method(table.SetDurationLimit);
+    table.GetPosition = guest_method(table.GetPosition);
+    table.RegisterCallback = guest_method(table.RegisterCallback);
+    table.SetCallbackEventsMask = guest_method(table.SetCallbackEventsMask);
+    table.GetCallbackEventsMask = guest_method(table.GetCallbackEventsMask);
+    table.SetMarkerPosition = guest_method(table.SetMarkerPosition);
+    table.ClearMarkerPosition = guest_method(table.ClearMarkerPosition);
+    table.GetMarkerPosition = guest_method(table.GetMarkerPosition);
+    table.SetPositionUpdatePeriod = guest_method(table.SetPositionUpdatePeriod);
+    table.GetPositionUpdatePeriod = guest_method(table.GetPositionUpdatePeriod);
+    return table;
+}
+SLBassBoostItf_ guest_table(SLBassBoostItf_ table) {
+    table.SetEnabled = guest_method(table.SetEnabled);
+    table.IsEnabled = guest_method(table.IsEnabled);
+    table.SetStrength = guest_method(table.SetStrength);
+    table.GetRoundedStrength = guest_method(table.GetRoundedStrength);
+    table.IsStrengthSupported = guest_method(table.IsStrengthSupported);
+    return table;
+}
+SLEnvironmentalReverbItf_ guest_table(SLEnvironmentalReverbItf_ table) {
+    table.SetRoomLevel = guest_method(table.SetRoomLevel);
+    table.GetRoomLevel = guest_method(table.GetRoomLevel);
+    table.SetRoomHFLevel = guest_method(table.SetRoomHFLevel);
+    table.GetRoomHFLevel = guest_method(table.GetRoomHFLevel);
+    table.SetDecayTime = guest_method(table.SetDecayTime);
+    table.GetDecayTime = guest_method(table.GetDecayTime);
+    table.SetDecayHFRatio = guest_method(table.SetDecayHFRatio);
+    table.GetDecayHFRatio = guest_method(table.GetDecayHFRatio);
+    table.SetReflectionsLevel = guest_method(table.SetReflectionsLevel);
+    table.GetReflectionsLevel = guest_method(table.GetReflectionsLevel);
+    table.SetReflectionsDelay = guest_method(table.SetReflectionsDelay);
+    table.GetReflectionsDelay = guest_method(table.GetReflectionsDelay);
+    table.SetReverbLevel = guest_method(table.SetReverbLevel);
+    table.GetReverbLevel = guest_method(table.GetReverbLevel);
+    table.SetReverbDelay = guest_method(table.SetReverbDelay);
+    table.GetReverbDelay = guest_method(table.GetReverbDelay);
+    table.SetDiffusion = guest_method(table.SetDiffusion);
+    table.GetDiffusion = guest_method(table.GetDiffusion);
+    table.SetDensity = guest_method(table.SetDensity);
+    table.GetDensity = guest_method(table.GetDensity);
+    table.SetEnvironmentalReverbProperties = guest_method(table.SetEnvironmentalReverbProperties);
+    table.GetEnvironmentalReverbProperties = guest_method(table.GetEnvironmentalReverbProperties);
+    return table;
+}
+SLEffectSendItf_ guest_table(SLEffectSendItf_ table) {
+    table.EnableEffectSend = guest_method(table.EnableEffectSend);
+    table.IsEnabled = guest_method(table.IsEnabled);
+    table.SetDirectLevel = guest_method(table.SetDirectLevel);
+    table.GetDirectLevel = guest_method(table.GetDirectLevel);
+    table.SetSendLevel = guest_method(table.SetSendLevel);
+    table.GetSendLevel = guest_method(table.GetSendLevel);
+    return table;
+}
+#endif
 } // namespace
 #define SHIRAZ_OPENSL_GUEST 1
 #include "../../opensles.cpp"
@@ -320,6 +379,15 @@ Provider opensles_provider(CodeValidator validate, std::function<void()>& shutdo
                                 SymbolKind::Object, "opensl/standard-interface-id", false});
     provider.exports.push_back({"SL_IID_RECORD", "", uintptr_t(&SL_IID_RECORD), SymbolKind::Object,
                                 "opensl/standard-interface-id", false});
+#if defined(__APPLE__)
+    provider.exports.push_back({"SL_IID_BASSBOOST", "", uintptr_t(&SL_IID_BASSBOOST),
+                                SymbolKind::Object, "opensl/standard-interface-id", false});
+    provider.exports.push_back({"SL_IID_ENVIRONMENTALREVERB", "",
+                                uintptr_t(&SL_IID_ENVIRONMENTALREVERB), SymbolKind::Object,
+                                "opensl/standard-interface-id", false});
+    provider.exports.push_back({"SL_IID_EFFECTSEND", "", uintptr_t(&SL_IID_EFFECTSEND),
+                                SymbolKind::Object, "opensl/standard-interface-id", false});
+#endif
     return provider;
 }
 } // namespace shiraz::guest
