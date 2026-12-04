@@ -1620,6 +1620,7 @@ macos-keystore-smoke: macos-framework
 	$(MACOS_JAVAC) --release 8 -Xlint:-options -cp build/framework/classes -d $(MACOS_OUT)/keystore-smoke/classes tests/java/KeyStoreSmoke.java
 	$(MACOS_JAVA) -cp $(MACOS_OUT)/keystore-smoke/classes:build/framework/classes KeyStoreSmoke $(MACOS_OUT)/keystore-smoke/data
 	$(MACOS_JAVA) -cp $(MACOS_OUT)/keystore-smoke/classes:build/framework/classes KeyStoreSmoke $(MACOS_OUT)/keystore-smoke/data reopen
+	uv run --no-project python scripts/java_framework_smoke.py KeyStoreSmoke --marker KEYSTORE_RESTART_OK
 
 $(MACOS_OUT)/m5/lifecycle-sanitized: tests/darwin/guest/lifecycle_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
 	mkdir -p $(dir $@)
