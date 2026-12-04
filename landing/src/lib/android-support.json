@@ -135,7 +135,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "Component tests",
-      "notes": "AudioToolbox AudioQueue hardware AAudio and PCM output, WAV/AAC/Opus decode (AudioToolbox), AAC encode and timestamps tested with synthetic media and live CoreAudio output. Telegram voice messages and calls remain unverified.",
+      "notes": "AudioToolbox AudioQueue hardware AAudio and PCM output, OpenSL ES playback + SLRecordItf capture (AudioQueueNewInput & paced null backend) + SLBassBoostItf / SLEnvironmentalReverbItf / SLEffectSendItf effects, WAV/AAC/Opus decode (AudioToolbox), AAC encode and timestamps tested with synthetic media and live CoreAudio output. Telegram voice messages and calls remain unverified.",
       "evidence": "docs/macos_final_goal.md"
     },
     {
@@ -153,7 +153,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "Native and app tests",
-      "notes": "UNUserNotificationCenter notifications, CoreLocation wired into Android LocationManager, 120 Hz CVDisplayLink hardware vsync pacing, ANGLE-Metal CAMetalLayer reporting, GLES1 gap diagnostics, GPU-producer ImageReader, zero-copy IOSurface swapchain & presenter (all Seatbelt shader-cache & T1-T4 gates green), SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & EGL_ANDROID_native_fence_sync (MTLSharedEvent), Security.framework TLS trust (32/32 wolfJSSE/OkHttp + OsmAnd+ HTTPS fetch), live CFRunLoop-pumped AVSpeechSynthesizer PCM synthesis & voices, App Nap guard, primordial Cocoa main-thread rule, live-resize events, Retina 2x/fractional pointer mapping, Cmd-to-Ctrl shortcuts and trackpad pinch/touch filtering are verified on Apple Silicon; interactive TCC prompts in end-user apps remain under test.",
+      "notes": "UNUserNotificationCenter notifications, CoreLocation wired into Android LocationManager, 120 Hz CVDisplayLink hardware vsync pacing, ANGLE-Metal CAMetalLayer reporting, GLES1 gap diagnostics, GPU-producer ImageReader, zero-copy IOSurface swapchain & presenter (all Seatbelt shader-cache & T1-T4 gates green), headless GLES/software/Choreographer verification (macos-headless-check), SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & EGL_ANDROID_native_fence_sync (MTLSharedEvent), Security.framework TLS trust (32/32 wolfJSSE/OkHttp + OsmAnd+ HTTPS fetch), live CFRunLoop-pumped AVSpeechSynthesizer PCM synthesis & voices, App Nap guard, primordial Cocoa main-thread rule, live-resize events, Retina 2x/fractional pointer mapping, Cmd-to-Ctrl shortcuts and trackpad pinch/touch filtering are verified on Apple Silicon; interactive TCC prompts in end-user apps remain under test.",
       "evidence": "docs/macos_final_goal.md"
     },
     {
@@ -162,7 +162,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "macOS build and bundle tests",
-      "notes": "Builds native Mach-O shiraz-app embedding launcher + self-contained signed Shiraz.app bundles with hardened runtime, allow-jit and optional --sandbox App Sandbox entitlements, @rpath library closure and generated .icns icons, plus browser Go/WASM .app sidecar zip packaging (keeping signed Shiraz.app byte-for-byte untouched beside AppData/) and SwiftUI Launcher default-on Seatbelt + MoltenVK ICD wiring; notarized release distribution is not yet published.",
+      "notes": "Builds native Mach-O shiraz-app embedding launcher + self-contained signed Shiraz.app bundles with hardened runtime, allow-jit and optional --sandbox App Sandbox entitlements, @rpath library closure and generated .icns icons, plus browser Go/WASM .app sidecar zip packaging (keeping signed Shiraz.app byte-for-byte untouched beside AppData/), SwiftUI Launcher default-on Seatbelt + MoltenVK ICD wiring, and in-tree runtime dependency audit (macos-runtime-deps-audit: zero Homebrew refs); notarized release distribution is not yet published.",
       "evidence": "docs/macos_final_goal.md"
     },
     {

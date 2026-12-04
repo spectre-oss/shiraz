@@ -31,22 +31,22 @@
       "name": "macOS",
       "architectures": "Apple Silicon ARM64",
       "maturity": "Experimental port",
-      "summary": "Standalone ART (with mach_vm_remap, MAP_JIT + pthread_jit_write_protect_np, and ARM64 fault-handler primitives) plus native Mach-O shiraz-app embedding launcher enforcing the Cocoa main-thread rule, WarmArtPool standby wired into HostSession & ShirazDaemon (413.87 ms 2048 / 2.63 s F-Droid / 8.13 s OsmAnd+ first-frame medians via scripts/benchmark_startup.py), opt-in guest ELF/Bionic loader (10-function __system_property_*; booting OsmAnd+, F-Droid v2.0.2 with Room/SQLite deadlock fix, Math, and Telegram native libs), pinned MoltenVK v1.4.2 (unknown-layer guard; live Metal Vulkan 1.4.357 on Apple M2 Pro across host libvulkan.so, guest AAPCS64 thunks & Java PackageManager level=1), 15/15 NDK libraries, ANGLE-Metal CAMetalLayer & GLES1 gap diagnostics, zero-copy IOSurface swapchain & presenter, GPU-producer ImageReader, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & MTLSharedEvent fences, 120 Hz CVDisplayLink vsync, CoreAudio/VideoToolbox + pinned libvpx v1.15.0 VP8 decode, live AVSpeechSynthesizer PCM TTS, Security.framework TLS trust, CoreLocation, notifications, default-on Seatbelt sandboxing, signed Shiraz.app bundles, and browser .app sidecar zip packaging.",
+      "summary": "Standalone ART (with mach_vm_remap, MAP_JIT + pthread_jit_write_protect_np, and ARM64 fault-handler primitives) plus native Mach-O shiraz-app embedding launcher enforcing the Cocoa main-thread rule, WarmArtPool standby wired into HostSession & ShirazDaemon (413.87 ms 2048 / 2.63 s F-Droid / 8.13 s OsmAnd+ first-frame medians via scripts/benchmark_startup.py), opt-in guest ELF/Bionic loader (10-function __system_property_*; booting OsmAnd+, F-Droid v2.0.2 with Room/SQLite deadlock fix, Math, and Telegram native libs), Mach-O __DATA,__interpose host shims (completing OS Primitives 9/9), pinned MoltenVK v1.4.2 (unknown-layer guard; live Metal Vulkan 1.4.357 on Apple M2 Pro across host libvulkan.so, guest AAPCS64 thunks & Java PackageManager level=1), 15/15 NDK libraries, ANGLE-Metal CAMetalLayer & GLES1 gap diagnostics, zero-copy IOSurface swapchain & presenter, headless GLES/software/Choreographer gate (macos-headless-check), in-tree runtime dependency audit (macos-runtime-deps-audit: zero Homebrew refs), GPU-producer ImageReader, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & MTLSharedEvent fences, 120 Hz CVDisplayLink vsync, CoreAudio/VideoToolbox + OpenSL ES SLRecordItf capture & effects + pinned libvpx v1.15.0 VP8 decode, live AVSpeechSynthesizer PCM TTS, Security.framework TLS trust, CoreLocation, notifications, default-on Seatbelt sandboxing, signed Shiraz.app bundles, and browser .app sidecar zip packaging.",
       "evidence": "docs/macos_final_goal.md",
       "progress": {
         "label": "macOS goal checklist (91 items)",
-        "verified": 57,
-        "partial": 14,
-        "open": 20,
-        "note": "Counts audited programmatically from docs/macos_final_goal.md. Closed zero-copy EGL window surfaces (Seatbelt shader-cache & sample allowances), live CFRunLoop-pumped AVSpeechSynthesizer PCM synthesis, and pinned libvpx v1.15.0 VP8 decode with IOSurface-backed 32BGRA output alongside earlier native .app launcher, Metal/ANGLE, MoltenVK v1.4.2, F-Droid SQLite/Room, and startup benchmark milestones; 18 guest ELF rows stay open until M5 hardened-runtime signing passes.",
+        "verified": 62,
+        "partial": 10,
+        "open": 19,
+        "note": "Counts audited programmatically from docs/macos_final_goal.md. Closed Mach-O __DATA,__interpose host shims (completing OS Primitives 9/9), OpenSL ES SLRecordItf capture & effects (BassBoost, EnvironmentalReverb, EffectSend), and automated headless verification + in-tree runtime dependency audit (macos-headless-check & macos-runtime-deps-audit) alongside earlier zero-copy IOSurface swapchain, live AVSpeechSynthesizer PCM synthesis, libvpx VP8 decode, native .app launcher, Metal/ANGLE, MoltenVK v1.4.2, F-Droid SQLite/Room, and startup benchmark milestones; 18 guest ELF rows stay open until M5 hardened-runtime signing passes.",
         "areas": [
-          { "name": "Graphics & Metal/ANGLE", "verified": 15, "partial": 2, "open": 0 },
+          { "name": "Graphics & Metal/ANGLE", "verified": 16, "partial": 1, "open": 0 },
           { "name": "Platform services", "verified": 9, "partial": 1, "open": 0 },
           { "name": "Input & windowing", "verified": 8, "partial": 0, "open": 0 },
-          { "name": "OS primitives", "verified": 8, "partial": 0, "open": 1 },
+          { "name": "OS primitives", "verified": 9, "partial": 0, "open": 0 },
           { "name": "Runtime hosting (ART)", "verified": 6, "partial": 3, "open": 1 },
-          { "name": "Media & codecs", "verified": 6, "partial": 4, "open": 0 },
-          { "name": "Build, signing & CI", "verified": 5, "partial": 4, "open": 0 },
+          { "name": "Media & codecs", "verified": 7, "partial": 3, "open": 0 },
+          { "name": "Build, signing & CI", "verified": 7, "partial": 2, "open": 0 },
           { "name": "Guest ELF / Bionic (M5 gate)", "verified": 0, "partial": 0, "open": 18 }
         ]
       }
@@ -90,7 +90,7 @@
       "layer": "Graphics, windowing & input",
       "status": { "linux": "ready", "macos": "ready", "windows": "partial" },
       "linux": "SDL2 windows (Wayland & X11, GTK-free), upfront GLES2 window, EGL/GLES, zero-copy GBM/DMA-BUF swapchain, SurfaceTexture, AHB EGLImage & EGL_ANDROID_native_fence_sync, vsync AChoreographer pacing, bundled libvulkan.so with real-ICD PackageManager probe, Shiraz Web WebRTC streaming.",
-      "macos": "SDL2 / Cocoa windows enforcing primordial main-thread loop, ANGLE Metal GLES (CAMetalLayer reporting & GLES1 gap diagnostics), zero-copy IOSurface swapchain, GPU-producer ImageReader, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & EGL_ANDROID_native_fence_sync (MTLSharedEvent), 120 Hz CVDisplayLink vsync pacing, pinned MoltenVK v1.4.2 (unknown-layer guard; live Metal Vulkan 1.4.357 on Apple M2 Pro across host libvulkan.so, Darwin guest AAPCS64 thunks & Java PackageManager level=1), live resize watch, Retina 2×/fractional pointer mapping, Cmd→Ctrl shortcuts, trackpad pinch & touch filter.",
+      "macos": "SDL2 / Cocoa windows enforcing primordial main-thread loop, ANGLE Metal GLES (CAMetalLayer reporting & GLES1 gap diagnostics), zero-copy IOSurface swapchain, headless GLES/software/Choreographer verification (macos-headless-check), GPU-producer ImageReader, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & EGL_ANDROID_native_fence_sync (MTLSharedEvent), 120 Hz CVDisplayLink vsync pacing, pinned MoltenVK v1.4.2 (unknown-layer guard; live Metal Vulkan 1.4.357 on Apple M2 Pro across host libvulkan.so, Darwin guest AAPCS64 thunks & Java PackageManager level=1), live resize watch, Retina 2×/fractional pointer mapping, Cmd→Ctrl shortcuts, trackpad pinch & touch filter.",
       "windows": "CI-verified SDL2 / Win32 presentation (WM_SIZE live resize, IMM32/TSF IME, keyboard & clipboard), Per-Monitor V2 DPI & ANGLE-D3D11 window wiring, libvulkan.dll (VK_KHR_android_surface ANativeWindow swapchain & AHB bridge), DXGI adapter probe, EnumDisplaySettingsW refresh rate, shared AHardwareBuffer pool, Win32 sync fences, DwmFlush choreographer pacing & Precision Touchpad hooks; live Windows GPU ANGLE-D3D11 smoke open."
     },
     {
@@ -98,7 +98,7 @@
       "layer": "Audio & video codecs",
       "status": { "linux": "ready", "macos": "partial", "windows": "partial" },
       "linux": "ALSA / PulseAudio / PipeWire audio, OpenSL ES & runtime libasound AAudio, MediaCodec / libmediandk software and host codecs.",
-      "macos": "AudioToolbox / CoreAudio AudioQueue hardware AAudio, OpenSL ES, PCM, WAV, AAC & Opus; VideoToolbox H.264, HEVC, VP9 & AV1 decode + pinned libvpx v1.15.0 VP8 decode (IOSurface 32BGRA); live CFRunLoop-pumped AVSpeechSynthesizer PCM TTS; video recording unsupported.",
+      "macos": "AudioToolbox / CoreAudio AudioQueue hardware AAudio, OpenSL ES (playback, SLRecordItf capture via AudioQueueNewInput/paced null backend & BassBoost/EnvironmentalReverb/EffectSend effects), PCM, WAV, AAC & Opus; VideoToolbox H.264, HEVC, VP9 & AV1 decode + pinned libvpx v1.15.0 VP8 decode (IOSurface 32BGRA); live CFRunLoop-pumped AVSpeechSynthesizer PCM TTS; video recording unsupported.",
       "windows": "WASAPI PCM16 playback & capture bridge backing libaaudio.dll & libOpenSLES.dll; Media Foundation H.264, HEVC, VP9 & AV1 decoder probe, MFEnumDeviceSources camera enumeration, and IMFSourceReader RGBA frame-capture bridge."
     },
     {
@@ -106,7 +106,7 @@
       "layer": "OS primitives, IPC & isolation",
       "status": { "linux": "ready", "macos": "ready", "windows": "ready" },
       "linux": "POSIX memfd/ashmem, epoll ALooper, Unix sockets, default-on Linux Landlock LSM + PR_SET_NO_NEW_PRIVS across CLI/desktop/daemon/AppImage (--no-sandbox opt-out, --no-network/--no-internet seccomp) + Flatpak bubblewrap sandbox.",
-      "macos": "POSIX/Mach shared memory, kqueue ALooper, CLOCK_UPTIME_RAW/CLOCK_MONOTONIC clocks, POSIX_SPAWN_CLOEXEC_DEFAULT process isolation, FD_CLOEXEC helpers, SDK SQLite, Unix sockets, App Nap guard, default-on macOS Seatbelt (sandbox-exec) SBPL profile (--no-sandbox opt-out) & App Sandbox bundle entitlements.",
+      "macos": "POSIX/Mach shared memory, kqueue ALooper, CLOCK_UPTIME_RAW/CLOCK_MONOTONIC clocks, POSIX_SPAWN_CLOEXEC_DEFAULT process isolation, FD_CLOEXEC helpers, Mach-O __DATA,__interpose host shims (fopen/stat/lstat/access/open) & guest override tables, SDK SQLite, Unix sockets, App Nap guard, default-on macOS Seatbelt (sandbox-exec) SBPL profile (--no-sandbox opt-out) & App Sandbox bundle entitlements.",
       "windows": "CreateFileMappingW shared memory, WaitForMultipleObjects looper, Named Pipe IPC with peer PID lookup, SetThreadExecutionState, default-on Job Object + Restricted Token sandbox."
     },
     {
@@ -122,7 +122,7 @@
       "layer": "Packaging & CI",
       "status": { "linux": "ready", "macos": "ready", "windows": "ready" },
       "linux": "Browser & CLI per-app AppImage and sandboxed Flatpak (.flatpak) builders (with bundled libvulkan.so, default-on Landlock sandbox, and Digitalis ARM64-on-x86_64 bundling support), .deb packages, shiraz install-desktop, Linux x86_64 & ARM64 CI releases.",
-      "macos": "Native Mach-O shiraz-app embedding launcher + signed Shiraz.app bundle builder (hardened runtime, allow-jit, optional --sandbox entitlements, @rpath closure, .icns), browser .app sidecar zip packager (go-wasm/macos_app.go, leaving signed Shiraz.app untouched), SwiftUI Launcher (default-on Seatbelt + MoltenVK ICD), per-APK install-desktop (~/Applications), macOS ARM64 CI.",
+      "macos": "Native Mach-O shiraz-app embedding launcher + signed Shiraz.app bundle builder (hardened runtime, allow-jit, optional --sandbox entitlements, @rpath closure, .icns), browser .app sidecar zip packager (go-wasm/macos_app.go, leaving signed Shiraz.app untouched), SwiftUI Launcher (default-on Seatbelt + MoltenVK ICD), per-APK install-desktop (~/Applications), in-tree runtime dependency audit (macos-runtime-deps-audit: zero Homebrew refs), headless verification gate (macos-headless-check), macOS ARM64 CI.",
       "windows": "Portable Shiraz\\ & MSIX AppxManifest.xml bundler (PE32/PE32+ import resolver, .ico generator), Start Menu install-desktop, Windows x64 MinGW-w64 CI (make windows-check, libshiraz-win32-guest.dll, windows-presentation-check & test-win32-guest-elf.exe)."
     }
   ]
