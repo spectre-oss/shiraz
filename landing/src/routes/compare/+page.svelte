@@ -7,10 +7,15 @@
   import { resolve } from '$app/paths';
   import Footer from '#lib/Footer.svelte';
   import SiteNav from '#lib/SiteNav.svelte';
+  import hostPlatforms from '#lib/host-platforms.json';
   import { ROBOTS_INDEX, compareFaqs, compareJsonLd, serializeJsonLd } from '#lib/seo.js';
   import '../../styles.css';
 
   const home = resolve('/').replace(/\/$/, '') + '/';
+  const macHost = hostPlatforms.platforms.find(p => p.id === 'macos') ?? hostPlatforms.platforms[1];
+  const macTotal = macHost.progress.verified + macHost.progress.partial + macHost.progress.open;
+  const winHost = hostPlatforms.platforms.find(p => p.id === 'windows') ?? hostPlatforms.platforms[2];
+  const winTotal = winHost.progress.verified + winHost.progress.partial + winHost.progress.open;
 
   const families = [
     {
@@ -86,13 +91,13 @@
       ],
       scores: { host: 'good', binder: 'good', window: 'good', graphics: 'warn', webview: 'warn', isolation: 'good', arm: 'warn', dist: 'good', apps: 'warn' },
       host: [
-        'Three native desktop OSes: Linux x86-64 & ARM64 (primary), Apple Silicon macOS (48/91 goal items verified, 21 partial), and Windows x64 & ARM64 (32/37 CI-verified, 5 partial, 0 open).',
+        `Three native desktop OSes: Linux x86-64 & ARM64 (primary), Apple Silicon macOS (${macHost.progress.verified}/${macTotal} goal items verified, ${macHost.progress.partial} partial, ${macHost.progress.open} open), and Windows x64 & ARM64 (${winHost.progress.verified}/${winTotal} CI-verified, ${winHost.progress.partial} partial, ${winHost.progress.open} open).`,
         'good'
       ],
       code: ['Standalone ART with WarmArtPool standby daemon wired on both Linux and macOS (2.67× faster launch on 2048), AOT/page-cache pre-warming on Linux, and verified Darwin MAP_JIT, mach_vm_remap & ARM64 fault-handler primitives (-Xint until libart-compiler.so lands).'],
       framework: ['All 4,445 Android™ API 35 class surfaces across 49 packages in Java + C++ JNI (bounded subsystem behavior), plus attributed AOSP code.'],
       native: [
-        'All 15 tracked API 35 NDK libraries (887/887 audited symbols) built for Linux and macOS ARM64; ALSA/PipeWire AAudio on Linux; opt-in macOS guest ELF/Bionic loader + pinned MoltenVK v1.4.2 guest libvulkan.so boots OsmAnd+, F-Droid v2.0.2, Math & Telegram; CoreAudio/VideoToolbox/CoreLocation/Metal on macOS; CI-verified Win32 WASAPI (AAudio & OpenSL ES), Media Foundation (decode + IMFSourceReader capture), DirectWrite, DXGI & Win32 ART NativeBridge v3 / guest ELF SysV↔Win64 thunks on Windows.'
+        'All 15 tracked API 35 NDK libraries (887/887 audited symbols) built for Linux and macOS ARM64; ALSA/PipeWire AAudio on Linux; opt-in macOS guest ELF/Bionic loader (memfd_create, synthetic /proc/*, GDB/LLDB __jit_debug_register_code, all 15 guest NDK providers including libaaudio.so, libmediandk.so, libGLESv1_CM.so & pinned MoltenVK v1.4.2 libvulkan.so) boots OsmAnd+, F-Droid v2.0.2, Math & Telegram; CoreAudio/AudioToolbox/VideoToolbox/libvpx VP8/CoreLocation/Metal + synchronized MediaPlayer A/V & Mach-O __DATA,__interpose shims on macOS; CI-verified Win32 WASAPI (AAudio & OpenSL ES), Media Foundation (decode + IMFSourceReader capture), DirectWrite, DXGI & Win32 ART NativeBridge v3 / guest ELF SysV↔Win64 thunks on Windows.'
       ],
       arm: ['Digitalis ARM64-on-x86_64 bridge works in CLI runs, CLI --digitalis AppImage/Flatpak builds, and browser WASM assembly (when the base includes Digitalis); native ARM64 on Apple Silicon and Linux ARM64. No 32-bit ARM; published browser bases do not bundle Digitalis yet.', 'warn'],
       graphics: [
@@ -106,7 +111,7 @@
         'On by default across CLI, desktop launchers, macOS Launcher, daemon, and Linux AppImages (--no-sandbox opt-out, --no-network/--no-internet): Linux Landlock LSM + PR_SET_NO_NEW_PRIVS + seccomp-BPF, macOS Seatbelt SBPL + App Sandbox entitlements, Windows Job Object + Restricted Token, plus Flatpak bubblewrap bundles.',
         'good'
       ],
-      dist: ['Browser & CLI builders make per-app Linux AppImages and sandboxed Flatpak (.flatpak) bundles (with Digitalis ARM64 support & bundled libvulkan.so); signed macOS .app bundler + browser .app sidecar zip packager; Windows portable/MSIX bundler; shiraz install-desktop on all 3 OSes; WebRTC browser streaming.', 'good'],
+      dist: ['Browser & CLI builders make per-app Linux AppImages and sandboxed Flatpak (.flatpak) bundles (with Digitalis ARM64 support & bundled libvulkan.so) plus verified macOS Browser Base ZIP + WASM .app sidecar zips; CLI builds Developer ID signed/notarizable macOS .app and Windows portable/MSIX bundles; shiraz install-desktop on all 3 OSes; WebRTC browser streaming.', 'good'],
       license: ['GPL-3.0-only.'],
       repo: [`spectre-oss/shiraz, version ${__SHIRAZ_VERSION__}.`],
       apps: [
@@ -364,12 +369,12 @@
     ['No kernel or root', 'Waydroid needs the binder driver and a root container. Shiraz needs no binder, no kernel module and no root.'],
     ['No toolkit lock-in', 'No GTK, no GNOME or KDE. SDL2 and EGL/GLES let one runtime drive Linux, macOS Cocoa, Windows Win32, AppImages and WebRTC streams.'],
     ['An APK becomes a native app', 'Browser Builder makes a Linux AppImage locally; CLI bundlers emit signed macOS .app and Windows portable/MSIX packages without altering the APK.'],
-    ['Proof in real apps', 'OsmAnd+ and 13 other recorded apps are tested interactively across 8 engines: maps, search, resizing, persistence — with unfinished limits left visible.'],
+    ['Proof in real apps', 'OsmAnd+ and 17 other recorded apps are tested interactively across 8 engines: maps, search, resizing, persistence — with unfinished limits left visible.'],
     ['Free, toward Linux phones', 'GPL-3.0-only, with Linux phones as the long-term goal, so you can use the apps you need on hardware you control.']
   ];
 
   const leads = [
-    'The only open project here natively spanning Linux (x86-64 & ARM64), Apple Silicon macOS (48/91 goal items verified, 21 partial) and Windows (32/37 CI-verified, 5 partial, 0 open) in one codebase.',
+    `The only open project here natively spanning Linux (x86-64 & ARM64), Apple Silicon macOS (${macHost.progress.verified}/${macTotal} goal items verified, ${macHost.progress.partial} partial, ${macHost.progress.open} open) and Windows (${winHost.progress.verified}/${winTotal} CI-verified, ${winHost.progress.partial} partial, ${winHost.progress.open} open) in one codebase.`,
     'Default-on OS process sandboxing across CLI, desktop launchers, macOS Launcher, daemon, AppImages and Flatpaks (--no-sandbox opt-out) via Landlock/seccomp, Seatbelt, and Win32 Job Objects.',
     'Complete API 35 Java class surface (4,445/4,445 across 49 packages) and all 15 tracked NDK C/C++ libraries (887/887 audited symbols).',
     'The only one that packages an APK into a standalone Linux AppImage, sandboxed Flatpak (.flatpak), or unmodified signed macOS .app sidecar zip directly in the browser, alongside CLI --digitalis, Windows MSIX and cross-OS install-desktop.',
