@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#if defined(_WIN32)
+#define SDL_MAIN_HANDLED
+#endif
 #include "shiraz/gamepad.hpp"
 #include "shiraz/presentation.hpp"
 #include <SDL.h>
