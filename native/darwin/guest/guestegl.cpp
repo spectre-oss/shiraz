@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "shiraz/darwin/guest/guestegl.hpp"
+#if defined(__APPLE__)
+#include "shiraz/darwin/guest/guestgles1.hpp"
+#endif
 #define GL_GLEXT_PROTOTYPES 1
 #define EGL_EGLEXT_PROTOTYPES 1
 #include <EGL/egl.h>
@@ -134,6 +137,15 @@ std::vector<Provider> guest_graphics_providers(const std::filesystem::path& shim
     // library handle for every thunk, even if a Loader is destroyed earlier.
     Provider gl2 = gl;
     gl2.soname = "libGLESv2.so";
+#if defined(__APPLE__)
+    std::vector<Provider> result{std::move(egl), std::move(gl), std::move(gl2)};
+    const auto gles1_path = std::filesystem::canonical(shim).parent_path() / "libGLESv1_CM.dylib";
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(gles1_path, ec))
+        result.push_back(guest_gles1_provider(gles1_path));
+    return result;
+#else
     return {std::move(egl), std::move(gl), std::move(gl2)};
+#endif
 }
 } // namespace shiraz::guest
