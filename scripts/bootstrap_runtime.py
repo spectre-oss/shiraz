@@ -72,7 +72,7 @@ PATCHES = {
         (
             'bionic-static-sync-init.patch',
             {
-                'pthread_wrapper/libpthread.c': '1a7551b88a17680256f290b3d55ae3686cfb26a1aefe216b75b6b8b5a593433c',
+                'pthread_wrapper/libpthread.c': '0ab505da898927d6cabc98bb87d0abf0f3976767aa10044102d28625e76269d8',
             },
         ),
         (
@@ -91,6 +91,13 @@ PATCHES = {
             'bionic-app-home.patch',
             {
                 'libc/libc-misc.c': '966d22748fce7bc4c9a7a652ce6ccb62491a85e8e6f8f74ee3df2f0cd953cd15',
+            },
+        ),
+        (
+            'bionic-system-properties.patch',
+            {
+                'libc/libc.c': 'f29a3d5ce6edc0c4ec6939e0efe49da0771e36c80648109c80e0b2aecc88cd0a',
+                'libc/libc-misc.c': '1ba649f0f528b9ceaa1aa74444535189399f45907175cb6c7698061105681b5a',
             },
         ),
         (
@@ -495,6 +502,17 @@ PATCHES_DARWIN = {
             {
                 'system/core/libnativebridge/native_bridge.cc': 'f6e87865f6e35b89dbf7ef78870942ffa08465e9c453de13b2b9f60d261342e0',
                 'art/runtime/native_bridge_art_interface.cc': '976f3fe572f3a85e2d7aad9d3194da3aa14d3c9e62a61686ae7f3f7577c88583',
+            },
+        ),
+        (
+            'art-darwin-jit-remap-fault.patch',
+            {
+                'art/libartbase/base/mem_map.h': 'da7bda1784b1f5a460bc2b3779321d0474bee390aff139954b23117d4093d440',
+                'art/libartbase/base/mem_map.cc': 'c18131a6e79b8f15f1367103d9c27c1e43edda5a7364c3f3b18fc6a81b658720',
+                'art/libartbase/base/utils.cc': '13f8e49a139765a0421ea3b045b1cd3a74722f4ca9c9c00208b8cacba683988f',
+                'art/runtime/jit/jit_code_cache.cc': 'f683a6b6e5e37816c54650921ebc25a142620cc611ebeed011655102c127257b',
+                'art/runtime/fault_handler.cc': '8a8b5b42d2850c559d0680f53680b1ccd9c6e2eb1c6de9427fa616163b73ad50',
+                'art/runtime/arch/arm64/fault_handler_arm64.cc': 'b6eecc26ec242b5731555e822c39c4cbc685835c64e33949947b1ea5ad162349',
             },
         ),
     ],

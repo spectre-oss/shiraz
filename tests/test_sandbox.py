@@ -90,6 +90,8 @@ class SandboxPolicyTest(unittest.TestCase):
         self.assertIn('(deny network*)', profile)
         self.assertIn('(subpath "/tmp/shiraz/data/org.shiraz.sample")', profile)
         self.assertIn('(subpath "/opt/shiraz/runtime")', profile)
+        self.assertIn('(allow file-issue-extension', profile)
+        self.assertIn('(extension-class "com.apple.app-sandbox.read")', profile)
 
         wrapped = wrap_macos_seatbelt_command(['/bin/echo', 'hi'], '/tmp/app.sb')
         self.assertEqual(wrapped, ['/usr/bin/sandbox-exec', '-f', '/tmp/app.sb', '/bin/echo', 'hi'])
@@ -275,6 +277,40 @@ class SandboxPolicyTest(unittest.TestCase):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+
+    def test_runtime_extra_rw_paths_includes_present_samples_and_snapshot(self):
+        import hashlib
+        import os
+        from shiraz.runtime import _sandbox_extra_rw_paths
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / 'work'
+            snap = root / 'snaps/final.ppm'
+            pres_snap = root / 'pres/frame.ppm'
+            samples_dir = root / 'samples'
+            samples_val = f'{samples_dir / "samples.txt"},full_every=10'
+            package = 'org.shiraz.sample'
+            paths = _sandbox_extra_rw_paths(
+                work,
+                snap,
+                {
+                    'SHIRAZ_PRESENT_SNAPSHOT': str(pres_snap),
+                    'SHIRAZ_PRESENT_SAMPLES': samples_val,
+                },
+                system='Darwin',
+                package=package,
+            )
+            self.assertIn(str(work.resolve()), paths)
+            self.assertIn(str(snap.resolve().parent), paths)
+            self.assertIn(str(pres_snap.resolve().parent), paths)
+            self.assertIn(str(samples_dir.resolve()), paths)
+            if sys.platform == 'darwin':
+                cache_root = Path(os.confstr(65538)).resolve()
+                identity = hashlib.sha256(package.encode('utf-8')).hexdigest()[:24]
+                self.assertIn(str(cache_root / 'com.apple.metal'), paths)
+                self.assertIn(str(cache_root / f'org.shiraz.apk.{identity}'), paths)
+                self.assertNotIn(str(cache_root), paths)
 
 
 if __name__ == '__main__':

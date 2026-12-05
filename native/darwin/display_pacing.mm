@@ -7,6 +7,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #if defined(__APPLE__)
+#import <CoreFoundation/CoreFoundation.h>
 #import <CoreVideo/CoreVideo.h>
 #endif
 #import <Foundation/Foundation.h>
@@ -15,7 +16,10 @@
 #import <Security/Security.h>
 
 #if defined(__APPLE__)
+#import <dispatch/dispatch.h>
 #include <atomic>
+#include <memory>
+#include <mutex>
 #endif
 #include <cerrno>
 #if defined(__APPLE__)
@@ -222,5 +226,103 @@ std::size_t darwin_speech_voice_count() {
         return voices ? static_cast<std::size_t>([voices count]) : 0;
     }
 }
+#if defined(__APPLE__)
+
+int darwin_speech_synthesize_probe(const char* text, std::uint32_t* outFrames,
+                                   double* outSampleRate) {
+    if (outFrames)
+        *outFrames = 0;
+    if (outSampleRate)
+        *outSampleRate = 0.0;
+    if (!text || !*text)
+        return -EINVAL;
+    @autoreleasepool {
+        if (darwin_speech_voice_count() == 0)
+            return -ENODEV;
+        NSString* nsText = [NSString stringWithUTF8String:text];
+        if (!nsText)
+            return -EINVAL;
+        AVSpeechSynthesizer* synth = [[AVSpeechSynthesizer alloc] init];
+        AVSpeechUtterance* utterance = [AVSpeechUtterance speechUtteranceWithString:nsText];
+        if (!synth || !utterance)
+            return -ENODEV;
+
+        struct SynthState {
+            std::mutex mutex;
+            std::uint32_t frames = 0;
+            double sampleRate = 0.0;
+            std::atomic<bool> done{false};
+            CFRunLoopRef loop = nullptr;
+            ~SynthState() {
+                if (loop) {
+                    CFRelease(loop);
+                    loop = nullptr;
+                }
+            }
+        };
+        auto state = std::make_shared<SynthState>();
+        CFRunLoopRef callerLoop = CFRunLoopGetCurrent();
+        if (callerLoop) {
+            CFRetain(callerLoop);
+            state->loop = callerLoop;
+        }
+
+        [synth writeUtterance:utterance
+             toBufferCallback:^(AVAudioBuffer* buffer) {
+               if ([buffer isKindOfClass:[AVAudioPCMBuffer class]]) {
+                   AVAudioPCMBuffer* pcm = static_cast<AVAudioPCMBuffer*>(buffer);
+                   const std::uint32_t n = static_cast<std::uint32_t>(pcm.frameLength);
+                   if (n > 0) {
+                       std::lock_guard<std::mutex> lock(state->mutex);
+                       state->frames += n;
+                       if (state->sampleRate == 0.0 && pcm.format && pcm.format.sampleRate > 0.0)
+                           state->sampleRate = pcm.format.sampleRate;
+                       return;
+                   }
+               }
+               state->done.store(true, std::memory_order_release);
+               std::lock_guard<std::mutex> lock(state->mutex);
+               if (state->loop)
+                   CFRunLoopWakeUp(state->loop);
+             }];
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+        while (!state->done.load(std::memory_order_acquire)) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline)
+                break;
+            const auto rem = std::chrono::duration<double>(deadline - now).count();
+            const double slice = rem < 0.05 ? rem : 0.05;
+            const CFRunLoopRunResult runRc = CFRunLoopRunInMode(kCFRunLoopDefaultMode, slice, true);
+            if (runRc == kCFRunLoopRunFinished && !state->done.load(std::memory_order_acquire))
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        const bool completed = state->done.load(std::memory_order_acquire);
+        [synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (state->loop) {
+                CFRelease(state->loop);
+                state->loop = nullptr;
+            }
+        }
+
+        std::uint32_t frames = 0;
+        double rate = 0.0;
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            frames = state->frames;
+            rate = state->sampleRate;
+        }
+        if (outFrames)
+            *outFrames = frames;
+        if (outSampleRate)
+            *outSampleRate = rate;
+        if (frames > 0 && rate > 0.0)
+            return 0;
+        return !completed ? -ETIMEDOUT : -ENODEV;
+    }
+}
+#endif
 
 } // namespace shiraz

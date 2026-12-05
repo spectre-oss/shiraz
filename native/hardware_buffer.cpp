@@ -6,9 +6,14 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
+#include <mach/mach.h>
 #include <mutex>
 #include <new>
 #include <poll.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 #else
 #include <atomic>
 #include <cerrno>
@@ -341,26 +346,132 @@ extern "C" void* shiraz_hardware_buffer_iosurface(const AHardwareBuffer* b) {
         return nullptr;
     return const_cast<void*>(CFRetain(b->surface));
 }
-// IOSurfaces have no file descriptor. The dma-buf export used by the EGL bridge and
-// the SCM_RIGHTS handle transfer fail explicitly until the Mach-port path lands.
+extern "C" int shiraz_hardware_buffer_export_mach_port(const AHardwareBuffer* b,
+                                                       uint32_t* outPort) {
+    if (!b || !b->surface || !outPort)
+        return -EINVAL;
+    *outPort = MACH_PORT_NULL;
+    mach_port_t port = IOSurfaceCreateMachPort(b->surface);
+    if (port == MACH_PORT_NULL)
+        return -EIO;
+    *outPort = static_cast<uint32_t>(port);
+    return 0;
+}
+extern "C" int shiraz_hardware_buffer_import_mach_port(uint32_t machPort,
+                                                       const AHardwareBuffer_Desc* desc,
+                                                       AHardwareBuffer** outBuffer) {
+    if (!outBuffer)
+        return -EINVAL;
+    *outBuffer = nullptr;
+    if (machPort == MACH_PORT_NULL || !valid(desc))
+        return -EINVAL;
+    IOSurfaceRef surf = IOSurfaceLookupFromMachPort(static_cast<mach_port_t>(machPort));
+    if (!surf)
+        return -EINVAL;
+    const unsigned bpe = bytes(desc->format);
+    const size_t rowBytes = IOSurfaceGetBytesPerRow(surf);
+    if (IOSurfaceGetWidth(surf) != size_t(desc->width) ||
+        IOSurfaceGetHeight(surf) != size_t(desc->height) ||
+        IOSurfaceGetPixelFormat(surf) != format(desc->format) ||
+        rowBytes < size_t(desc->width) * bpe || (rowBytes % bpe) != 0) {
+        CFRelease(surf);
+        return -EINVAL;
+    }
+    auto* b = new (std::nothrow) AHardwareBuffer;
+    if (!b) {
+        CFRelease(surf);
+        return -ENOMEM;
+    }
+    b->surface = surf;
+    b->desc = *desc;
+    b->desc.stride = uint32_t(rowBytes / bpe);
+    *outBuffer = b;
+    return 0;
+}
+// IOSurfaces have no file descriptor, so Linux dma-buf export fails explicitly.
+// Same-process Unix sockets transfer a task-local Mach port right over the wire;
+// cross-process Unix sockets fail closed until a Mach bootstrap/IPC channel carries port rights.
+namespace {
+constexpr uint32_t darwinMachMagic = 0x53484D31u;
+struct DarwinMachWire {
+    uint32_t magic;
+    uint32_t machPort;
+    AHardwareBuffer_Desc desc;
+};
+bool sameProcessSocket(int fd) {
+    pid_t peerPid = -1;
+    socklen_t length = sizeof(peerPid);
+    return getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &peerPid, &length) == 0 &&
+           length == sizeof(peerPid) && peerPid > 0 && peerPid == getpid();
+}
+} // namespace
 extern "C" int shiraz_hardware_buffer_export(AHardwareBuffer* b, uint32_t* f, uint32_t* pitch) {
     if (!b || !f || !pitch)
         return -EINVAL;
     unsupported();
     return -ENOTSUP;
 }
-extern "C" int AHardwareBuffer_sendHandleToUnixSocket(const AHardwareBuffer* b, int) {
-    if (!b)
+extern "C" int AHardwareBuffer_sendHandleToUnixSocket(const AHardwareBuffer* b, int fd) {
+    if (!b || fd < 0)
         return -EINVAL;
-    unsupported();
-    return -ENOTSUP;
+    if (!sameProcessSocket(fd)) {
+        unsupported();
+        return -ENOTSUP;
+    }
+    uint32_t port = MACH_PORT_NULL;
+    const int exportRc = shiraz_hardware_buffer_export_mach_port(b, &port);
+    if (exportRc != 0)
+        return exportRc;
+    DarwinMachWire wire{darwinMachMagic, port, b->desc};
+    const auto* cursor = reinterpret_cast<const uint8_t*>(&wire);
+    size_t remaining = sizeof(wire);
+    while (remaining > 0) {
+        ssize_t n = send(fd, cursor, remaining, 0);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0) {
+            const int err = n < 0 ? errno : EPIPE;
+            mach_port_deallocate(mach_task_self(), static_cast<mach_port_t>(port));
+            errno = err;
+            return -err;
+        }
+        cursor += n;
+        remaining -= size_t(n);
+    }
+    return 0;
 }
-extern "C" int AHardwareBuffer_recvHandleFromUnixSocket(int, AHardwareBuffer** out) {
+extern "C" int AHardwareBuffer_recvHandleFromUnixSocket(int fd, AHardwareBuffer** out) {
     if (!out)
         return -EINVAL;
     *out = nullptr;
-    unsupported();
-    return -ENOTSUP;
+    if (fd < 0)
+        return -EINVAL;
+    if (!sameProcessSocket(fd)) {
+        unsupported();
+        return -ENOTSUP;
+    }
+    DarwinMachWire wire{};
+    auto* cursor = reinterpret_cast<uint8_t*>(&wire);
+    size_t remaining = sizeof(wire);
+    while (remaining > 0) {
+        ssize_t n = recv(fd, cursor, remaining, 0);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            return -errno;
+        if (n == 0)
+            return -EPIPE;
+        cursor += n;
+        remaining -= size_t(n);
+    }
+    if (wire.magic != darwinMachMagic || wire.machPort == MACH_PORT_NULL) {
+        if (wire.machPort != MACH_PORT_NULL)
+            mach_port_deallocate(mach_task_self(), static_cast<mach_port_t>(wire.machPort));
+        return -EINVAL;
+    }
+    const int importRc = shiraz_hardware_buffer_import_mach_port(wire.machPort, &wire.desc, out);
+    mach_port_deallocate(mach_task_self(), static_cast<mach_port_t>(wire.machPort));
+    return importRc;
 }
 #else
 extern "C" int shiraz_hardware_buffer_export(AHardwareBuffer* b, uint32_t* f, uint32_t* pitch) {

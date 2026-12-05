@@ -210,19 +210,49 @@ $(MACOS_OUT)/libshiraz-bitmap.so: native/bitmap.cpp include/shiraz/color_filter.
 $(MACOS_OUT)/libshiraz-sqlite.so: native/sqlite.cpp mk/darwin.mk $(MACOS_OUT)/.dir
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) native/sqlite.cpp -o $@ -lsqlite3 -pthread
 
+$(MACOS_OUT)/libshiraz-android-fonts.so: native/android_font_files.c mk/darwin.mk $(MACOS_OUT)/.dir
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fPIC $(MACOS_DYLIB) native/android_font_files.c -o $@
+
+$(MACOS_OUT)/libshiraz-android-process.so: native/android_process_compat.c native/android_profile_properties.h native/virtual_file_metadata.h mk/darwin.mk $(MACOS_OUT)/.dir
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fPIC $(MACOS_DYLIB) native/android_process_compat.c -o $@
+
+$(MACOS_OUT)/test-darwin-interpose: tests/darwin/interpose_test.c $(MACOS_OUT)/.dir
+	$(CC) -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror tests/darwin/interpose_test.c -o $@
+
+.PHONY: macos-interpose-check
+macos-interpose-check: $(MACOS_OUT)/libshiraz-android-fonts.so $(MACOS_OUT)/libshiraz-android-process.so $(MACOS_OUT)/test-darwin-interpose
+	@rm -rf $(MACOS_OUT)/interpose-test
+	@mkdir -p $(MACOS_OUT)/interpose-test/fonts $(MACOS_OUT)/interpose-test/proc
+	@printf 'FONT' > $(MACOS_OUT)/interpose-test/fonts/android-fonts.xml
+	@printf 'FONT' > $(MACOS_OUT)/interpose-test/fonts/Roboto-Regular.ttf
+	@printf 'FONT' > $(MACOS_OUT)/interpose-test/fonts/NotoSans-Regular.ttf
+	@ln -s $(CURDIR)/$(MACOS_OUT)/interpose-test/fonts/NotoSans-Regular.ttf $(MACOS_OUT)/interpose-test/fonts/NotoSans-Bold.ttf
+	@: > $(MACOS_OUT)/interpose-test/fonts/NotoSansArabic-Regular.ttf
+	@printf 'FONT' > $(MACOS_OUT)/interpose-test/host.txt
+	@printf '1' > $(MACOS_OUT)/interpose-test/proc/enforce
+	@printf 'u:r:untrusted_app:s0' > $(MACOS_OUT)/interpose-test/proc/current
+	@printf 'HOST' > $(MACOS_OUT)/interpose-test/proc/host.txt
+	DYLD_INSERT_LIBRARIES=$(CURDIR)/$(MACOS_OUT)/libshiraz-android-fonts.so SHIRAZ_ANDROID_FONT_DIR=$(CURDIR)/$(MACOS_OUT)/interpose-test/fonts $(MACOS_OUT)/test-darwin-interpose fonts $(CURDIR)/$(MACOS_OUT)/interpose-test/host.txt
+	DYLD_INSERT_LIBRARIES=$(CURDIR)/$(MACOS_OUT)/libshiraz-android-process.so SHIRAZ_GUEST_SELINUX_ENFORCE_FILE=$(CURDIR)/$(MACOS_OUT)/interpose-test/proc/enforce SHIRAZ_GUEST_SELINUX_CONTEXT_FILE=$(CURDIR)/$(MACOS_OUT)/interpose-test/proc/current SHIRAZ_GUEST_METADATA_EPOCH=1700000000 SHIRAZ_ANDROID_DISPLAY_ID=shiraz-test-display SHIRAZ_ANDROID_RELEASE=15 SHIRAZ_ANDROID_MODEL=ShirazMac $(MACOS_OUT)/test-darwin-interpose process $(CURDIR)/$(MACOS_OUT)/interpose-test/proc/host.txt
+	@echo "MACOS_INTERPOSE_PASS"
+
 $(MACOS_OUT)/os-primitives-test: tests/darwin/os_primitives_test.cpp native/host_process.cpp native/ipc_spawn.cpp native/fds.cpp native/sqlite.cpp include/shiraz/darwin/thread_identity.hpp include/shiraz/darwin/process_arguments.hpp $(MACOS_OUT)/libshiraz-thread-identity.so $(MACOS_OUT)/.dir
 	$(MACOS_CXX) -Iinclude $(MACOS_JNI_CFLAGS) tests/darwin/os_primitives_test.cpp native/host_process.cpp native/ipc_spawn.cpp native/fds.cpp native/sqlite.cpp $(MACOS_OUT)/libshiraz-thread-identity.so $(MACOS_RPATH) -lsqlite3 -pthread -o $@
 .PHONY: macos-os-primitives-check
-macos-os-primitives-check: $(MACOS_OUT)/os-primitives-test
+macos-os-primitives-check: $(MACOS_OUT)/os-primitives-test macos-interpose-check
 	./$(MACOS_OUT)/os-primitives-test
+
+macos-runtime-libs: $(MACOS_OUT)/libshiraz-android-fonts.so $(MACOS_OUT)/libshiraz-android-process.so
 
 $(MACOS_OUT)/m5/libsqlite-exception-fixture.so: tests/darwin/sqlite_exception_fixture.cpp native/sqlite.cpp
 	mkdir -p $(dir $@)
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -std=c++17 -Wall -Wextra -Werror -fPIC $(MACOS_DYLIB) $< -o $@ -lsqlite3 -pthread
-.PHONY: macos-sqlite-exception-check
+.PHONY: macos-sqlite-exception-check macos-sqlite-deadlock-smoke
 macos-sqlite-exception-check: macos-framework $(MACOS_OUT)/m5/libsqlite-exception-fixture.so
 	uv run --no-project python scripts/java_framework_smoke.py SqliteExceptionMappingSmoke --marker SQLITE_EXCEPTION_MAPPING_PASS
-macos-check: macos-sqlite-exception-check
+macos-sqlite-deadlock-smoke: macos-framework macos-jvm-native $(MACOS_OUT)/libshiraz-sqlite.so
+	uv run --no-project python scripts/java_framework_smoke.py SQLiteDeadlockSmoke --marker SQLITE_DEADLOCK_PASS
+macos-check: macos-sqlite-exception-check macos-sqlite-deadlock-smoke
 
 # libandroidfw's install name is @rpath/libandroidfw.so; the absolute rpath
 # resolves it (and its @rpath libbase/libutils/... siblings) in-tree, and
@@ -332,7 +362,7 @@ $(MACOS_OUT)/metal_probe.o: native/darwin/metal_probe.mm include/shiraz/darwin/m
 
 # Links libshiraz-gpu like the Linux shiraz-preview (SDL_LIBS -lshiraz-gpu).
 $(MACOS_OUT)/shiraz-preview: native/main.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) build/version.hpp $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG)
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) native/main.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) native/main.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
 
 # Java surface bridge loaded by dalvikvm through java.library.path.
 MACOS_JNI_HEADERS := include/shiraz/window_snapshot.hpp include/shiraz/native_window.h include/shiraz/gpu.hpp build/version.hpp $(MACOS_PRESENTATION_HEADERS)
@@ -463,7 +493,7 @@ macos-egl-shim-no-angle-test: $(MACOS_OUT)/test-egl-shim-no-angle $(MACOS_OUT)/l
 # SDL is linked statically here and its public API stays exported, so test
 # helpers bind to this SDL instance instead of linking a second copy.
 $(MACOS_OUT)/libshiraz-jni.so: native/jni_surface.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o include/shiraz/window_aspect.hpp $(MACOS_JNI_HEADERS) mk/darwin.mk $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_SDL_ARCHIVE)
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) native/jni_surface.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) native/jni_surface.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
 
 $(MACOS_OUT)/libshiraz-test-input.so: tests/native/input_injector.cpp $(MACOS_OUT)/libshiraz-jni.so $(MACOS_SDL_CONFIG)
 	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) tests/native/input_injector.cpp -o $@ $(MACOS_OUT)/libshiraz-jni.so $(MACOS_RPATH)
@@ -569,6 +599,11 @@ $(MACOS_OUT)/test-image-reader: tests/image_reader.cpp include/shiraz/image_read
 	$(MACOS_CXX) tests/image_reader.cpp -o $@ $(MACOS_LINK_ANDROID) -pthread
 $(MACOS_OUT)/test-hardware-buffer: tests/hardware_buffer.cpp include/shiraz/hardware_buffer.h $(MACOS_OUT)/libandroid.so
 	$(MACOS_CXX) tests/hardware_buffer.cpp -o $@ $(MACOS_LINK_ANDROID)
+.PHONY: macos-ahb-mach-port-check
+$(MACOS_OUT)/test-ahb-mach-port: tests/darwin/ahb_mach_port_test.mm include/shiraz/hardware_buffer.h $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/.dir
+	$(MACOS_CXX) -fobjc-arc tests/darwin/ahb_mach_port_test.mm -o $@ $(MACOS_LINK_ANDROID) -framework Metal -framework IOSurface -framework CoreFoundation
+macos-ahb-mach-port-check: $(MACOS_OUT)/test-ahb-mach-port
+	./$(MACOS_OUT)/test-ahb-mach-port
 $(MACOS_OUT)/test-system-fonts: tests/system_fonts.cpp $(MACOS_OUT)/libandroid.so
 	$(MACOS_CXX) tests/system_fonts.cpp -o $@ $(MACOS_LINK_ANDROID)
 $(MACOS_OUT)/test-media-crypto: tests/media_crypto.cpp include/shiraz/media_crypto.h $(MACOS_OUT)/libandroid.so
@@ -578,9 +613,9 @@ $(MACOS_OUT)/test-media-ndk: tests/media_ndk.cpp $(MACOS_OUT)/libandroid.so
 $(MACOS_OUT)/test-sync-fence: tests/darwin/sync_fence.cpp $(MACOS_OUT)/libandroid.so
 	$(MACOS_CXX) tests/darwin/sync_fence.cpp -o $@ $(MACOS_LINK_ANDROID) -pthread
 $(MACOS_OUT)/test-presentation: tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_OUT)/.dir
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
 $(MACOS_OUT)/test-live-input: tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_OUT)/.dir
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
 
 # macos-build (and so macos-check) needs SDL only. libshiraz-resources links
 # libandroidfw from the ART host tree, so it is built by macos-runtime-libs.
@@ -609,6 +644,7 @@ macos-smoke: macos-build
 	./$(MACOS_OUT)/shiraz-preview --version
 	./$(MACOS_OUT)/shiraz-preview --frames 30 --snapshot $(MACOS_OUT)/preview.ppm 2> $(MACOS_OUT)/preview.err; status=$$?; cat $(MACOS_OUT)/preview.err; test $$status -eq 0
 	grep -q 'SHIRAZ_PRESENTATION renderer=metal' $(MACOS_OUT)/preview.err
+	grep -q 'SHIRAZ_METAL_LAYER handle=0x' $(MACOS_OUT)/preview.err
 # The preview on SDL's opengles2 renderer (ANGLE Metal, as `shiraz run` picks
 # for a Cocoa window): SDL's output must equal ANGLE's EGL window surface. On a
 # 1x display a stale CALayer contentsScale made the surface 2x the output and
@@ -616,6 +652,7 @@ macos-smoke: macos-build
 macos-smoke-gles2: macos-build
 	env -u SDL_VIDEODRIVER SDL_RENDER_DRIVER=opengles2 SDL_VIDEO_EGL_DRIVER=$(CURDIR)/$(MACOS_OUT)/libEGL.dylib SDL_VIDEO_GL_DRIVER=$(CURDIR)/$(MACOS_OUT)/libGLESv2.dylib ./$(MACOS_OUT)/shiraz-preview --frames 30 --snapshot $(MACOS_OUT)/preview-gles2.ppm 2> $(MACOS_OUT)/preview-gles2.err; status=$$?; cat $(MACOS_OUT)/preview-gles2.err; test $$status -eq 0
 	grep -q 'SHIRAZ_PRESENTATION renderer=opengles2 accelerated=1' $(MACOS_OUT)/preview-gles2.err
+	grep -q 'SHIRAZ_METAL_LAYER handle=0x' $(MACOS_OUT)/preview-gles2.err
 	grep -q 'SHIRAZ_EGL_SURFACE .* match=1' $(MACOS_OUT)/preview-gles2.err
 	! grep -q 'SHIRAZ_EGL_SURFACE .* match=0' $(MACOS_OUT)/preview-gles2.err
 
@@ -751,6 +788,11 @@ $(MACOS_OUT)/test-gles-probe: tests/darwin/gles/gles_probe.cpp native/gles_versi
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) $(MACOS_ANGLE_CFLAGS) tests/darwin/gles/gles_probe.cpp native/gles_version.cpp -o $@ $(MACOS_OUT)/libEGL_shim.so $(MACOS_RPATH)
 macos-gles-probe-smoke: $(MACOS_OUT)/test-gles-probe $(addprefix $(MACOS_OUT)/,$(MACOS_ANGLE_LIBRARIES))
 	$(MACOS_JVM_ENV) ./$(MACOS_OUT)/test-gles-probe
+.PHONY: macos-gles1-gaps-check
+$(MACOS_OUT)/test-gles1-gaps: tests/darwin/gles/gles1_gaps_test.cpp $(MACOS_OUT)/libEGL_shim.so $(MACOS_OUT)/libshiraz-gles1.so $(MACOS_ANGLE_STAMP)
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) $(MACOS_ANGLE_CFLAGS) tests/darwin/gles/gles1_gaps_test.cpp -o $@ $(MACOS_OUT)/libEGL_shim.so $(MACOS_RPATH)
+macos-gles1-gaps-check: $(MACOS_OUT)/test-gles1-gaps $(addprefix $(MACOS_OUT)/,$(MACOS_ANGLE_LIBRARIES)) $(MACOS_OUT)/libshiraz-gles1.so
+	$(MACOS_JVM_ENV) ./$(MACOS_OUT)/test-gles1-gaps $(CURDIR)/$(MACOS_OUT)/libshiraz-gles1.so
 # Opens Cocoa windows (gpu, forced and metal cases) on both OpenJDK and ART.
 macos-gpu-canvas-smoke: macos-runtime-libs macos-framework
 	python3 scripts/macos_gpu_canvas_smoke.py
@@ -795,6 +837,8 @@ MACOS_GUEST_SOURCES += native/darwin/guest/admission_return.cpp
 MACOS_GUEST_HEADERS += include/shiraz/darwin/guest/admission_return.hpp
 MACOS_GUEST_SOURCES += native/darwin/guest/admission_domain.cpp
 MACOS_GUEST_HEADERS += include/shiraz/darwin/guest/admission_domain.hpp
+MACOS_GUEST_SOURCES += native/darwin/guest/gdb_jit.cpp
+MACOS_GUEST_HEADERS += include/shiraz/darwin/guest/gdb_jit.hpp
 $(MACOS_OUT)/m5/elf-probe: tests/darwin/guest/elf_probe.cpp tests/darwin/guest/stack_entry.S $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
 	mkdir -p $(dir $@)
 	$(CXX) $(MACOS_GUEST_CPPFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/elf_probe.cpp tests/darwin/guest/stack_entry.S $(MACOS_GUEST_SOURCES) -o $@
@@ -825,12 +869,12 @@ MACOS_GUEST_ART := context/art_standalone
 MACOS_GUEST_JNI_FLAGS := -I$(MACOS_GUEST_ART)/libnativehelper/include -I$(MACOS_GUEST_ART)/libnativehelper/include/nativehelper -I$(MACOS_GUEST_ART)/system/core/libnativebridge/include
 $(MACOS_OUT)/m5/guest_jni_slots.inc: scripts/generate_guest_jni.py $(MACOS_GUEST_ART)/libnativehelper/include/nativehelper/jni.h
 	uv run --no-project python scripts/generate_guest_jni.py $(MACOS_GUEST_ART)/libnativehelper/include/nativehelper/jni.h $@
-MACOS_GUEST_BRIDGE_LINK = $(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) $(MACOS_GUEST_JNI_FLAGS) $(MACOS_ANGLE_CFLAGS) $(MACOS_IMAGE_CFLAGS) -DSHIRAZ_EXPERIMENTAL_THREAD_CAPTURE -isystem third_party/opensles -std=c++17 -O2 -g -Wall -Wextra -Werror -fvisibility=hidden -dynamiclib -Wl,-install_name,@rpath/libshiraz-guest.so $(MACOS_GUEST_SOURCES) $(filter-out native/darwin/thread_identity.cpp native/darwin/process_arguments.cpp,$(MACOS_GUEST_IO_SOURCES)) native/darwin/guest/bionic_thread_objects.cpp -lz $(MACOS_GUEST_ICU_LIBS) $(MACOS_GUEST_PLATFORM_LIBS) $(MACOS_IMAGE_LIBS) native/darwin/guest/binding_evidence.cpp native/darwin/guest/jni.cpp native/darwin/guest/bridge.cpp native/darwin/guest/bitmap.cpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp native/darwin/guest/vulkan.cpp native/darwin/guest/path.cpp native/darwin/guest/opensles.cpp -framework AudioToolbox
-$(MACOS_OUT)/libshiraz-guest.so: native/darwin/guest/opensles.cpp native/opensles.cpp include/shiraz/darwin/guest/opensles.hpp native/darwin/guest/binding_evidence.cpp include/shiraz/darwin/guest/binding_evidence.hpp native/darwin/guest/bionic_thread_objects.cpp include/shiraz/darwin/guest/bionic_thread_objects.hpp $(MACOS_OUT)/m5/guest_pthread_layout.hpp $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS) native/darwin/guest/jni.cpp native/darwin/guest/bridge.cpp include/shiraz/darwin/guest/jni.hpp $(MACOS_OUT)/m5/guest_jni_slots.inc native/darwin/guest/guestegl.cpp include/shiraz/darwin/guest/guestegl.hpp include/shiraz/darwin/guest/guestegl_symbols.inc native/darwin/guest/vulkan.cpp include/shiraz/darwin/guest/vulkan.hpp include/shiraz/ndk/vulkan.h native/darwin/guest/path.cpp include/shiraz/darwin/guest/path.hpp $(MACOS_OUT)/libshiraz-thread-identity.so
+MACOS_GUEST_BRIDGE_LINK = $(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) $(MACOS_GUEST_JNI_FLAGS) $(MACOS_ANGLE_CFLAGS) $(MACOS_IMAGE_CFLAGS) -DSHIRAZ_EXPERIMENTAL_THREAD_CAPTURE -isystem third_party/opensles -std=c++17 -O2 -g -Wall -Wextra -Werror -fvisibility=hidden -dynamiclib -Wl,-install_name,@rpath/libshiraz-guest.so $(MACOS_GUEST_SOURCES) $(filter-out native/darwin/thread_identity.cpp native/darwin/process_arguments.cpp,$(MACOS_GUEST_IO_SOURCES)) native/darwin/guest/bionic_thread_objects.cpp -lz $(MACOS_GUEST_ICU_LIBS) $(MACOS_GUEST_PLATFORM_LIBS) $(MACOS_IMAGE_LIBS) native/darwin/guest/binding_evidence.cpp native/darwin/guest/jni.cpp native/darwin/guest/bridge.cpp native/darwin/guest/bitmap.cpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp native/darwin/guest/guestgles1.cpp native/darwin/guest/vulkan.cpp native/darwin/guest/path.cpp native/darwin/guest/opensles.cpp native/darwin/guest/aaudio.cpp native/darwin/guest/mediandk.cpp -framework AudioToolbox
+$(MACOS_OUT)/libshiraz-guest.so: native/darwin/guest/opensles.cpp native/opensles.cpp include/shiraz/darwin/guest/opensles.hpp native/darwin/guest/aaudio.cpp include/shiraz/darwin/guest/aaudio.hpp include/shiraz/ndk/aaudio.h native/darwin/guest/mediandk.cpp include/shiraz/darwin/guest/mediandk.hpp include/shiraz/ndk/media_container.h include/shiraz/image_reader.h include/shiraz/media_crypto.h native/darwin/guest/binding_evidence.cpp include/shiraz/darwin/guest/binding_evidence.hpp native/darwin/guest/bionic_thread_objects.cpp include/shiraz/darwin/guest/bionic_thread_objects.hpp $(MACOS_OUT)/m5/guest_pthread_layout.hpp $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS) native/darwin/guest/jni.cpp native/darwin/guest/bridge.cpp include/shiraz/darwin/guest/jni.hpp $(MACOS_OUT)/m5/guest_jni_slots.inc native/darwin/guest/guestegl.cpp include/shiraz/darwin/guest/guestegl.hpp include/shiraz/darwin/guest/guestegl_symbols.inc native/darwin/guest/guestgles1.cpp include/shiraz/darwin/guest/guestgles1.hpp include/shiraz/darwin/guest/guestgles1_symbols.inc native/darwin/guest/vulkan.cpp include/shiraz/darwin/guest/vulkan.hpp include/shiraz/ndk/vulkan.h native/darwin/guest/path.cpp include/shiraz/darwin/guest/path.hpp $(MACOS_OUT)/libshiraz-thread-identity.so
 	$(MACOS_GUEST_BRIDGE_LINK) -o $@
-$(MACOS_OUT)/m5/libshiraz-guest-isolated-probe.so: native/darwin/guest/bridge.cpp native/darwin/guest/jni.cpp native/darwin/guest/binding_evidence.cpp native/darwin/guest/bionic_thread_objects.cpp include/shiraz/darwin/guest/bionic_thread_objects.hpp $(MACOS_OUT)/m5/guest_pthread_layout.hpp native/darwin/guest/bitmap.cpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp native/darwin/guest/vulkan.cpp native/darwin/guest/path.cpp native/darwin/guest/opensles.cpp $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS) $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_OUT)/m5/guest_jni_slots.inc $(MACOS_OUT)/libshiraz-thread-identity.so
+$(MACOS_OUT)/m5/libshiraz-guest-isolated-probe.so: native/darwin/guest/bridge.cpp native/darwin/guest/jni.cpp native/darwin/guest/binding_evidence.cpp native/darwin/guest/bionic_thread_objects.cpp include/shiraz/darwin/guest/bionic_thread_objects.hpp $(MACOS_OUT)/m5/guest_pthread_layout.hpp native/darwin/guest/bitmap.cpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp native/darwin/guest/guestgles1.cpp include/shiraz/darwin/guest/guestgles1.hpp include/shiraz/darwin/guest/guestgles1_symbols.inc native/darwin/guest/vulkan.cpp native/darwin/guest/path.cpp native/darwin/guest/opensles.cpp native/darwin/guest/aaudio.cpp include/shiraz/darwin/guest/aaudio.hpp include/shiraz/ndk/aaudio.h native/darwin/guest/mediandk.cpp include/shiraz/darwin/guest/mediandk.hpp include/shiraz/ndk/media_container.h include/shiraz/image_reader.h include/shiraz/media_crypto.h $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS) $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_OUT)/m5/guest_jni_slots.inc $(MACOS_OUT)/libshiraz-thread-identity.so
 	$(MACOS_GUEST_BRIDGE_LINK) -DSHIRAZ_ISOLATED_ADMISSION_PROBE=1 -o $@
-$(MACOS_OUT)/m5/libshiraz-guest-isolated-app-probe.so: native/darwin/guest/probe_dex_capture.cpp native/darwin/guest/probe_class_lookup.cpp native/darwin/guest/bridge.cpp native/darwin/guest/jni.cpp native/darwin/guest/binding_evidence.cpp native/darwin/guest/bionic_thread_objects.cpp include/shiraz/darwin/guest/bionic_thread_objects.hpp $(MACOS_OUT)/m5/guest_pthread_layout.hpp native/darwin/guest/bitmap.cpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp native/darwin/guest/vulkan.cpp native/darwin/guest/path.cpp native/darwin/guest/opensles.cpp $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS) $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_OUT)/m5/guest_jni_slots.inc $(MACOS_OUT)/libshiraz-thread-identity.so
+$(MACOS_OUT)/m5/libshiraz-guest-isolated-app-probe.so: native/darwin/guest/probe_dex_capture.cpp native/darwin/guest/probe_class_lookup.cpp native/darwin/guest/bridge.cpp native/darwin/guest/jni.cpp native/darwin/guest/binding_evidence.cpp native/darwin/guest/bionic_thread_objects.cpp include/shiraz/darwin/guest/bionic_thread_objects.hpp $(MACOS_OUT)/m5/guest_pthread_layout.hpp native/darwin/guest/bitmap.cpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp native/darwin/guest/guestgles1.cpp include/shiraz/darwin/guest/guestgles1.hpp include/shiraz/darwin/guest/guestgles1_symbols.inc native/darwin/guest/vulkan.cpp native/darwin/guest/path.cpp native/darwin/guest/opensles.cpp native/darwin/guest/aaudio.cpp include/shiraz/darwin/guest/aaudio.hpp include/shiraz/ndk/aaudio.h native/darwin/guest/mediandk.cpp include/shiraz/darwin/guest/mediandk.hpp include/shiraz/ndk/media_container.h include/shiraz/image_reader.h include/shiraz/media_crypto.h $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS) $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_OUT)/m5/guest_jni_slots.inc $(MACOS_OUT)/libshiraz-thread-identity.so
 	$(MACOS_GUEST_BRIDGE_LINK) native/darwin/guest/probe_dex_capture.cpp native/darwin/guest/probe_class_lookup.cpp -DSHIRAZ_ISOLATED_ADMISSION_PROBE=1 -DSHIRAZ_OUTER_SANDBOX_PROBE=1 -o $@
 $(MACOS_OUT)/m5/probe-dex-capture-test: tests/darwin/guest/probe_dex_capture_test.cpp native/darwin/guest/probe_dex_capture.cpp
 	$(CXX) -std=c++17 -O2 -g -Wall -Wextra -Werror $^ -o $@
@@ -1038,8 +1082,11 @@ $(MACOS_OUT)/m5/io.o: $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACO
 $(MACOS_GUEST_DEP_DIR)/link-io.o: tests/darwin/guest/deps/link-io.S
 	mkdir -p $(dir $@)
 	xcrun clang --target=aarch64-linux-android24 -c $< -o $@
-$(MACOS_GUEST_DEP_DIR)/libc-link.so: $(MACOS_GUEST_DEP_DIR)/link-io.o $(MACOS_GUEST_DEP_DIR)/link-stdio.o $(MACOS_GUEST_DEP_DIR)/link-scalar.o $(MACOS_GUEST_DEP_DIR)/link-locale.o $(MACOS_GUEST_DEP_DIR)/link-process.o
-	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined --version-script=tests/darwin/guest/deps/libc.map -soname libc.so $(MACOS_GUEST_DEP_DIR)/link-libc.o $(MACOS_GUEST_DEP_DIR)/link-io.o $(MACOS_GUEST_DEP_DIR)/link-stdio.o $(MACOS_GUEST_DEP_DIR)/link-scalar.o $(MACOS_GUEST_DEP_DIR)/link-locale.o $(MACOS_GUEST_DEP_DIR)/link-process.o -o $@
+$(MACOS_GUEST_DEP_DIR)/link-procfs.o: tests/darwin/guest/deps/link-procfs.S
+	mkdir -p $(dir $@)
+	xcrun clang --target=aarch64-linux-android24 -c $< -o $@
+$(MACOS_GUEST_DEP_DIR)/libc-link.so: $(MACOS_GUEST_DEP_DIR)/link-io.o $(MACOS_GUEST_DEP_DIR)/link-stdio.o $(MACOS_GUEST_DEP_DIR)/link-scalar.o $(MACOS_GUEST_DEP_DIR)/link-locale.o $(MACOS_GUEST_DEP_DIR)/link-process.o $(MACOS_GUEST_DEP_DIR)/link-procfs.o
+	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined --version-script=tests/darwin/guest/deps/libc.map -soname libc.so $(MACOS_GUEST_DEP_DIR)/link-libc.o $(MACOS_GUEST_DEP_DIR)/link-io.o $(MACOS_GUEST_DEP_DIR)/link-stdio.o $(MACOS_GUEST_DEP_DIR)/link-scalar.o $(MACOS_GUEST_DEP_DIR)/link-locale.o $(MACOS_GUEST_DEP_DIR)/link-process.o $(MACOS_GUEST_DEP_DIR)/link-procfs.o -o $@
 $(MACOS_GUEST_DEP_DIR)/io.o: tests/darwin/guest/deps/io.c $(MACOS_OUT)/m5/guest_io.hpp
 	mkdir -p $(dir $@)
 	xcrun clang --target=aarch64-linux-android24 -isystem .deps/bionic-headers/sysroot/include -ffreestanding -fPIC -fno-stack-protector -O2 -Wall -Wextra -Werror -c $< -o $@
@@ -1306,9 +1353,9 @@ macos-guest-stdio-check: macos-guest-stdio-fixture $(MACOS_OUT)/m5/stdio-probe
 	$(MACOS_OUT)/m5/stdio-probe-hardened $(MACOS_GUEST_DEP_DIR)
 macos-guest-check: macos-guest-stdio-check
 
-$(MACOS_OUT)/m5/osmand-link-probe: native/darwin/guest/binding_evidence.cpp include/shiraz/darwin/guest/binding_evidence.hpp tests/darwin/guest/osmand_link_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS) native/darwin/guest/bitmap.cpp include/shiraz/darwin/guest/bitmap.hpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp include/shiraz/darwin/guest/guestegl.hpp include/shiraz/darwin/guest/guestegl_symbols.inc
+$(MACOS_OUT)/m5/osmand-link-probe: native/darwin/guest/binding_evidence.cpp include/shiraz/darwin/guest/binding_evidence.hpp tests/darwin/guest/osmand_link_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS) native/darwin/guest/bitmap.cpp include/shiraz/darwin/guest/bitmap.hpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp include/shiraz/darwin/guest/guestegl.hpp include/shiraz/darwin/guest/guestegl_symbols.inc native/darwin/guest/guestgles1.cpp include/shiraz/darwin/guest/guestgles1.hpp include/shiraz/darwin/guest/guestgles1_symbols.inc
 	mkdir -p $(dir $@)
-	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) $(MACOS_GUEST_JNI_FLAGS) $(MACOS_ANGLE_CFLAGS) $(MACOS_IMAGE_CFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/osmand_link_probe.cpp native/darwin/guest/binding_evidence.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) native/darwin/guest/bitmap.cpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp -lz $(MACOS_GUEST_ICU_LIBS) $(MACOS_IMAGE_LIBS) -o $@
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) $(MACOS_GUEST_JNI_FLAGS) $(MACOS_ANGLE_CFLAGS) $(MACOS_IMAGE_CFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/osmand_link_probe.cpp native/darwin/guest/binding_evidence.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) native/darwin/guest/bitmap.cpp native/android_bitmap.cpp native/darwin/guest/guestegl.cpp native/darwin/guest/guestgles1.cpp -lz $(MACOS_GUEST_ICU_LIBS) $(MACOS_IMAGE_LIBS) -o $@
 .PHONY: macos-guest-osmand-link-check
 macos-guest-osmand-link-check: $(MACOS_OUT)/m5/osmand-link-probe
 	SHIRAZ_EGL_LIBRARY="$(CURDIR)/$(MACOS_OUT)/libEGL.dylib" SHIRAZ_GUEST_EGL_SHIM="$(CURDIR)/$(MACOS_OUT)/libEGL_shim.so" $(MACOS_OUT)/m5/osmand-link-probe $(MACOS_OUT)/m5/design/abi-table/libs/lib/arm64-v8a
@@ -1567,11 +1614,18 @@ macos-audio-check: macos-audio-deps $(MACOS_OUT)/test-audio $(MACOS_OUT)/test-au
 	$(MACOS_OUT)/test-audio
 macos-runtime-libs: $(MACOS_OUT)/libshiraz-audio.so
 
-.PHONY: macos-sensor-check
+.PHONY: macos-sensor-check macos-keystore-smoke
 macos-sensor-check: macos-framework
 	mkdir -p $(MACOS_OUT)/sensor-smoke/classes
 	javac --release 8 -cp build/framework/classes -d $(MACOS_OUT)/sensor-smoke/classes tests/java/SensorDiscoverySmoke.java
 	java -cp $(MACOS_OUT)/sensor-smoke/classes:build/framework/classes SensorDiscoverySmoke $(MACOS_OUT)/sensor-smoke
+
+macos-keystore-smoke: macos-framework
+	rm -rf $(MACOS_OUT)/keystore-smoke && mkdir -p $(MACOS_OUT)/keystore-smoke/classes $(MACOS_OUT)/keystore-smoke/data
+	$(MACOS_JAVAC) --release 8 -Xlint:-options -cp build/framework/classes -d $(MACOS_OUT)/keystore-smoke/classes tests/java/KeyStoreSmoke.java
+	$(MACOS_JAVA) -cp $(MACOS_OUT)/keystore-smoke/classes:build/framework/classes KeyStoreSmoke $(MACOS_OUT)/keystore-smoke/data
+	$(MACOS_JAVA) -cp $(MACOS_OUT)/keystore-smoke/classes:build/framework/classes KeyStoreSmoke $(MACOS_OUT)/keystore-smoke/data reopen
+	uv run --no-project python scripts/java_framework_smoke.py KeyStoreSmoke --marker KEYSTORE_RESTART_OK
 
 $(MACOS_OUT)/m5/lifecycle-sanitized: tests/darwin/guest/lifecycle_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
 	mkdir -p $(dir $@)
@@ -1817,7 +1871,50 @@ macos-guest-check: macos-guest-process-check
 macos-guest-extra-services-sanitize-check: macos-guest-process-sanitize-check
 # This target is declared before IO variables above; retain explicit new
 # process integration dependencies so an existing JNI library rebuilds too.
-$(MACOS_OUT)/libshiraz-guest.so: native/darwin/guest/process.cpp include/shiraz/darwin/guest/process.hpp native/darwin/guest/memory.cpp
+$(MACOS_OUT)/libshiraz-guest.so: native/darwin/guest/process.cpp include/shiraz/darwin/guest/process.hpp native/darwin/guest/memory.cpp include/shiraz/darwin/guest/procfs.hpp
+
+$(MACOS_GUEST_DEP_DIR)/procfs_memfd.o: tests/darwin/guest/deps/procfs_memfd.c $(MACOS_OUT)/m5/guest_io.hpp
+	mkdir -p $(dir $@)
+	xcrun clang --target=aarch64-linux-android24 -isystem .deps/bionic-headers/sysroot/include -ffreestanding -fPIC -fno-stack-protector -O2 -Wall -Wextra -Werror -c $< -o $@
+.PHONY: macos-guest-procfs-memfd-fixture macos-guest-procfs-memfd-check macos-guest-procfs-memfd-sanitize-check
+macos-guest-procfs-memfd-fixture: $(MACOS_GUEST_DEP_DIR)/procfs_memfd.o $(MACOS_GUEST_DEP_DIR)/libc-link.so
+	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined -soname libprocfs_memfd.so $(MACOS_GUEST_DEP_DIR)/procfs_memfd.o -L$(MACOS_GUEST_DEP_DIR) -l:libc-link.so -o $(MACOS_GUEST_DEP_DIR)/libprocfs_memfd.so
+$(MACOS_OUT)/m5/procfs-memfd-probe: tests/darwin/guest/procfs_memfd_probe.cpp include/shiraz/darwin/guest/procfs.hpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/procfs_memfd_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) -lz $(MACOS_GUEST_ICU_LIBS) -o $@
+macos-guest-procfs-memfd-check: macos-guest-procfs-memfd-fixture $(MACOS_OUT)/m5/procfs-memfd-probe
+	$(MACOS_OUT)/m5/procfs-memfd-probe $(MACOS_GUEST_DEP_DIR)
+	cp $(MACOS_OUT)/m5/procfs-memfd-probe $(MACOS_OUT)/m5/procfs-memfd-probe-hardened.pending
+	mv $(MACOS_OUT)/m5/procfs-memfd-probe-hardened.pending $(MACOS_OUT)/m5/procfs-memfd-probe-hardened
+	codesign --force --sign - --options runtime --entitlements tests/darwin/guest/jit.entitlements $(MACOS_OUT)/m5/procfs-memfd-probe-hardened
+	codesign --verify --strict $(MACOS_OUT)/m5/procfs-memfd-probe-hardened
+	$(MACOS_OUT)/m5/procfs-memfd-probe-hardened $(MACOS_GUEST_DEP_DIR)
+$(MACOS_OUT)/m5/procfs-memfd-sanitized: tests/darwin/guest/procfs_memfd_probe.cpp include/shiraz/darwin/guest/procfs.hpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/darwin/guest/procfs_memfd_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) -lz $(MACOS_GUEST_ICU_LIBS) -o $@
+macos-guest-procfs-memfd-sanitize-check: macos-guest-procfs-memfd-fixture $(MACOS_OUT)/m5/procfs-memfd-sanitized
+	$(MACOS_OUT)/m5/procfs-memfd-sanitized $(MACOS_GUEST_DEP_DIR)
+macos-guest-check: macos-guest-procfs-memfd-check macos-guest-procfs-memfd-sanitize-check
+macos-guest-extra-services-sanitize-check: macos-guest-procfs-memfd-sanitize-check
+
+.PHONY: macos-guest-gdb-jit-check macos-guest-gdb-jit-sanitize-check
+$(MACOS_OUT)/m5/gdb-jit-probe: tests/darwin/guest/gdb_jit_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/gdb_jit_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) -lz $(MACOS_GUEST_ICU_LIBS) -o $@
+macos-guest-gdb-jit-check: macos-guest-procfs-memfd-fixture $(MACOS_OUT)/m5/gdb-jit-probe
+	$(MACOS_OUT)/m5/gdb-jit-probe $(MACOS_GUEST_DEP_DIR)
+	cp $(MACOS_OUT)/m5/gdb-jit-probe $(MACOS_OUT)/m5/gdb-jit-probe-hardened.pending
+	mv $(MACOS_OUT)/m5/gdb-jit-probe-hardened.pending $(MACOS_OUT)/m5/gdb-jit-probe-hardened
+	codesign --force --sign - --options runtime --entitlements tests/darwin/guest/jit.entitlements $(MACOS_OUT)/m5/gdb-jit-probe-hardened
+	codesign --verify --strict $(MACOS_OUT)/m5/gdb-jit-probe-hardened
+	$(MACOS_OUT)/m5/gdb-jit-probe-hardened $(MACOS_GUEST_DEP_DIR)
+$(MACOS_OUT)/m5/gdb-jit-sanitized: tests/darwin/guest/gdb_jit_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/darwin/guest/gdb_jit_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) -lz $(MACOS_GUEST_ICU_LIBS) -o $@
+macos-guest-gdb-jit-sanitize-check: macos-guest-procfs-memfd-fixture $(MACOS_OUT)/m5/gdb-jit-sanitized
+	$(MACOS_OUT)/m5/gdb-jit-sanitized $(MACOS_GUEST_DEP_DIR)
+macos-guest-check: macos-guest-gdb-jit-check macos-guest-gdb-jit-sanitize-check
+macos-guest-extra-services-sanitize-check: macos-guest-gdb-jit-sanitize-check
 
 # IO lists are defined after the JNI target, so add binary128 rebuild inputs explicitly.
 $(MACOS_OUT)/libshiraz-guest.so: native/darwin/guest/quad.cpp include/shiraz/darwin/guest/quad.hpp native/darwin/guest/memory.cpp
@@ -1904,8 +2001,8 @@ $(MACOS_GUEST_DEP_DIR)/libguestegl-link.so: $(MACOS_GUEST_DEP_DIR)/link-guestegl
 .PHONY: macos-guest-egl-fixture macos-guest-egl-check
 macos-guest-egl-fixture: $(MACOS_GUEST_DEP_DIR)/guestegl.o $(MACOS_GUEST_DEP_DIR)/guestegl-bool.o $(MACOS_GUEST_DEP_DIR)/libguestegl-link.so
 	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined -soname libguestegl.so $(MACOS_GUEST_DEP_DIR)/guestegl.o $(MACOS_GUEST_DEP_DIR)/guestegl-bool.o -L$(MACOS_GUEST_DEP_DIR) -l:libguestegl-link.so -o $(MACOS_GUEST_DEP_DIR)/libguestegl.so
-$(MACOS_OUT)/m5/guestegl-probe: tests/darwin/guest/guestegl_probe.cpp native/darwin/guest/guestegl.cpp include/shiraz/darwin/guest/guestegl.hpp include/shiraz/darwin/guest/guestegl_symbols.inc include/shiraz/darwin/guest/guestegl_required.inc $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
-	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_ANGLE_CFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/guestegl_probe.cpp native/darwin/guest/guestegl.cpp $(MACOS_GUEST_SOURCES) -o $@
+$(MACOS_OUT)/m5/guestegl-probe: tests/darwin/guest/guestegl_probe.cpp native/darwin/guest/guestegl.cpp include/shiraz/darwin/guest/guestegl.hpp include/shiraz/darwin/guest/guestegl_symbols.inc include/shiraz/darwin/guest/guestegl_required.inc native/darwin/guest/guestgles1.cpp include/shiraz/darwin/guest/guestgles1.hpp include/shiraz/darwin/guest/guestgles1_symbols.inc $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_ANGLE_CFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/guestegl_probe.cpp native/darwin/guest/guestegl.cpp native/darwin/guest/guestgles1.cpp $(MACOS_GUEST_SOURCES) -o $@
 macos-guest-egl-check: macos-guest-egl-fixture $(MACOS_OUT)/m5/guestegl-probe $(MACOS_OUT)/libEGL_shim.so
 	SHIRAZ_EGL_LIBRARY="$(CURDIR)/$(MACOS_OUT)/libEGL.dylib" $(MACOS_OUT)/m5/guestegl-probe $(MACOS_GUEST_DEP_DIR) "$(CURDIR)/$(MACOS_OUT)/libEGL_shim.so"
 macos-guest-osmand-link-check: $(MACOS_OUT)/libEGL_shim.so
@@ -1925,6 +2022,39 @@ macos-guest-transfer-sanitize-check: macos-guest-transfer-fixture $(MACOS_OUT)/m
 macos-guest-check: macos-guest-transfer-sanitize-check
 
 macos-guest-check: macos-guest-egl-check
+
+$(MACOS_GUEST_DEP_DIR)/link-aaudio.o: tests/darwin/guest/deps/link-aaudio.S
+	mkdir -p $(dir $@)
+	xcrun clang --target=aarch64-linux-android24 -c $< -o $@
+$(MACOS_GUEST_DEP_DIR)/libaaudio-link.so: $(MACOS_GUEST_DEP_DIR)/link-aaudio.o | macos-guest-toolchain
+	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined -soname libaaudio.so $< -o $@
+$(MACOS_GUEST_DEP_DIR)/link-mediandk.o: tests/darwin/guest/deps/link-mediandk.S
+	mkdir -p $(dir $@)
+	xcrun clang --target=aarch64-linux-android24 -c $< -o $@
+$(MACOS_GUEST_DEP_DIR)/libmediandk-link.so: $(MACOS_GUEST_DEP_DIR)/link-mediandk.o | macos-guest-toolchain
+	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined -soname libmediandk.so $< -o $@
+$(MACOS_GUEST_DEP_DIR)/link-gles1.o: tests/darwin/guest/deps/link-gles1.S
+	mkdir -p $(dir $@)
+	xcrun clang --target=aarch64-linux-android24 -c $< -o $@
+$(MACOS_GUEST_DEP_DIR)/libGLESv1_CM-link.so: $(MACOS_GUEST_DEP_DIR)/link-gles1.o | macos-guest-toolchain
+	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined -soname libGLESv1_CM.so $< -o $@
+$(MACOS_GUEST_DEP_DIR)/ndk_map.o: tests/darwin/guest/deps/ndk_map.c $(MACOS_OUT)/m5/guest_io.hpp
+	mkdir -p $(dir $@)
+	xcrun clang --target=aarch64-linux-android24 $(MACOS_ANGLE_CFLAGS) -isystem .deps/bionic-headers/sysroot/include -ffreestanding -fPIC -fno-stack-protector -O2 -Wall -Wextra -Werror -c $< -o $@
+.PHONY: macos-guest-ndk-map-fixture macos-guest-ndk-map-check
+macos-guest-ndk-map-fixture: $(MACOS_GUEST_DEP_DIR)/ndk_map.o $(MACOS_GUEST_DEP_DIR)/libc-link.so $(MACOS_GUEST_DEP_DIR)/libguestegl-link.so $(MACOS_GUEST_DEP_DIR)/libaaudio-link.so $(MACOS_GUEST_DEP_DIR)/libmediandk-link.so $(MACOS_GUEST_DEP_DIR)/libGLESv1_CM-link.so
+	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined -soname libndk_map.so $(MACOS_GUEST_DEP_DIR)/ndk_map.o -L$(MACOS_GUEST_DEP_DIR) -l:libc-link.so -l:libguestegl-link.so -l:libaaudio-link.so -l:libmediandk-link.so -l:libGLESv1_CM-link.so -o $(MACOS_GUEST_DEP_DIR)/libndk_map.so
+$(MACOS_OUT)/m5/ndk-map-probe: tests/darwin/guest/ndk_map_probe.cpp native/darwin/guest/aaudio.cpp include/shiraz/darwin/guest/aaudio.hpp include/shiraz/ndk/aaudio.h native/darwin/guest/mediandk.cpp include/shiraz/darwin/guest/mediandk.hpp include/shiraz/ndk/media_container.h include/shiraz/image_reader.h include/shiraz/media_crypto.h native/darwin/guest/guestegl.cpp include/shiraz/darwin/guest/guestegl.hpp include/shiraz/darwin/guest/guestegl_symbols.inc native/darwin/guest/guestgles1.cpp include/shiraz/darwin/guest/guestgles1.hpp include/shiraz/darwin/guest/guestgles1_symbols.inc $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) $(MACOS_ANGLE_CFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/ndk_map_probe.cpp native/darwin/guest/aaudio.cpp native/darwin/guest/mediandk.cpp native/darwin/guest/guestegl.cpp native/darwin/guest/guestgles1.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) -lz $(MACOS_GUEST_ICU_LIBS) -o $@
+macos-guest-ndk-map-check: macos-guest-ndk-map-fixture $(MACOS_OUT)/m5/ndk-map-probe $(MACOS_OUT)/libaaudio.so $(MACOS_OUT)/libmediandk.so $(MACOS_OUT)/libEGL_shim.so $(MACOS_OUT)/libEGL.dylib $(MACOS_OUT)/libGLESv1_CM.dylib $(MACOS_OUT)/libGLESv2.dylib
+	SHIRAZ_AUDIO_BACKEND=null SHIRAZ_EGL_LIBRARY="$(CURDIR)/$(MACOS_OUT)/libEGL.dylib" $(MACOS_OUT)/m5/ndk-map-probe $(MACOS_GUEST_DEP_DIR) "$(CURDIR)/$(MACOS_OUT)/libEGL_shim.so" "$(CURDIR)/$(MACOS_OUT)/libaaudio.so" "$(CURDIR)/$(MACOS_OUT)/libmediandk.so"
+	cp $(MACOS_OUT)/m5/ndk-map-probe $(MACOS_OUT)/m5/ndk-map-probe-hardened.pending
+	mv $(MACOS_OUT)/m5/ndk-map-probe-hardened.pending $(MACOS_OUT)/m5/ndk-map-probe-hardened
+	codesign --force --sign - --options runtime --entitlements tests/darwin/art_jit_hardened.entitlements $(MACOS_OUT)/m5/ndk-map-probe-hardened
+	codesign --verify --strict $(MACOS_OUT)/m5/ndk-map-probe-hardened
+	SHIRAZ_AUDIO_BACKEND=null SHIRAZ_EGL_LIBRARY="$(CURDIR)/$(MACOS_OUT)/libEGL.dylib" $(MACOS_OUT)/m5/ndk-map-probe-hardened $(MACOS_GUEST_DEP_DIR) "$(CURDIR)/$(MACOS_OUT)/libEGL_shim.so" "$(CURDIR)/$(MACOS_OUT)/libaaudio.so" "$(CURDIR)/$(MACOS_OUT)/libmediandk.so"
+macos-guest-check: macos-guest-ndk-map-check
 
 $(MACOS_GUEST_DEP_DIR)/guestvulkan.o: tests/darwin/guest/deps/guestvulkan.c include/shiraz/ndk/vulkan.h
 	mkdir -p $(dir $@)
@@ -2519,15 +2649,22 @@ $(MACOS_OUT)/libshiraz-playback.so: native/darwin/playback.cpp include/shiraz/da
 macos-runtime-libs macos-jvm-native: $(MACOS_OUT)/libshiraz-playback.so
 
 .PHONY: macos-media-jvm-native macos-playback-api-smoke
-macos-media-jvm-native: $(MACOS_OUT)/libshiraz-playback.so $(MACOS_OUT)/libshiraz-capture.so
+macos-media-jvm-native: $(MACOS_OUT)/libshiraz-playback.so $(MACOS_OUT)/libshiraz-capture.so $(MACOS_OUT)/libshiraz-video.so
 	mkdir -p $(MACOS_JVM_NATIVE)
 	ln -sfn ../libshiraz-playback.so $(MACOS_JVM_NATIVE)/libshiraz-playback.dylib
 	ln -sfn ../libshiraz-capture.so $(MACOS_JVM_NATIVE)/libshiraz-capture.dylib
+	ln -sfn ../libshiraz-video.so $(MACOS_JVM_NATIVE)/libshiraz-video.dylib
 $(MACOS_OUT)/extract-aac-fixture: tests/darwin/audio/extract_aac.cpp
 	$(MACOS_CXX) -std=c++17 -O1 -Wall -Wextra -Werror $< -framework AudioToolbox -framework CoreFoundation -o $@
-macos-playback-api-smoke: macos-framework macos-media-jvm-native $(MACOS_OUT)/extract-aac-fixture
+$(MACOS_OUT)/make-av-mp4: tests/darwin/audio/make_av_mp4.mm
+	$(MACOS_CXX) -std=c++17 -O1 -Wall -Wextra -Werror -fobjc-arc $< -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation -o $@
+macos-playback-api-smoke: macos-framework macos-jvm-native macos-media-jvm-native $(MACOS_OUT)/extract-aac-fixture $(MACOS_OUT)/make-av-mp4
 	uv run --no-project python scripts/prepare_darwin_audio_fixture.py
+	$(MACOS_OUT)/make-av-mp4 build/darwin-playback-fixture/av_sync.mp4
+	$(MACOS_OUT)/make-av-mp4 build/darwin-playback-fixture/video_only.mp4 --video-only
 	uv run --no-project python scripts/java_framework_smoke.py DarwinPlaybackSmoke --marker DARWIN_PLAYBACK_PCM_AAC_OK
+	uv run --no-project python scripts/java_framework_smoke.py DarwinMediaPlayerAvSmoke --marker DARWIN_MEDIA_PLAYER_AV_OK
+	uv run --no-project python scripts/media_player_smoke.py
 
 $(CURDIR)/.local/lib/libvo-aacenc.a: scripts/bootstrap_capture_codec.py
 	uv run --no-project python scripts/bootstrap_capture_codec.py
@@ -3316,23 +3453,45 @@ $(MACOS_OUT)/test-logind-power: tests/native/logind_power.cpp include/shiraz/log
 macos-logind-power-protocol-test: $(MACOS_OUT)/power-bus-fixture.dylib $(MACOS_OUT)/test-logind-power
 	$(MACOS_OUT)/test-logind-power $(CURDIR)/$(MACOS_OUT)/power-bus-fixture.dylib
 
-# NativeVideo on macOS: VideoToolbox (H.264/HEVC/VP9/AV1) + AudioToolbox Opus.
+# NativeVideo on macOS: VideoToolbox (H.264/HEVC/VP9/AV1) + libvpx (VP8) + AudioToolbox Opus.
+MACOS_VPX_LIB := .local/lib/libvpx.a
+.PHONY: macos-vpx-deps
+macos-vpx-deps:
+	uv run --no-project python scripts/bootstrap_macos_vpx.py
+$(MACOS_VPX_LIB): scripts/bootstrap_macos_vpx.py
+	uv run --no-project python scripts/bootstrap_macos_vpx.py
+
+$(MACOS_OUT)/vp8_codec.o: native/darwin/vp8_codec.cpp include/shiraz/darwin/vp8_codec.hpp $(MACOS_VPX_LIB) $(MACOS_OUT)/.dir
+	$(MACOS_CXX) -Iinclude -I.local/include -Wall -Wextra -Wpedantic -Werror -fPIC -c native/darwin/vp8_codec.cpp -o $@
+
 MACOS_VIDEO_JAVA := java/shiraz/runtime/NativeVideo.java
 MACOS_VIDEO_SOURCES := native/darwin/video_codec.cpp native/darwin/opus_codec.cpp
 MACOS_VIDEO_FRAMEWORKS := -framework VideoToolbox -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework CoreFoundation
-$(MACOS_OUT)/libshiraz-video.so: $(MACOS_VIDEO_SOURCES) native/darwin/video.exports $(MACOS_VIDEO_JAVA) include/shiraz/native_window.h scripts/darwin_jni_exports.py mk/darwin.mk $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/.dir
+$(MACOS_OUT)/libshiraz-video.so: $(MACOS_VIDEO_SOURCES) $(MACOS_OUT)/vp8_codec.o $(MACOS_VPX_LIB) native/darwin/video.exports $(MACOS_VIDEO_JAVA) include/shiraz/native_window.h include/shiraz/darwin/vp8_codec.hpp scripts/darwin_jni_exports.py mk/darwin.mk $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/.dir
 	@$(call MACOS_EXPORTS_PRECHECK,native/darwin/video.exports,$(MACOS_VIDEO_JAVA))
-	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -Iinclude -fPIC $(MACOS_DYLIB) $(call MACOS_EXPORTS_FLAGS,native/darwin/video.exports) $(MACOS_VIDEO_SOURCES) -o $@ $(MACOS_LINK_ANDROID) $(MACOS_VIDEO_FRAMEWORKS) -pthread
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -Iinclude -fPIC $(MACOS_DYLIB) $(call MACOS_EXPORTS_FLAGS,native/darwin/video.exports) $(MACOS_VIDEO_SOURCES) $(MACOS_OUT)/vp8_codec.o $(MACOS_VPX_LIB) -o $@ $(MACOS_LINK_ANDROID) $(MACOS_VIDEO_FRAMEWORKS) -pthread
 	@$(call MACOS_EXPORTS_CHECK,native/darwin/video.exports,$(MACOS_VIDEO_JAVA))
 
 $(MACOS_OUT)/test-video-codec: tests/darwin/video_codec.cpp include/shiraz/native_window.h $(MACOS_OUT)/libshiraz-video.so $(MACOS_OUT)/libandroid.so
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -Iinclude tests/darwin/video_codec.cpp -o $@ $(MACOS_LINK_ANDROID) $(MACOS_VIDEO_FRAMEWORKS) -pthread
 
+$(MACOS_OUT)/test-vp8-codec: tests/darwin/vp8_codec_test.cpp include/shiraz/darwin/vp8_codec.hpp include/shiraz/native_window.h $(MACOS_OUT)/vp8_codec.o $(MACOS_VPX_LIB) $(MACOS_OUT)/libshiraz-video.so $(MACOS_OUT)/libandroid.so
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -Iinclude -I.local/include -Wall -Wextra -Wpedantic -Werror tests/darwin/vp8_codec_test.cpp $(MACOS_OUT)/vp8_codec.o $(MACOS_VPX_LIB) -o $@ $(MACOS_LINK_ANDROID) $(MACOS_VIDEO_FRAMEWORKS) -pthread
+
+$(MACOS_OUT)/test-opensles-recorder-effects: tests/darwin/opensles_recorder_effects_test.cpp $(MACOS_OUT)/libOpenSLES.so $(MACOS_OUT)/.dir
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -isystem third_party/opensles -Wall -Wextra -Werror tests/darwin/opensles_recorder_effects_test.cpp -o $@ $(MACOS_OUT)/libOpenSLES.so $(MACOS_RPATH) -pthread
+
+.PHONY: macos-opensles-check
+macos-opensles-check: $(MACOS_OUT)/test-opensles-recorder-effects $(MACOS_OUT)/libOpenSLES.so
+	SHIRAZ_AUDIO_BACKEND=null $(MACOS_OUT)/test-opensles-recorder-effects
+
 .PHONY: macos-video-check
-macos-video-check: $(MACOS_OUT)/libshiraz-video.so $(MACOS_OUT)/test-video-codec
+macos-video-check: $(MACOS_OUT)/libshiraz-video.so $(MACOS_OUT)/test-video-codec $(MACOS_OUT)/test-vp8-codec
 	$(MACOS_OUT)/test-video-codec $(CURDIR)/$(MACOS_OUT)/libshiraz-video.so
+	$(MACOS_OUT)/test-vp8-codec $(CURDIR)/$(MACOS_OUT)/libshiraz-video.so
 
 macos-runtime-libs: $(MACOS_OUT)/libshiraz-video.so
+macos-jvm-native: $(MACOS_OUT)/libshiraz-video.so
 
 # DesktopNotifications on macOS: UserNotifications (UNUserNotificationCenter).
 MACOS_NOTIFICATIONS_JAVA := java/shiraz/runtime/DesktopNotifications.java
@@ -3358,7 +3517,7 @@ macos-notifications-check: $(MACOS_OUT)/libshiraz-notifications.so $(MACOS_OUT)/
 macos-runtime-libs: $(MACOS_OUT)/libshiraz-notifications.so
 
 $(MACOS_OUT)/test-metal-probe: tests/darwin/metal_probe.cpp $(MACOS_OUT)/metal_probe.o include/shiraz/darwin/metal_probe.hpp $(MACOS_OUT)/.dir
-	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/darwin/metal_probe.cpp $(MACOS_OUT)/metal_probe.o -o $@ -framework Metal -framework AppKit -framework CoreGraphics -framework Foundation
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/darwin/metal_probe.cpp $(MACOS_OUT)/metal_probe.o -o $@ -framework Metal -framework QuartzCore -framework AppKit -framework CoreGraphics -framework Foundation
 
 .PHONY: macos-metal-probe-check
 macos-metal-probe-check: $(MACOS_OUT)/test-metal-probe
@@ -3405,6 +3564,223 @@ $(MACOS_OUT)/libshiraz-warm-pool.so: native/warm_pool.cpp mk/darwin.mk $(MACOS_O
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -fPIC $(MACOS_DYLIB) native/warm_pool.cpp -o $@
 
 macos-runtime-libs: $(MACOS_OUT)/libshiraz-warm-pool.so
+
+# Live Apple Silicon check for Darwin ART mach_vm_remap (MemMap::ReplaceWith),
+# MAP_JIT + pthread_jit_write_protect_np + sys_icache_invalidate, and ARM64
+# FaultManager ucontext_t register/signal decoding (normal + hardened runtime).
+MACOS_ART_JIT_REMAP_CFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Werror \
+	-isystem $(MACOS_ANDROIDFW_TREE)/art/libartbase \
+	-isystem $(MACOS_ANDROIDFW_TREE)/art/runtime \
+	-isystem $(MACOS_ANDROIDFW_TREE)/art/libdexfile \
+	-isystem $(MACOS_ANDROIDFW_TREE)/art/sigchainlib \
+	-isystem $(MACOS_ANDROIDFW_TREE)/libbase/include \
+	-isystem $(MACOS_ANDROIDFW_TREE)/system/core/libutils/include \
+	-isystem $(MACOS_ANDROIDFW_TREE)/system/core/libcutils/include \
+	-isystem $(MACOS_ANDROIDFW_TREE)/system/core/liblog/include \
+	-isystem $(MACOS_ANDROIDFW_TREE)/libnativehelper/include_jni
+
+$(MACOS_OUT)/art-jit-remap-fault-test: tests/darwin/art_jit_remap_fault_test.cpp $(MACOS_ANDROIDFW_LIB_DIR)/libart.so $(MACOS_ANDROIDFW_LIB_DIR)/libartbase.so $(MACOS_ANDROIDFW_LIB_DIR)/libsigchain.so $(MACOS_OUT)/.dir
+	$(CXX) $(MACOS_ART_JIT_REMAP_CFLAGS) tests/darwin/art_jit_remap_fault_test.cpp -o $@ $(MACOS_ANDROIDFW_LIB_DIR)/libartbase.so $(MACOS_ANDROIDFW_LIB_DIR)/libart.so $(MACOS_ANDROIDFW_LIB_DIR)/libsigchain.so -Wl,-rpath,$(MACOS_ANDROIDFW_LIB_DIR)
+
+$(MACOS_OUT)/art-jit-remap-fault-hardened: $(MACOS_OUT)/art-jit-remap-fault-test tests/darwin/art_jit_hardened.entitlements
+	cp -f $< $@.tmp
+	codesign --force --sign - --options runtime --entitlements tests/darwin/art_jit_hardened.entitlements $@.tmp
+	codesign --verify --strict $@.tmp
+	mv -f $@.tmp $@
+
+.PHONY: macos-art-jit-remap-fault-check
+macos-art-jit-remap-fault-check: $(MACOS_OUT)/art-jit-remap-fault-test $(MACOS_OUT)/art-jit-remap-fault-hardened
+	$(MACOS_OUT)/art-jit-remap-fault-test
+	$(MACOS_OUT)/art-jit-remap-fault-hardened
+
+# Pinned in-tree KhronosGroup MoltenVK v1.4.2 (Vulkan-over-Metal) bootstrap
+# and live Apple Silicon hardware Vulkan + guest ELF64 AAPCS64 verification.
+MACOS_MOLTENVK_STAMP := $(MACOS_OUT)/deps/moltenvk.stamp
+.PHONY: macos-vulkan-deps macos-live-vulkan-check
+macos-vulkan-deps:
+	python3 scripts/bootstrap_vulkan_darwin.py
+
+$(MACOS_OUT)/m5/live-moltenvk-test: tests/darwin/live_moltenvk_test.cpp native/darwin/guest/vulkan.cpp include/shiraz/darwin/guest/vulkan.hpp include/shiraz/ndk/vulkan.h $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS) $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libvulkan.so $(MACOS_OUT)/.dir
+	@mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/live_moltenvk_test.cpp native/darwin/guest/vulkan.cpp $(MACOS_GUEST_SOURCES) $(MACOS_OUT)/libandroid.so -Wl,-rpath,@loader_path/.. -pthread -o $@
+
+macos-live-vulkan-check: macos-vulkan-deps macos-guest-vulkan-fixture $(MACOS_OUT)/m5/live-moltenvk-test $(MACOS_OUT)/libvulkan.so
+	SHIRAZ_VULKAN_ICD="$(CURDIR)/.local/lib/libMoltenVK.dylib" $(MACOS_OUT)/m5/live-moltenvk-test "$(CURDIR)/$(MACOS_OUT)/libvulkan.so" $(MACOS_GUEST_DEP_DIR)
+
+# Native Mach-O .app embedding launcher + Cocoa CFRunLoop / main-thread rule check.
+MACOS_BOOT_JARS := core-oj-hostdex.jar core-libart-hostdex.jar okhttp-hostdex.jar bouncycastle-hostdex.jar wolfssljni-hostdex.jar
+MACOS_ART_RUNTIME_LIBS := $(addprefix $(MACOS_ANDROIDFW_LIB_DIR)/,libart.so libjavacore.so libopenjdk.so libopenjdkjvm.so libnativehelper.so libwolfssljni.so)
+MACOS_LAUNCHER_BUNDLE_LIBS := \
+	$(MACOS_ART_RUNTIME_LIBS) \
+	$(MACOS_OUT)/libandroid.so \
+	$(MACOS_OUT)/libshiraz-host.so \
+	$(MACOS_OUT)/libshiraz-thread-identity.so \
+	$(MACOS_OUT)/libshiraz-bitmap.so \
+	$(MACOS_OUT)/libshiraz-sqlite.so \
+	$(MACOS_OUT)/libshiraz-gpu.so \
+	$(MACOS_OUT)/libshiraz-jni.so \
+	$(MACOS_OUT)/libshiraz-resources.so \
+	$(MACOS_OUT)/libshiraz-text.so \
+	$(MACOS_OUT)/libshiraz-path.so \
+	$(MACOS_OUT)/libshiraz-image.so \
+	$(MACOS_OUT)/libshiraz-audio.so \
+	$(MACOS_OUT)/libshiraz-playback.so \
+	$(MACOS_OUT)/libshiraz-capture.so \
+	$(MACOS_OUT)/libshiraz-speech.so \
+	$(MACOS_OUT)/libshiraz-trust.so \
+	$(MACOS_OUT)/libshiraz-power.so \
+	$(MACOS_OUT)/libshiraz-video.so \
+	$(MACOS_OUT)/libshiraz-notifications.so \
+	$(MACOS_OUT)/libshiraz-location.so \
+	$(MACOS_OUT)/libshiraz-network.so \
+	$(MACOS_OUT)/libshiraz-gles1.so \
+	$(MACOS_OUT)/libshiraz-gles2.so \
+	$(MACOS_OUT)/libEGL_shim.so \
+	$(MACOS_OUT)/libEGL.dylib \
+	$(MACOS_OUT)/libGLESv2.dylib \
+	$(MACOS_OUT)/libGLESv1_CM.dylib \
+	$(MACOS_OUT)/libshiraz-guest.so \
+	$(MACOS_OUT)/libicu.so \
+	$(MACOS_OUT)/libvulkan.so
+
+$(MACOS_OUT)/shiraz-app: packaging/macos_app_run.cpp build/version.hpp $(MACOS_OUT)/.dir
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) packaging/macos_app_run.cpp -o $@ -Wl,-rpath,@executable_path/../Frameworks -Wl,-headerpad_max_install_names -framework CoreFoundation -framework Foundation
+
+$(MACOS_OUT)/test-main-thread-rule: tests/darwin/main_thread_rule_test.cpp $(MACOS_OUT)/libshiraz-jni.so $(MACOS_OUT)/.dir
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) tests/darwin/main_thread_rule_test.cpp -o $@ $(MACOS_OUT)/libshiraz-jni.so $(MACOS_RPATH) -framework CoreFoundation -pthread
+
+.PHONY: macos-embedding-launcher-check
+macos-embedding-launcher-check: $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/test-main-thread-rule macos-runtime-libs macos-framework macos-framework-resources macos-apk-fixture scripts/build_macos_app.py
+	@rm -rf $(MACOS_OUT)/launcher-test
+	@mkdir -p $(MACOS_OUT)/launcher-test/main-thread-data/dalvik-cache $(MACOS_OUT)/launcher-test/boot $(MACOS_OUT)/launcher-test/bundled/AppData $(MACOS_OUT)/launcher-test/sidecar/AppData $(MACOS_OUT)/launcher-test/bundled-data $(MACOS_OUT)/launcher-test/sidecar-data
+	$(MACOS_OUT)/test-main-thread-rule \
+		"$(MACOS_ANDROIDFW_LIB_DIR)/libart.so" \
+		"$(subst $(eval ) ,:,$(strip $(foreach j,$(MACOS_BOOT_JARS),$(MACOS_ART_HOST)/framework/$(j))))" \
+		"$(CURDIR)/build/shiraz-framework.jar" \
+		"$(MACOS_ART_HOST)" \
+		"$(CURDIR)/$(MACOS_OUT)/launcher-test/main-thread-data" \
+		"$(CURDIR)/$(MACOS_OUT)" > $(MACOS_OUT)/launcher-test/main-thread.out 2> $(MACOS_OUT)/launcher-test/main-thread.err; \
+		status=$$?; cat $(MACOS_OUT)/launcher-test/main-thread.out; cat $(MACOS_OUT)/launcher-test/main-thread.err >&2; test $$status -eq 0
+	grep -q 'MAIN_THREAD_RULE_PASS' $(MACOS_OUT)/launcher-test/main-thread.out
+	grep -q 'SHIRAZ_MAIN_THREAD pthread_main_np=0 entry=prepareDisplay' $(MACOS_OUT)/launcher-test/main-thread.err
+	grep -q 'SHIRAZ_MAIN_THREAD pthread_main_np=1 entry=prepareDisplay' $(MACOS_OUT)/launcher-test/main-thread.err
+	@for j in $(MACOS_BOOT_JARS); do cp -f "$(MACOS_ART_HOST)/framework/$$j" "$(MACOS_OUT)/launcher-test/boot/$$j"; done
+	uv run --no-project python -c 'import hashlib, pathlib, shutil, sys; sys.path.insert(0, "src"); from shiraz.apk import inspect_apk; from shiraz.runtime import application_metadata, properties_text; apk = pathlib.Path("build/macos-apk/minimal.apk"); rep = inspect_apk(apk); m = rep["manifest"]; pkg = m["package"]; act = m["launcher_activities"][0]["target"]; app = m.get("application_class") or "android.app.Application"; sha = hashlib.sha256(apk.read_bytes()).hexdigest(); ver = pathlib.Path("VERSION").read_text().strip(); props = f"package={pkg}\napplication={app}\nactivity={act}\nsha256={sha}\nversion={ver}\n"; meta = application_metadata(m, apk, pathlib.Path("/unused-data")); meta.pop("sourceDir", None); meta.pop("dataDir", None); meta_text = properties_text(meta); [ (pathlib.Path(d, "launch.properties").write_text(props), pathlib.Path(d, "application.properties").write_text(meta_text), shutil.copyfile(apk, pathlib.Path(d, "original.apk"))) for d in ("$(MACOS_OUT)/launcher-test/bundled/AppData", "$(MACOS_OUT)/launcher-test/sidecar/AppData") ]'
+	python3 scripts/build_macos_app.py \
+		--executable $(MACOS_OUT)/shiraz-app \
+		--output $(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app \
+		--name ShirazLauncherTest \
+		--bundle-id org.shiraz.test.launcher \
+		$(foreach lib,$(MACOS_LAUNCHER_BUNDLE_LIBS),--lib $(lib)) \
+		--search-dir $(MACOS_ANDROIDFW_LIB_DIR) \
+		--search-dir $(MACOS_OUT) \
+		--search-dir $(CURDIR)/.local/lib \
+		--search-dir $(CURDIR)/.local/lib/angle \
+		--resource $(MACOS_OUT)/launcher-test/boot \
+		--resource build/shiraz-framework.jar \
+		--resource build/framework-res/framework-res.apk \
+		--resource .local/share/shiraz/fonts \
+		--resource $(MACOS_OUT)/launcher-test/bundled/AppData
+	codesign --verify --deep --strict $(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app
+	test "$$($(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --version)" = "Shiraz $$(cat VERSION)"
+	$(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --diagnose | grep -q 'SHIRAZ_MACOS_APP_LAUNCHER mode=bundled pthread_main_np=1'
+	if DYLD_INSERT_LIBRARIES=/usr/lib/libSystem.B.dylib $(MACOS_OUT)/shiraz-app --diagnose 2>$(MACOS_OUT)/launcher-test/dyld-refuse.err; then exit 1; fi
+	grep -q 'DYLD_INSERT_LIBRARIES' $(MACOS_OUT)/launcher-test/dyld-refuse.err
+	if DYLD_INSERT_LIBRARIES=/usr/lib/libSystem.B.dylib $(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --diagnose | grep -q 'DYLD_INSERT_LIBRARIES'; then exit 1; fi
+	$(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --headless --frames 2 --width 96 --height 160 --data-dir $(CURDIR)/$(MACOS_OUT)/launcher-test/bundled-data > $(MACOS_OUT)/launcher-test/bundled.out 2> $(MACOS_OUT)/launcher-test/bundled.err || { cat $(MACOS_OUT)/launcher-test/bundled.err; exit 1; }
+	grep -q 'SHIRAZ_WINDOW backend=dummy' $(MACOS_OUT)/launcher-test/bundled.err
+	python3 scripts/build_macos_app.py \
+		--executable $(MACOS_OUT)/shiraz-app \
+		--output $(MACOS_OUT)/launcher-test/sidecar/ShirazLauncherTest.app \
+		--name ShirazLauncherTest \
+		--bundle-id org.shiraz.test.launcher.sidecar \
+		$(foreach lib,$(MACOS_LAUNCHER_BUNDLE_LIBS),--lib $(lib)) \
+		--search-dir $(MACOS_ANDROIDFW_LIB_DIR) \
+		--search-dir $(MACOS_OUT) \
+		--search-dir $(CURDIR)/.local/lib \
+		--search-dir $(CURDIR)/.local/lib/angle \
+		--resource $(MACOS_OUT)/launcher-test/boot \
+		--resource build/shiraz-framework.jar \
+		--resource build/framework-res/framework-res.apk \
+		--resource .local/share/shiraz/fonts
+	codesign --verify --deep --strict $(MACOS_OUT)/launcher-test/sidecar/ShirazLauncherTest.app
+	$(MACOS_OUT)/launcher-test/sidecar/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --diagnose | grep -q 'SHIRAZ_MACOS_APP_LAUNCHER mode=sidecar pthread_main_np=1'
+	$(MACOS_OUT)/launcher-test/sidecar/ShirazLauncherTest.app/Contents/MacOS/ShirazLauncherTest --headless --frames 2 --width 96 --height 160 --data-dir $(CURDIR)/$(MACOS_OUT)/launcher-test/sidecar-data > $(MACOS_OUT)/launcher-test/sidecar.out 2> $(MACOS_OUT)/launcher-test/sidecar.err || { cat $(MACOS_OUT)/launcher-test/sidecar.err; exit 1; }
+	grep -q 'SHIRAZ_WINDOW backend=dummy' $(MACOS_OUT)/launcher-test/sidecar.err
+	@echo "MACOS_EMBEDDING_LAUNCHER_PASS"
+
+.PHONY: macos-runtime-deps-audit macos-headless-check macos-browser-base macos-browser-base-check
+macos-runtime-deps-audit: macos-runtime-libs macos-ndk-build $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/shiraz-preview
+	python3 scripts/audit_darwin_runtime_deps.py
+
+macos-check: macos-runtime-deps-audit
+
+macos-headless-check:
+	SHIRAZ_REQUIRE_LIVE_TTS=1 $(MAKE) --no-print-directory macos-platform-extras-check
+	$(MAKE) --no-print-directory macos-runtime-smoke
+	$(MAKE) --no-print-directory macos-runtime-gles-smoke
+	$(MAKE) --no-print-directory macos-runtime-gles-es2-pair-smoke
+	@echo "MACOS_HEADLESS_VERIFICATION_PASS"
+
+macos-browser-base: $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-framework macos-framework-resources scripts/make_macos_browser_base.py scripts/build_macos_app.py
+	@rm -rf $(MACOS_OUT)/browser-base-boot && mkdir -p $(MACOS_OUT)/browser-base-boot dist
+	@for j in $(MACOS_BOOT_JARS); do cp -f "$(MACOS_ART_HOST)/framework/$$j" "$(MACOS_OUT)/browser-base-boot/$$j"; done
+	python3 scripts/make_macos_browser_base.py \
+		--executable $(MACOS_OUT)/shiraz-app \
+		--output "dist/Shiraz-macOS-Base-$$(cat VERSION)-arm64.zip" \
+		--bundle-id org.shiraz.app \
+		$(foreach lib,$(MACOS_LAUNCHER_BUNDLE_LIBS),--lib $(lib)) \
+		--search-dir $(MACOS_ANDROIDFW_LIB_DIR) \
+		--search-dir $(MACOS_OUT) \
+		--search-dir $(CURDIR)/.local/lib \
+		--search-dir $(CURDIR)/.local/lib/angle \
+		--resource $(MACOS_OUT)/browser-base-boot \
+		--resource build/shiraz-framework.jar \
+		--resource build/framework-res/framework-res.apk \
+		--resource .local/share/shiraz/fonts
+
+macos-browser-base-check: $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-framework macos-framework-resources macos-apk-fixture scripts/make_macos_browser_base.py scripts/build_macos_app.py
+	@rm -rf $(MACOS_OUT)/browser-base-test && mkdir -p $(MACOS_OUT)/browser-base-test/boot $(MACOS_OUT)/browser-base-test/unpacked $(MACOS_OUT)/browser-base-test/sidecar-data
+	@for j in $(MACOS_BOOT_JARS); do cp -f "$(MACOS_ART_HOST)/framework/$$j" "$(MACOS_OUT)/browser-base-test/boot/$$j"; done
+	python3 scripts/make_macos_browser_base.py \
+		--executable $(MACOS_OUT)/shiraz-app \
+		--output $(MACOS_OUT)/browser-base-test/Shiraz-macOS-Base-test-arm64.zip \
+		--bundle-id org.shiraz.test.browserbase \
+		$(foreach lib,$(MACOS_LAUNCHER_BUNDLE_LIBS),--lib $(lib)) \
+		--search-dir $(MACOS_ANDROIDFW_LIB_DIR) \
+		--search-dir $(MACOS_OUT) \
+		--search-dir $(CURDIR)/.local/lib \
+		--search-dir $(CURDIR)/.local/lib/angle \
+		--resource $(MACOS_OUT)/browser-base-test/boot \
+		--resource build/shiraz-framework.jar \
+		--resource build/framework-res/framework-res.apk \
+		--resource .local/share/shiraz/fonts
+	(cd go-wasm && GOOS=js GOARCH=wasm go build -o "$(CURDIR)/$(MACOS_OUT)/browser-base-test/shiraz-assemble.wasm" .)
+	@wasm_exec="$$(go env GOROOT)/lib/wasm/wasm_exec.js"; \
+	if command -v node >/dev/null 2>&1; then \
+		node_cmd="node"; \
+	elif command -v fnm >/dev/null 2>&1; then \
+		node_cmd="fnm exec --using=24 node"; \
+	else \
+		echo "node not found for macos-browser-base-check" >&2; exit 1; \
+	fi; \
+	$$node_cmd --max-old-space-size=4096 -e 'const fs=require("node:fs"),c=require("node:crypto"),[b,a,w,x,v,o]=process.argv.slice(1);globalThis.crypto=c.webcrypto;require(x);(async()=>{const g=new Go(),{instance}=await WebAssembly.instantiate(fs.readFileSync(w),g.importObject);g.run(instance);const bb=fs.readFileSync(b),ab=fs.readFileSync(a),r=globalThis.shirazBuildMacAppFromApk(new Uint8Array(bb),new Uint8Array(ab),v,{allowNetwork:true,sandbox:true});if(r.error)throw new Error(r.error);if(!r.bytes||r.bytes.length<=bb.length)throw new Error("missing sidecar payload");fs.writeFileSync(o,Buffer.from(r.bytes));process.exit(0);})().catch(e=>{console.error(e);process.exit(1);});' \
+		"$(CURDIR)/$(MACOS_OUT)/browser-base-test/Shiraz-macOS-Base-test-arm64.zip" \
+		"$(CURDIR)/build/macos-apk/minimal.apk" \
+		"$(CURDIR)/$(MACOS_OUT)/browser-base-test/shiraz-assemble.wasm" \
+		"$$wasm_exec" \
+		"$$(cat VERSION)" \
+		"$(CURDIR)/$(MACOS_OUT)/browser-base-test/sidecar.zip"
+	ditto -x -k "$(MACOS_OUT)/browser-base-test/sidecar.zip" "$(MACOS_OUT)/browser-base-test/unpacked"
+	@app=$$(echo "$(MACOS_OUT)"/browser-base-test/unpacked/*-Shiraz/Shiraz.app); \
+	test -d "$$app" || { echo "Unpacked Shiraz.app not found under sidecar zip" >&2; exit 1; }; \
+	codesign --verify --deep --strict "$$app"; \
+	"$$app/Contents/MacOS/Shiraz" --diagnose | grep -q 'SHIRAZ_MACOS_APP_LAUNCHER mode=sidecar pthread_main_np=1'; \
+	"$$app/Contents/MacOS/Shiraz" --headless --frames 2 --width 96 --height 160 --data-dir "$(CURDIR)/$(MACOS_OUT)/browser-base-test/sidecar-data" > "$(MACOS_OUT)/browser-base-test/sidecar.out" 2> "$(MACOS_OUT)/browser-base-test/sidecar.err" || { cat "$(MACOS_OUT)/browser-base-test/sidecar.err"; exit 1; }; \
+	grep -q 'SHIRAZ_WINDOW backend=dummy' "$(MACOS_OUT)/browser-base-test/sidecar.err"
+	@echo "MACOS_BROWSER_BASE_PASS"
+
+
 
 
 

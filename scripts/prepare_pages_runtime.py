@@ -9,9 +9,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
-from package_browser_site import MAX_PAGES_SITE_BYTES, verify_flatpak_base
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_macos_browser_base import verify_macos_browser_base  # noqa: E402
+from package_browser_site import MAX_PAGES_SITE_BYTES, verify_flatpak_base  # noqa: E402
 
 
 def select_release(releases):
@@ -71,10 +74,54 @@ def install_runtime(site, source, version):
                 base_size=fp_path.stat().st_size,
             )
 
+        if arch == 'aarch64':
+            mac_name = f'Shiraz-macOS-Base-{version}-arm64.zip'
+            mac_path = source / mac_name
+            if mac_path.exists():
+                mac_digest = _verify_sha256_file(mac_path, '.zip')
+                verify_macos_browser_base(mac_path)
+                shutil.copy2(mac_path, site / 'base' / mac_name)
+                formats['macos'] = dict(
+                    base_file='base/' + mac_name,
+                    base_sha256=mac_digest,
+                    base_size=mac_path.stat().st_size,
+                )
+
         bases[arch] = {**appimage_entry, 'formats': formats}
 
     if 'x86_64' not in bases:
         raise RuntimeError('Published x86_64 runtime missing')
+
+    browser_runtime = None
+    from make_browser_runtime import verify_unkernel_erofs
+
+    for ext, fmt in (('.erofs', 'erofs'), ('.img', 'ext4')):
+        rt_name = f'Shiraz-Browser-Runtime-{version}-aarch64{ext}'
+        rt_path = source / rt_name
+        if rt_path.exists():
+            rt_digest = _verify_sha256_file(rt_path, ext)
+            if fmt == 'erofs':
+                try:
+                    verify_unkernel_erofs(rt_path)
+                except RuntimeError as exc:
+                    print(
+                        f'Skipping incompatible browser EROFS ({exc}); falling back to AppImage base.'
+                    )
+                    continue
+            (site / 'base').mkdir(exist_ok=True)
+            shutil.copy2(rt_path, site / 'base' / rt_name)
+            parts = tuple(int(part) for part in version.split('.'))
+            features = ['fb0', 'aot'] if parts >= (0, 367, 0) else []
+            browser_runtime = dict(
+                file='base/' + rt_name,
+                sha256=rt_digest,
+                size=rt_path.stat().st_size,
+                format=fmt,
+                architecture='aarch64',
+                features=features,
+            )
+            break
+
     manifest = dict(
         version=version,
         architectures=bases,
@@ -83,6 +130,8 @@ def install_runtime(site, source, version):
         base_size=bases['x86_64']['base_size'],
         release_url=f'https://github.com/spectre-oss/shiraz/releases/tag/v{version}',
     )
+    if browser_runtime is not None:
+        manifest['browser_runtime'] = browser_runtime
     (site / 'release.json').write_text(json.dumps(manifest, indent=2) + '\n')
     (site / '.nojekyll').touch()
     total_site_bytes = sum(p.stat().st_size for p in site.rglob('*') if p.is_file())
@@ -130,6 +179,38 @@ def main():
                     'spectre-oss/shiraz',
                     '--pattern',
                     'Shiraz-Flatpak-Base-*.flatpak-base*',
+                    '--dir',
+                    tmp,
+                ],
+                check=True,
+            )
+        if any(name.startswith('Shiraz-macOS-Base-') for name in asset_names):
+            subprocess.run(
+                [
+                    'gh',
+                    'release',
+                    'download',
+                    release['tag_name'],
+                    '--repo',
+                    'spectre-oss/shiraz',
+                    '--pattern',
+                    'Shiraz-macOS-Base-*.zip*',
+                    '--dir',
+                    tmp,
+                ],
+                check=True,
+            )
+        if any(name.startswith('Shiraz-Browser-Runtime-') for name in asset_names):
+            subprocess.run(
+                [
+                    'gh',
+                    'release',
+                    'download',
+                    release['tag_name'],
+                    '--repo',
+                    'spectre-oss/shiraz',
+                    '--pattern',
+                    'Shiraz-Browser-Runtime-*',
                     '--dir',
                     tmp,
                 ],

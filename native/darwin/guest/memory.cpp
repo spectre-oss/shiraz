@@ -40,6 +40,10 @@
 #include <mutex>
 #include <sys/mman.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <atomic>
+#include <cstdio>
+#endif
 
 namespace shiraz::guest {
 namespace {
@@ -549,6 +553,52 @@ ProviderExport method_export(const char* name, std::shared_ptr<MemoryState> stat
             "memory/owned-translated",
             false};
 }
+#if defined(__APPLE__)
+int guest_memfd_create(const char* name, unsigned int flags) {
+    if (!name) {
+        errno = EFAULT;
+        return -1;
+    }
+    if (::strnlen(name, 250) >= 250) {
+        errno = EINVAL;
+        return -1;
+    }
+    // Linux MFD_CLOEXEC (0x0001) | MFD_ALLOW_SEALING (0x0002).
+    if (flags & ~0x0003u) {
+        errno = EINVAL;
+        return -1;
+    }
+    static std::atomic<uint64_t> sequence{0};
+    for (int attempt = 0; attempt < 64; ++attempt) {
+        char shm_name[32];
+        int n = std::snprintf(
+            shm_name, sizeof(shm_name), "/szm_%u_%llu", unsigned(::getpid() & 0xffffu),
+            static_cast<unsigned long long>(sequence.fetch_add(1, std::memory_order_relaxed)));
+        if (n <= 0 || size_t(n) >= sizeof(shm_name)) {
+            errno = EINVAL;
+            return -1;
+        }
+        int fd = ::shm_open(shm_name, O_RDWR | O_CREAT | O_EXCL, 0600);
+        if (fd < 0) {
+            if (errno == EEXIST)
+                continue;
+            return -1;
+        }
+        ::shm_unlink(shm_name);
+        if (flags & 0x0001u) {
+            if (::fcntl(fd, F_SETFD, FD_CLOEXEC) != 0) {
+                int saved = errno;
+                ::close(fd);
+                errno = saved;
+                return -1;
+            }
+        }
+        return fd;
+    }
+    errno = EEXIST;
+    return -1;
+}
+#endif
 } // namespace
 std::vector<ProviderExport> memory_exports(MemorySnapshot* snapshot) {
     auto state = std::make_shared<MemoryState>();
@@ -561,6 +611,9 @@ std::vector<ProviderExport> memory_exports(MemorySnapshot* snapshot) {
             method_export("msync", state, &MemoryState::sync),
             method_export("mremap", state, &MemoryState::remap),
             method_export("madvise", state, &MemoryState::advise),
+#if defined(__APPLE__)
+            fixed_export("memfd_create", "LIBC", &guest_memfd_create, ErrnoPolicy::MinusOne),
+#endif
             fixed_export("getpagesize", "LIBC", &::getpagesize)};
 }
 Providers native_personality(CodeValidator validate, std::shared_ptr<Lifecycle> lifecycle,

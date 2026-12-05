@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "shiraz/darwin/guest/fs.hpp"
+#if defined(__APPLE__)
+#include "shiraz/darwin/guest/procfs.hpp"
+#endif
 #include "guest_io.hpp"
 #include <array>
 #include <cstring>
@@ -133,6 +136,10 @@ int directory(int fd) {
     return fd == -100 ? AT_FDCWD : fd;
 }
 ssize_t read_link_at(int fd, const char* path, char* output, size_t size) {
+#if defined(__APPLE__)
+    if (is_proc_self_exe(path))
+        return read_proc_self_exe(output, size);
+#endif
     if (!path_ok(path))
         return -1;
     if (!output && size)

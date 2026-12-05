@@ -7,7 +7,11 @@ import json
 from pathlib import Path
 import shutil
 import struct
+import sys
 from zipfile import ZIP_DEFLATED, ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_macos_browser_base import MacBrowserBaseError, verify_macos_browser_base  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_PAGES_SITE_BYTES = 850 * 1024 * 1024  # Leave safety margin under GitHub Pages' 1 GB limit.
@@ -81,7 +85,52 @@ def main():
                 base_file=fp_location, base_sha256=fp_digest, base_size=fp_base.stat().st_size
             )
 
+        if architecture == 'aarch64':
+            mac_name = f'Shiraz-macOS-Base-{version}-arm64.zip'
+            mac_base = ROOT / 'dist' / mac_name
+            if mac_base.is_file():
+                mac_sha_path = Path(f'{mac_base}.sha256')
+                mac_digest, mac_named = mac_sha_path.read_text().strip().split(None, 1)
+                if (
+                    mac_named != mac_name
+                    or hashlib.sha256(mac_base.read_bytes()).hexdigest() != mac_digest
+                ):
+                    raise MacBrowserBaseError('macOS base checksum mismatch: ' + mac_name)
+                verify_macos_browser_base(mac_base)
+                mac_location = 'base/' + mac_name
+                shutil.copy2(mac_base, site / mac_location)
+                formats['macos'] = dict(
+                    base_file=mac_location,
+                    base_sha256=mac_digest,
+                    base_size=mac_base.stat().st_size,
+                )
+
         bases[architecture] = {**appimage_entry, 'formats': formats}
+
+    browser_runtime = None
+    from make_browser_runtime import verify_unkernel_erofs
+
+    for ext, fmt in (('.erofs', 'erofs'), ('.img', 'ext4')):
+        rt_name = f'Shiraz-Browser-Runtime-{version}-aarch64{ext}'
+        rt_path = ROOT / 'dist' / rt_name
+        if rt_path.is_file():
+            rt_sha_file = Path(str(rt_path) + '.sha256')
+            rt_digest, rt_named = rt_sha_file.read_text().strip().split(None, 1)
+            if rt_named != rt_name or hashlib.sha256(rt_path.read_bytes()).hexdigest() != rt_digest:
+                raise RuntimeError('browser runtime checksum mismatch: ' + rt_name)
+            if fmt == 'erofs':
+                verify_unkernel_erofs(rt_path)
+            rt_location = 'base/' + rt_name
+            shutil.copy2(rt_path, site / rt_location)
+            browser_runtime = dict(
+                file=rt_location,
+                sha256=rt_digest,
+                size=rt_path.stat().st_size,
+                format=fmt,
+                architecture='aarch64',
+                features=['fb0', 'aot'],
+            )
+            break
 
     manifest = {
         'version': version,
@@ -91,6 +140,8 @@ def main():
         'base_size': bases['x86_64']['base_size'],
         'release_url': f'https://github.com/spectre-oss/shiraz/releases/tag/v{version}',
     }
+    if browser_runtime is not None:
+        manifest['browser_runtime'] = browser_runtime
     (site / 'release.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
     total_site_bytes = sum(p.stat().st_size for p in site.rglob('*') if p.is_file())

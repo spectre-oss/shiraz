@@ -60,8 +60,26 @@ class BootstrapWindowsTests(unittest.TestCase):
             loaded = json.loads(out.read_text(encoding='utf-8'))
             self.assertEqual(loaded['host_tag'], 'windows-x86')
             self.assertEqual(len(loaded['adaptations']), 5)
+            self.assertGreaterEqual(len(loaded['patches']), 1)
+        self.assertEqual(bw.main(['check-patches']), 0)
+        verified = bw.verify_patches()
+        self.assertEqual(verified[0]['path'], 'patches/art-win32-build.patch')
         if not bw.host_is_windows():
             self.assertEqual(bw.main(['art']), 2)
+
+    def test_verify_patches_normalizes_crlf_and_rejects_tampering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = ROOT / 'patches/art-win32-build.patch'
+            dst = root / 'patches/art-win32-build.patch'
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            lf_bytes = src.read_bytes().replace(b'\r\n', b'\n')
+            dst.write_bytes(lf_bytes.replace(b'\n', b'\r\n'))
+            verified = bw.verify_patches(root)
+            self.assertEqual(len(verified), len(bw.WIN32_ART_PATCHES))
+            dst.write_bytes(lf_bytes + b'\n# tampered\n')
+            with self.assertRaisesRegex(RuntimeError, 'SHA-256 mismatch'):
+                bw.verify_patches(root)
 
 
 if __name__ == '__main__':

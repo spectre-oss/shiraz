@@ -237,7 +237,12 @@ class Process {
                                                         {226, "mprotect"},
                                                         {227, "msync"},
                                                         {233, "madvise"},
+#if defined(__APPLE__)
+                                                        {242, "accept4"},
+                                                        {279, "memfd_create"}};
+#else
                                                         {242, "accept4"}};
+#endif
         for (const auto& entry : entries)
             for (const auto& adapter : adapters)
                 if (adapter.name == entry.second && adapter.kind == SymbolKind::Function)

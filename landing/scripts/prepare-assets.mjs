@@ -14,6 +14,18 @@ if (process.env.SHIRAZ_PREBUILT_WASM !== '1') {
 }
 for (const name of ['shiraz-assemble.wasm', 'wasm_exec.js']) copyFileSync(`${root}go-wasm/${name}`, `${root}landing/static/${name}`);
 
+// Copy unkernel's prebuilt Linux-in-Wasm and optional virgl WebGL2 renderer bundles
+// from node_modules into ignored static/unkernel/.
+const unkernelDist = `${root}landing/node_modules/unkernel/dist`;
+if (existsSync(`${unkernelDist}/unkernel.wasm`)) {
+  mkdirSync(`${root}landing/static/unkernel`, { recursive: true });
+  for (const file of ['unkernel.wasm', 'virgl.mjs', 'virgl.wasm']) {
+    if (existsSync(`${unkernelDist}/${file}`)) {
+      copyFileSync(`${unkernelDist}/${file}`, `${root}landing/static/unkernel/${file}`);
+    }
+  }
+}
+
 // Raster preview for Open Graph clients and PNG touch/manifest icons from SVG sources.
 const { default: sharp } = await import('sharp');
 await sharp(`${root}landing/src/lib/social-card.svg`).png().toFile(`${root}landing/static/social-card.png`);

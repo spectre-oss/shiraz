@@ -8,6 +8,8 @@
 #include <cassert>
 #if defined(__APPLE__)
 #include <cerrno>
+#include <cstdlib>
+#include <cstring>
 #endif
 #include <cstdint>
 #include <cstdio>
@@ -49,13 +51,28 @@ int main() {
     // 4. AVFoundation speech synthesis voice catalog.
     const std::size_t voiceCount = shiraz::darwin_speech_voice_count();
     assert(voiceCount >= 1);
+#if defined(__APPLE__)
+    std::uint32_t ttsFrames = 0;
+    double ttsRate = 0.0;
+    const int ttsRc = shiraz::darwin_speech_synthesize_probe("hello", &ttsFrames, &ttsRate);
+    assert(ttsRc == 0 || ttsRc == -ETIMEDOUT || ttsRc == -ENODEV);
+    const char* reqTts = std::getenv("SHIRAZ_REQUIRE_LIVE_TTS");
+    if (reqTts && std::strcmp(reqTts, "1") == 0) {
+        assert(ttsRc == 0 && ttsFrames > 0 && ttsRate > 0.0);
+    }
+    if (ttsRc == 0) {
+        assert(ttsFrames > 0);
+        assert(ttsRate > 0.0);
+    }
+#endif
 
 #if defined(__APPLE__)
     std::printf("MACOS_PLATFORM_EXTRAS hz=%.1f period_ns=%lld vsync_rc=%d vsync_ticks=%llu "
-                "vsync_period_ns=%lld metal_tex=%ux%u anchors=%zu voices=%zu\n",
+                "vsync_period_ns=%lld metal_tex=%ux%u anchors=%zu voices=%zu tts_rc=%d "
+                "tts_frames=%u tts_rate=%.1f\n",
                 hz, static_cast<long long>(periodNs), vsyncRc,
                 static_cast<unsigned long long>(vsyncTicks), static_cast<long long>(vsyncPeriodNs),
-                texW, texH, anchorCount, voiceCount);
+                texW, texH, anchorCount, voiceCount, ttsRc, ttsFrames, ttsRate);
 #else
     std::printf(
         "MACOS_PLATFORM_EXTRAS hz=%.1f period_ns=%lld metal_tex=%ux%u anchors=%zu voices=%zu\n", hz,

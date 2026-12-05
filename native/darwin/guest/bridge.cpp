@@ -11,6 +11,10 @@
 #include "shiraz/darwin/guest/jni.hpp"
 #include "shiraz/darwin/guest/path.hpp"
 #include "shiraz/darwin/guest/opensles.hpp"
+#if defined(__APPLE__)
+#include "shiraz/darwin/guest/aaudio.hpp"
+#include "shiraz/darwin/guest/mediandk.hpp"
+#endif
 #include "shiraz/darwin/guest/admission_domain.hpp"
 #include "shiraz/darwin/guest/closure.hpp"
 #include "shiraz/darwin/guest/loader.hpp"
@@ -173,6 +177,9 @@ void* load(const char* path, int flags) {
         auto canonical = std::filesystem::canonical(path);
         auto init_loader = [&](bool use_admission) {
             std::function<void()> close_audio, close_looper;
+#if defined(__APPLE__)
+            std::function<void()> close_aaudio;
+#endif
             lifecycle = std::make_shared<shiraz::guest::Lifecycle>(shiraz::guest::is_guest_code);
             if (use_admission) {
                 // Signal delivery can enter guest code without an AdmissionDomain
@@ -250,6 +257,33 @@ void* load(const char* path, int flags) {
                     }));
                     providers.add(shiraz::guest::opensles_provider(shiraz::guest::is_guest_code,
                                                                    close_audio, lifecycle));
+#if defined(__APPLE__)
+                    auto resolve_lib = [&](const char* env_name,
+                                           const char* leaf) -> std::filesystem::path {
+                        if (const char* env = std::getenv(env_name); env && *env)
+                            return std::filesystem::path(env);
+                        if (android_directory || shim) {
+                            auto dir = android_directory
+                                           ? std::filesystem::path(android_directory)
+                                           : std::filesystem::path(shim).parent_path();
+                            return dir / leaf;
+                        }
+                        return {};
+                    };
+                    if (auto aa = resolve_lib("SHIRAZ_GUEST_AAUDIO_LIB", "libaaudio.so");
+                        !aa.empty()) {
+                        std::error_code ec;
+                        if (std::filesystem::is_regular_file(aa, ec))
+                            providers.add(shiraz::guest::guest_aaudio_provider(
+                                aa, shiraz::guest::is_guest_code, close_aaudio, lifecycle));
+                    }
+                    if (auto md = resolve_lib("SHIRAZ_GUEST_MEDIANDK_LIB", "libmediandk.so");
+                        !md.empty()) {
+                        std::error_code ec;
+                        if (std::filesystem::is_regular_file(md, ec))
+                            providers.add(shiraz::guest::guest_mediandk_provider(md));
+                    }
+#endif
                     return providers;
                 }(),
                 {[] { return loader.get(); }, mutex,
@@ -273,6 +307,10 @@ void* load(const char* path, int flags) {
             loader->add_preunmap_hook(std::move(close_audio));
             if (close_looper)
                 loader->add_preunmap_hook(std::move(close_looper));
+#if defined(__APPLE__)
+            if (close_aaudio)
+                loader->add_preunmap_hook(std::move(close_aaudio));
+#endif
             lifecycle->attach(*loader);
             signals->attach(*loader);
             cleanup->attach(*loader);

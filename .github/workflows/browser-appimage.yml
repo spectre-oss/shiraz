@@ -144,6 +144,11 @@ jobs:
             python3 scripts/make_flatpak_base.py \
               build/flatpak/io.github.spectre_oss.shiraz.org_shiraz_fixture.stage \
               "dist/Shiraz-Flatpak-Base-${version}-${SHIRAZ_ARCH}.flatpak-base"
+            if [ "$SHIRAZ_ARCH" = aarch64 ]; then
+              python3 scripts/make_browser_runtime.py --with-aot \
+                build/appimage/org.shiraz.fixture.AppDir \
+                "dist/Shiraz-Browser-Runtime-${version}-aarch64.erofs"
+            fi
             export SHIRAZ_WASM_GOROOT="$(go env GOROOT)"
             (cd go-wasm && GOOS=js GOARCH=wasm go test -exec="python3 ../scripts/run_wasm_test.py" ./... && GOOS=js GOARCH=wasm go build -o shiraz-assemble.wasm .)
             python3 go-wasm/bootstrap_font.py
@@ -219,6 +224,8 @@ jobs:
             dist/Shiraz-Browser-Base-*-${{ matrix.arch }}.AppImage.sha256
             dist/Shiraz-Flatpak-Base-*-${{ matrix.arch }}.flatpak-base
             dist/Shiraz-Flatpak-Base-*-${{ matrix.arch }}.flatpak-base.sha256
+            dist/Shiraz-Browser-Runtime-*-${{ matrix.arch }}.erofs
+            dist/Shiraz-Browser-Runtime-*-${{ matrix.arch }}.erofs.sha256
             dist/shiraz-web_*_amd64.deb
             dist/shiraz-web_*_amd64.deb.sha256
             go-wasm/shiraz-assemble.wasm
@@ -253,6 +260,26 @@ jobs:
           npm ci --prefix landing
           npm --prefix landing run check
           npm --prefix landing run build
+      - name: Smoke test browser EROFS runtime inside unkernel
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { createKernel } from "./landing/node_modules/unkernel/dist/node.mjs";
+            const version = fs.readFileSync("VERSION", "utf8").trim();
+            const erofs = `dist/Shiraz-Browser-Runtime-${version}-aarch64.erofs`;
+            const vm = await createKernel({
+              memoryMiB: 256,
+              cpus: 2,
+              disks: [{ kind: "file", path: erofs, readOnly: true }]
+            });
+            const r = await vm.exec("sh", ["-c", "mkdir -p /opt/shiraz && mount -t erofs -o ro /dev/wda /opt/shiraz && /opt/shiraz/usr/lib/ld-linux-aarch64.so.1 --library-path /opt/shiraz/usr/lib /opt/shiraz/usr/bin/shiraz-app --help"]);
+            vm.stop();
+            if (r.exitCode !== 0 || !r.stdout.includes("SHIRAZ_ART_MODE")) {
+              console.error("EROFS_UNKERNEL_SMOKE_FAILED", r);
+              process.exit(1);
+            }
+            console.log("EROFS_UNKERNEL_SMOKE_OK");
+          '
       - name: Package both architectures for Pages and releases
         run: python3 scripts/package_browser_site.py
       - name: Publish prerelease
@@ -264,6 +291,7 @@ jobs:
           tag="v${version}"
           assets=(dist/Shiraz-Browser-Base-${version}-*.AppImage dist/Shiraz-Browser-Base-${version}-*.AppImage.sha256
                   dist/Shiraz-Flatpak-Base-${version}-*.flatpak-base dist/Shiraz-Flatpak-Base-${version}-*.flatpak-base.sha256
+                  dist/Shiraz-Browser-Runtime-${version}-aarch64.erofs dist/Shiraz-Browser-Runtime-${version}-aarch64.erofs.sha256
                   "dist/Shiraz-Browser-Builder-${version}.zip" dist/shiraz-web_*_amd64.deb dist/shiraz-web_*_amd64.deb.sha256)
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" --clobber

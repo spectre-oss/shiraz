@@ -26,7 +26,7 @@ MACOS_ZC_PROTECTED := java/android/graphics/Bitmap.java java/android/graphics/Ca
 MACOS_ZC_HEADER = mkdir -p $(1) && { echo "gate=$(1)"; date; git rev-parse HEAD; git diff --stat; shasum -a 256 $(MACOS_ZC_PROTECTED); \
   env | grep -E '^(SHIRAZ_|SDL_)' | sort; system_profiler SPDisplaysDataType 2>/dev/null | grep -E 'Resolution|Retina|UI Looks like' ; } > $(1)/header.log 2>&1
 
-.PHONY: macos-zero-copy-queue-test macos-zero-copy-ring-test macos-zero-copy-shim-test macos-surface-texture-test macos-ahb-egl-image-test macos-apk-gles-anim-fixture \
+.PHONY: macos-zero-copy-queue-test macos-zero-copy-ring-test macos-zero-copy-shim-test macos-surface-texture-test macos-ahb-egl-image-test macos-image-reader-gpu-test macos-apk-gles-anim-fixture \
   macos-zero-copy-window-smoke macos-zero-copy-pixels macos-zero-copy-sequence macos-zero-copy-timing \
   macos-zero-copy-negative macos-zero-copy-java-parity macos-zero-copy-check
 
@@ -46,6 +46,11 @@ $(MACOS_OUT)/test-ahb-egl-image: tests/darwin/zero_copy/ahb_egl_image_test.cpp n
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -isystem .local/include/angle tests/darwin/zero_copy/ahb_egl_image_test.cpp -o $@.tmp $(MACOS_OUT)/libandroid.so $(MACOS_RPATH) && mv $@.tmp $@
 macos-ahb-egl-image-test: $(MACOS_OUT)/test-ahb-egl-image $(MACOS_OUT)/libEGL.dylib $(MACOS_OUT)/libGLESv2.dylib
 	SHIRAZ_EGL_LIBRARY=$(CURDIR)/$(MACOS_OUT)/libEGL.dylib $(MACOS_OUT)/test-ahb-egl-image $(CURDIR)/$(MACOS_OUT)
+
+$(MACOS_OUT)/test-image-reader-gpu: tests/darwin/zero_copy/image_reader_gpu_test.cpp native/egl_shim.cpp native/image_reader.cpp native/hardware_buffer.cpp $(MACOS_OUT)/libandroid.so $(MACOS_OUT)/libEGL_shim.so
+	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) -isystem .local/include/angle tests/darwin/zero_copy/image_reader_gpu_test.cpp -o $@.tmp $(MACOS_OUT)/libandroid.so $(MACOS_RPATH) && mv $@.tmp $@
+macos-image-reader-gpu-test: $(MACOS_OUT)/test-image-reader-gpu $(MACOS_OUT)/libEGL.dylib $(MACOS_OUT)/libGLESv2.dylib
+	SHIRAZ_EGL_ZERO_COPY=require SHIRAZ_EGL_LIBRARY=$(CURDIR)/$(MACOS_OUT)/libEGL.dylib $(MACOS_OUT)/test-image-reader-gpu $(CURDIR)/$(MACOS_OUT)
 
 # T10: the shim on ANGLE over a Shiraz window in all three modes (the existing
 # macos-egl-shim-test binary, extended), then the no-ANGLE fallback test.
@@ -75,13 +80,15 @@ macos-zero-copy-window-smoke: $(MACOS_ZC_RUN_DEPS)
 macos-zero-copy-pixels: $(MACOS_ZC_RUN_DEPS)
 	@$(call MACOS_ZC_HEADER,$(MACOS_ZC_GATES)/t3-require)
 	SHIRAZ_EGL_ZERO_COPY=require python3 scripts/macos_runtime_smoke.py --profile gles --windowed --snapshot $(MACOS_ZC_GATES)/t3-require/frame.ppm
-# T3s (paced) and T3f (free): presenter sample sequences in both arms (frame-id gates pass in both).
+# T3s (paced) and T3f (free): presenter sample sequences in both arms (frame-id gates pass in both;
+# the <= 20 ms paced latency budget T3s is enforced on the zero-copy require arm, while the arm=0
+# readback control checks frame-id/uprightness via T3f so 2x Retina readback does not false-fail).
 macos-zero-copy-sequence: $(MACOS_ZC_RUN_DEPS)
 	@$(call MACOS_ZC_HEADER,$(MACOS_ZC_GATES)/sequence)
-	for arm in require 0; do \
-	  $(MACOS_ZC_GATE) --fixture gles-anim --anim-mode paced --arm $$arm --gates T3s --samples --out $(MACOS_ZC_GATES)/t3s-$$arm || exit 1; \
-	  $(MACOS_ZC_GATE) --fixture gles-anim --anim-mode free --arm $$arm --gates T3f --samples --out $(MACOS_ZC_GATES)/t3f-$$arm || exit 1; \
-	done
+	$(MACOS_ZC_GATE) --fixture gles-anim --anim-mode paced --arm require --gates T3s --samples --out $(MACOS_ZC_GATES)/t3s-require
+	$(MACOS_ZC_GATE) --fixture gles-anim --anim-mode free --arm require --gates T3f --samples --out $(MACOS_ZC_GATES)/t3f-require
+	$(MACOS_ZC_GATE) --fixture gles-anim --anim-mode paced --arm 0 --gates T3f --samples --out $(MACOS_ZC_GATES)/t3s-0
+	$(MACOS_ZC_GATE) --fixture gles-anim --anim-mode free --arm 0 --gates T3f --samples --out $(MACOS_ZC_GATES)/t3f-0
 # T4 (R): paced timing at a 1080x2340 request (the window is clamped to the display; the log records the size).
 macos-zero-copy-timing: $(MACOS_ZC_RUN_DEPS)
 	@$(call MACOS_ZC_HEADER,$(MACOS_ZC_GATES)/t4-require)

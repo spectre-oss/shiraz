@@ -224,6 +224,13 @@ def build_standby_command(
         egl_shim = root / DARWIN_LIBRARIES / 'libEGL_shim.so'
         if egl_shim.is_file():
             env.setdefault('SHIRAZ_GUEST_EGL_SHIM', str(egl_shim))
+        molten = root / '.local/lib/libMoltenVK.dylib'
+        if (
+            molten.is_file()
+            and env.get('SHIRAZ_VULKAN_DISABLE') != '1'
+            and not env.get('SHIRAZ_VULKAN_ICD')
+        ):
+            env['SHIRAZ_VULKAN_ICD'] = str(molten.resolve())
         env.setdefault('SHIRAZ_GUEST_ANDROID_LIB_DIR', native_lib_dir)
     else:
         env['LD_LIBRARY_PATH'] = f'{host / "lib64"}:{local_lib_dir}:{native_lib_dir}'
@@ -449,7 +456,10 @@ class WarmArtPool:
                 aot_dir=self.aot_dir,
                 control_fd=child_sock.fileno(),
             )
-            standby_log = self.root / 'build/warm-pool/standby.log'
+            darwin = host_system() == 'Darwin'
+            standby_log = self.root / (
+                'build/macos/warm-pool/standby.log' if darwin else 'build/warm-pool/standby.log'
+            )
             standby_log.parent.mkdir(parents=True, exist_ok=True)
             with child_sock, standby_log.open('wb') as log_out:
                 proc = subprocess.Popen(
@@ -462,7 +472,7 @@ class WarmArtPool:
                     pass_fds=(child_sock.fileno(),),
                     start_new_session=True,
                 )
-            parent_sock.settimeout(8.0)
+            parent_sock.settimeout(12.0 if darwin else 8.0)
             banner = parent_sock.recv(64)
             if banner != b'READY\n' or proc.poll() is not None:
                 raise RuntimeError(f'Warm standby failed readiness handshake: {banner!r}')

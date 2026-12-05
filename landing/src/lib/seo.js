@@ -3,7 +3,7 @@
 // metadata, FAQ content, and Schema.org JSON-LD graph builders.
 // Visible FAQ blocks render from these exact arrays so on-page text and JSON-LD stay identical.
 
-export const SITE_URL = 'https://spectre-oss.github.io/shiraz';
+export const SITE_URL = 'https://shiraz.foo';
 export const REPO_URL = 'https://github.com/spectre-oss/shiraz';
 export const SOCIAL_IMAGE = `${SITE_URL}/social-card.png`;
 export const ROBOTS_INDEX = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
@@ -19,7 +19,7 @@ export const homeFaqs = [
   },
   {
     q: 'Which operating systems and CPU architectures does Shiraz support?',
-    a: 'Linux x86_64 and ARM64 are the primary targets, with prebuilt browser bases, AppImages, Flatpak bundles, and WebRTC streaming. Apple Silicon macOS (ARM64) is an active experimental port with native Metal/ANGLE zero-copy graphics, VideoToolbox/AudioToolbox media, opt-in guest ELF loading, and signed .app bundling. Windows x64 and ARM64 have a CI-verified Win32, DXGI, WASAPI, Media Foundation, and MSIX native foundation while Win32 ART integration continues.'
+    a: 'Linux x86_64 and ARM64 are the primary targets, with prebuilt browser bases, AppImages, Flatpak bundles, and WebRTC streaming. Apple Silicon macOS (ARM64) is an active experimental port with native Metal/ANGLE zero-copy graphics, pinned MoltenVK v1.4.2 Metal Vulkan, VideoToolbox/libvpx/AudioToolbox media, synchronized MediaPlayer H.264/AAC A/V playback, AndroidKeyStore persistence, Mach-O interpose host shims, opt-in guest ELF/Bionic loader (memfd_create, synthetic /proc/*, GDB/LLDB __jit_debug_register_code, and 15-library guest NDK provider map), and signed/notarizable .app + macOS Browser Base ZIP packaging. Windows x64 and ARM64 have a CI-verified Win32, DXGI, WASAPI, Media Foundation, and MSIX native foundation while Win32 ART integration continues.'
   },
   {
     q: 'Are Android apps sandboxed in Shiraz?',
@@ -38,11 +38,11 @@ export const compatibilityFaqs = [
   },
   {
     q: 'Which real Android apps and engines have been tested in Shiraz?',
-    a: 'The public catalog records 14 real applications across 8 frameworks and engines: OsmAnd+ and Telegram (Android framework + JNI), 2048 and F-Droid (Android framework), Obtainium and Ember Quest (Flutter), Joplin and SEN-214 Calculator (React Native), Lucas Doggiehood (Unity), Unciv (libGDX), Tiny Crate and Abra-Ca Bubble (Godot), SuperTux (SDL), and Mindustry (Arc), each with observed flows and open limitations documented.'
+    a: 'The public catalog records 18 real applications across 8 frameworks and engines: OsmAnd+, F-Droid v2.0.2, Math, and Telegram (Android framework + JNI), 2048, Editor, Crossword, and SolitaireCG (Android framework), Obtainium and Ember Quest (Flutter), Joplin and SEN-214 Calculator (React Native), Lucas Doggiehood (Unity), Unciv (libGDX), Tiny Crate and Abra-Ca Bubble (Godot), SuperTux (SDL), and Mindustry (Arc), each with observed flows and open limitations documented.'
   },
   {
     q: 'How far along are the native macOS and Windows ports?',
-    a: 'On Apple Silicon macOS, 46 of 91 tracked native host checklist items are verified and 19 are partial, with live OsmAnd+ vector map, offline search, turn-by-turn pedestrian routing/navigation, 468 MB live HTTPS offline map downloads, resize, and zoom-persistence walkthroughs on Metal/ANGLE plus a pre-warmed WarmArtPool standby. On Windows x64/ARM64, 32 of 37 native host items pass 3-OS CI and the remaining 5 are partial foundations (including ANGLE-D3D11 Per-Monitor V2 DPI, Win32 guest ELF/SysV↔Win64 thunks, and bootstrap_windows.py ART orchestrator) while live Win32 libart.dll execution remains open.'
+    a: 'On Apple Silicon macOS, 65 of 91 tracked native host checklist items are verified, 7 are partial, and 19 are open, with live Metal/ANGLE walkthroughs of OsmAnd+ (vector maps, offline search, turn-by-turn routing/navigation, 468 MB HTTPS downloads, resize, zoom persistence), F-Droid v2.0.2, Math, Editor, Crossword, SolitaireCG, and 2048 (413.87 ms WarmArtPool standby median), verified ART MAP_JIT/mach_vm_remap/fault primitives, Mach-O __DATA,__interpose host shims (9/9 OS Primitives), AndroidKeyStore AES/RSA/EC/HMAC persistence (10/10 Platform services), synchronized MediaPlayer H.264/AAC A/V playback, libvpx VP8 decode, live MoltenVK v1.4.2 Metal Vulkan 1.4.357 (Apple M2 Pro, PackageManager level=1), guest memfd_create, synthetic /proc/{self/maps,self/exe,cpuinfo,meminfo}, GDB/LLDB __jit_debug_register_code, all 15 guest NDK providers (including libaaudio.so, libmediandk.so, libGLESv1_CM.so, libvulkan.so), Developer ID --timestamp/TeamIdentifier/notarytool signing, and macOS Browser Base ZIP verification. On Windows x64/ARM64, 32 of 37 native host items pass 3-OS CI and the remaining 5 are partial foundations (including ANGLE-D3D11 Per-Monitor V2 DPI, Win32 ART NativeBridge v3 + guest ELF/SysV↔Win64 thunks, Media Foundation IMFSourceReader camera capture, and pinned patches/art-win32-build.patch) while live Win32 libart.dll execution remains open.'
   },
   {
     q: 'Why does Shiraz not publish a single whole-Android compatibility percentage?',
@@ -66,6 +66,25 @@ export const compareFaqs = [
   {
     q: 'Does Shiraz require root permissions or the Linux binder kernel module?',
     a: 'No. Shiraz runs entirely in user space without root privileges, without kernel binder or ashmem modules, and without a hypervisor.'
+  }
+];
+
+export const runFaqs = [
+  {
+    q: 'Does the in-browser APK runner upload my APK or use a backend server?',
+    a: 'No. Everything runs 100% locally in your browser tab with zero backend compute. Shiraz’s Go WebAssembly inspector parses the APK in memory, and unkernel boots a Linux 7.3 kernel compiled to WebAssembly to run Shiraz’s unmodified aarch64 Linux runtime directly on your machine.'
+  },
+  {
+    q: 'How does pithings/unkernel power Shiraz in the browser?',
+    a: 'unkernel (created by Pooya Parsa) compiles a real Linux 7.3 kernel with a real MMU straight to WebAssembly and runs unmodified aarch64 Linux binaries on kwemu, an embedded ARM64 CPU emulator and WebAssembly JIT. Shiraz runs inside it as normal aarch64 Linux user space, supporting both pure Java/Kotlin APKs and arm64-v8a native libraries.'
+  },
+  {
+    q: 'Which browsers and Android APKs work in the browser runner?',
+    a: 'It requires a modern browser with WebAssembly JSPI support (Chrome or Edge 137+, Firefox 153+, Safari 27+). Supported APKs must be pure Java/Kotlin or include arm64-v8a native libraries; 32-bit-only APKs, Google Play Services, and raw UDP/inbound sockets are not supported, and CPU-heavy or GPU-intensive apps run slower than native Linux.'
+  },
+  {
+    q: 'Is my app data saved between reloads?',
+    a: 'When persistent storage is enabled, app data under the guest data directory is stored locally in your browser’s IndexedDB via unkernel’s persistent data disk and can be cleared at any time from the runner controls.'
   }
 ];
 
@@ -265,6 +284,47 @@ export function compareJsonLd({ version, updated, projects }) {
         }))
       },
       faqNode(`${SITE_URL}/compare/#faq`, compareFaqs)
+    ]
+  };
+}
+
+export function runJsonLd(version) {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      orgNode,
+      websiteNode,
+      {
+        '@type': 'WebPage',
+        '@id': `${SITE_URL}/run/#webpage`,
+        url: `${SITE_URL}/run/`,
+        name: 'Run Android™ APKs in your browser — Shiraz + unkernel',
+        description:
+          'Drop a supported Android APK and run it 100% client-side inside your browser tab with Shiraz aarch64 and pithings/unkernel Linux on WebAssembly. Zero backend compute.',
+        inLanguage: 'en',
+        isPartOf: { '@id': `${SITE_URL}/#website` },
+        breadcrumb: { '@id': `${SITE_URL}/run/#breadcrumb` }
+      },
+      breadcrumbNode(`${SITE_URL}/run/#breadcrumb`, [
+        ['Home', `${SITE_URL}/`],
+        ['Run in browser', `${SITE_URL}/run/`]
+      ]),
+      {
+        '@type': 'SoftwareApplication',
+        '@id': `${SITE_URL}/run/#runner`,
+        name: 'Shiraz Browser Runner',
+        softwareVersion: version,
+        applicationCategory: 'UtilitiesApplication',
+        operatingSystem: 'WebAssembly (Chrome 137+, Edge 137+, Firefox 153+, Safari 27+)',
+        license: 'https://www.gnu.org/licenses/gpl-3.0.html',
+        isAccessibleForFree: true,
+        url: `${SITE_URL}/run/`,
+        codeRepository: REPO_URL,
+        description:
+          'Client-side Android APK runner in the browser combining Shiraz standalone ARM64 ART with pithings/unkernel Linux 7.3 on WebAssembly.',
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }
+      },
+      faqNode(`${SITE_URL}/run/#faq`, runFaqs)
     ]
   };
 }

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,7 @@ type metadata struct {
 	Version               string `json:"version"`
 	ApplicationProperties string `json:"application_properties"`
 	Label                 string `json:"label,omitempty"`
+	AllowDigitalis        bool   `json:"allow_digitalis,omitempty"`
 	IconRes               uint32 `json:"-"`
 }
 
@@ -85,28 +87,60 @@ func assemble(template, apk, raw []byte) ([]byte, error) {
 	seen := map[string]bool{}
 	var nativeBytes uint64
 	hasNative := false
+	selectedABI := abi
+	selectedMachine := machine
+	useDigitalis := false
+	collectABI := func(candidateABI string) ([]*zip.File, error) {
+		var found []*zip.File
+		localSeen := map[string]bool{}
+		var total uint64
+		for _, file := range apkZip.File {
+			if strings.HasPrefix(file.Name, "lib/"+candidateABI+"/") && !file.FileInfo().IsDir() {
+				name := strings.TrimPrefix(file.Name, "lib/"+candidateABI+"/")
+				if !nativeName.MatchString(name) || reserved[name] || localSeen[name] || file.Flags&1 != 0 || file.UncompressedSize64 > 256<<20 {
+					return nil, errors.New("unsupported native library")
+				}
+				localSeen[name] = true
+				total += file.UncompressedSize64
+				if len(localSeen) > 64 || total > 512<<20 {
+					return nil, errors.New("native payload exceeds limit")
+				}
+				found = append(found, file)
+			}
+		}
+		seen = localSeen
+		nativeBytes = total
+		return found, nil
+	}
 	for _, file := range apkZip.File {
 		if strings.HasPrefix(file.Name, "lib/") && strings.HasSuffix(file.Name, ".so") {
 			hasNative = true
-		}
-		if strings.HasPrefix(file.Name, "lib/"+abi+"/") && !file.FileInfo().IsDir() {
-			name := strings.TrimPrefix(file.Name, "lib/"+abi+"/")
-			if !nativeName.MatchString(name) || reserved[name] || seen[name] || file.Flags&1 != 0 || file.UncompressedSize64 > 256<<20 {
-				return nil, errors.New("unsupported native library")
-			}
-			seen[name] = true
-			nativeBytes += file.UncompressedSize64
-			if len(seen) > 64 || nativeBytes > 512<<20 {
-				return nil, errors.New("native payload exceeds limit")
-			}
-			nativeFiles = append(nativeFiles, file)
+			break
 		}
 	}
+	nativeFiles, err = collectABI(abi)
+	if err != nil {
+		return nil, err
+	}
+	if hasNative && len(nativeFiles) == 0 && abi == "x86_64" && meta.AllowDigitalis {
+		armFiles, err := collectABI("arm64-v8a")
+		if err != nil {
+			return nil, err
+		}
+		if len(armFiles) > 0 {
+			nativeFiles = armFiles
+			selectedABI = "arm64-v8a"
+			selectedMachine = 183
+			useDigitalis = true
+		}
+	}
+	_ = seen
+	_ = nativeBytes
 	if hasNative && len(nativeFiles) == 0 {
 		return nil, fmt.Errorf("APK has no %s native library candidate", abi)
 	}
 	sum := sha256.Sum256(apk)
-	launch := fmt.Sprintf("activity=%s\naot=false\napplication=%s\nnative=%t\npackage=%s\nsha256=%x\nversion=%s\n", property(meta.Activity), property(meta.Application), len(nativeFiles) > 0, property(meta.Package), sum, property(meta.Version))
+	launch := fmt.Sprintf("activity=%s\naot=false\napplication=%s\ndigitalis=%t\nnative=%t\nnative_abi=%s\npackage=%s\nsha256=%x\nversion=%s\n", property(meta.Activity), property(meta.Application), useDigitalis, len(nativeFiles) > 0, selectedABI, property(meta.Package), sum, property(meta.Version))
 	input, err := gzip.NewReader(bytes.NewReader(template))
 	if err != nil {
 		return nil, err
@@ -167,10 +201,14 @@ func assemble(template, apk, raw []byte) ([]byte, error) {
 		if len(data) > 256<<20 {
 			return nil, errors.New("native library exceeds size limit")
 		}
-		if len(data) < 20 || string(data[:6]) != "\x7fELF\x02\x01" || data[16] != 3 || data[17] != 0 || data[18] != machine || data[19] != 0 {
+		if len(data) < 20 || string(data[:6]) != "\x7fELF\x02\x01" || data[16] != 3 || data[17] != 0 || data[18] != selectedMachine || data[19] != 0 {
 			return nil, errors.New("native library architecture does not match the base")
 		}
-		name := "usr/android-lib/" + path.Base(file.Name)
+		libDir := "usr/android-lib/"
+		if useDigitalis {
+			libDir = "usr/android-lib-arm64/"
+		}
+		name := libDir + path.Base(file.Name)
 		if err := writer.WriteHeader(&tar.Header{Name: name, Mode: 0644, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
 			return nil, err
 		}
@@ -322,6 +360,120 @@ func jsBuildFromApk(this js.Value, args []js.Value) any {
 	hash := sha256.Sum256(result)
 	return map[string]any{"bytes": array, "sha256": hex.EncodeToString(hash[:]), "package": meta.Package, "architecture": meta.Architecture}
 }
+
+type browserLaunch struct {
+	Architecture          string   `json:"architecture"`
+	Package               string   `json:"package"`
+	Label                 string   `json:"label,omitempty"`
+	Application           string   `json:"application"`
+	Activity              string   `json:"activity"`
+	Version               string   `json:"version"`
+	SHA256                string   `json:"sha256"`
+	Native                bool     `json:"native"`
+	NativeLibs            []string `json:"native_libs"`
+	LaunchProperties      string   `json:"launch_properties"`
+	ApplicationProperties string   `json:"application_properties"`
+	IconBase64            string   `json:"icon_base64,omitempty"`
+	IconMime              string   `json:"icon_mime,omitempty"`
+}
+
+func prepareBrowserApk(apk []byte, version string) (*browserLaunch, error) {
+	if !versionName.MatchString(version) {
+		return nil, errors.New("invalid Shiraz runtime version")
+	}
+	if len(apk) < 4 || string(apk[:2]) != "PK" {
+		return nil, errors.New("input is not an APK/ZIP")
+	}
+	meta, err := inspectAPK(apk, version, "aarch64")
+	if err != nil {
+		return nil, err
+	}
+	apkZip, err := zip.NewReader(bytes.NewReader(apk), int64(len(apk)))
+	if err != nil {
+		return nil, err
+	}
+	abi, machine, err := targetABI("aarch64")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var nativeLibs []string
+	var nativeBytes uint64
+	hasNative := false
+	for _, file := range apkZip.File {
+		if strings.HasPrefix(file.Name, "lib/") && strings.HasSuffix(file.Name, ".so") {
+			hasNative = true
+		}
+		if strings.HasPrefix(file.Name, "lib/"+abi+"/") && !file.FileInfo().IsDir() {
+			name := strings.TrimPrefix(file.Name, "lib/"+abi+"/")
+			if !nativeName.MatchString(name) || reserved[name] || seen[name] || file.Flags&1 != 0 || file.UncompressedSize64 > 256<<20 {
+				return nil, errors.New("unsupported native library")
+			}
+			stream, err := file.Open()
+			if err != nil {
+				return nil, err
+			}
+			var header [20]byte
+			n, readErr := io.ReadFull(stream, header[:])
+			stream.Close()
+			if readErr != nil || n < 20 || string(header[:6]) != "\x7fELF\x02\x01" || header[16] != 3 || header[17] != 0 || header[18] != machine || header[19] != 0 {
+				return nil, errors.New("native library architecture does not match aarch64")
+			}
+			seen[name] = true
+			nativeBytes += file.UncompressedSize64
+			if len(seen) > 64 || nativeBytes > 512<<20 {
+				return nil, errors.New("native payload exceeds limit")
+			}
+			nativeLibs = append(nativeLibs, name)
+		}
+	}
+	if hasNative && len(nativeLibs) == 0 {
+		return nil, errors.New("APK has native libraries without arm64-v8a support; the browser runner requires arm64-v8a or pure Java/Kotlin APKs")
+	}
+	if nativeLibs == nil {
+		nativeLibs = []string{}
+	}
+	sum := sha256.Sum256(apk)
+	digest := hex.EncodeToString(sum[:])
+	launch := fmt.Sprintf("activity=%s\naot=false\napplication=%s\ndigitalis=false\nnative=%t\npackage=%s\nsha256=%s\nversion=%s\n", property(meta.Activity), property(meta.Application), len(nativeLibs) > 0, property(meta.Package), digest, property(version))
+	var iconBase64, iconMime string
+	table, _ := readResourceTableFromZip(apkZip)
+	if iconBytes, mime, ok := resolveResourceIconImage(apkZip, table, meta.IconRes); ok {
+		iconBase64 = base64.StdEncoding.EncodeToString(iconBytes)
+		iconMime = mime
+	}
+	return &browserLaunch{
+		Architecture:          "aarch64",
+		Package:               meta.Package,
+		Label:                 meta.Label,
+		Application:           meta.Application,
+		Activity:              meta.Activity,
+		Version:               version,
+		SHA256:                digest,
+		Native:                len(nativeLibs) > 0,
+		NativeLibs:            nativeLibs,
+		LaunchProperties:      launch,
+		ApplicationProperties: meta.ApplicationProperties,
+		IconBase64:            iconBase64,
+		IconMime:              iconMime,
+	}, nil
+}
+
+func jsPrepareBrowserApk(this js.Value, args []js.Value) any {
+	if len(args) != 2 {
+		return map[string]any{"error": "expected APK bytes and Shiraz runtime version"}
+	}
+	result, err := prepareBrowserApk(bytesFromJS(args[0]), args[1].String())
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	return string(raw)
+}
+
 func jsInspectApk(this js.Value, args []js.Value) any {
 	if len(args) != 2 && len(args) != 3 {
 		return map[string]any{"error": "expected APK, Shiraz version, and optional architecture"}
@@ -349,6 +501,9 @@ func jsBuildFlatpakFromApk(this js.Value, args []js.Value) any {
 		if v := args[3].Get("allowNetwork"); v.Type() == js.TypeBoolean {
 			opts.AllowNetwork = v.Bool()
 		}
+		if v := args[3].Get("allowDigitalis"); v.Type() == js.TypeBoolean {
+			opts.AllowDigitalis = v.Bool()
+		}
 	}
 	result, err := buildFlatpakFromApk(bytesFromJS(args[0]), bytesFromJS(args[1]), args[2].String(), opts)
 	if err != nil {
@@ -365,11 +520,41 @@ func jsBuildFlatpakFromApk(this js.Value, args []js.Value) any {
 		"filename":     result.Filename,
 	}
 }
+func jsBuildMacAppFromApk(this js.Value, args []js.Value) any {
+	if len(args) != 3 && len(args) != 4 {
+		return map[string]any{"error": "expected macOS base ZIP, APK, Shiraz version, and optional options"}
+	}
+	opts := macAppSidecarOptions{AllowNetwork: true, Sandbox: true}
+	if len(args) == 4 && args[3].Type() == js.TypeObject {
+		if v := args[3].Get("allowNetwork"); v.Type() == js.TypeBoolean {
+			opts.AllowNetwork = v.Bool()
+		}
+		if v := args[3].Get("sandbox"); v.Type() == js.TypeBoolean {
+			opts.Sandbox = v.Bool()
+		}
+	}
+	result, err := buildMacAppSidecarFromApk(bytesFromJS(args[0]), bytesFromJS(args[1]), args[2].String(), opts)
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	array := js.Global().Get("Uint8Array").New(len(result.Bytes))
+	js.CopyBytesToJS(array, result.Bytes)
+	return map[string]any{
+		"bytes":        array,
+		"sha256":       result.SHA256,
+		"package":      result.Package,
+		"architecture": result.Architecture,
+		"filename":     result.Filename,
+		"native":       result.Native,
+	}
+}
 func main() {
 	js.Global().Set("shirazAssemble", js.FuncOf(jsAssemble))
 	js.Global().Set("shirazBuildStandalone", js.FuncOf(jsBuildStandalone))
 	js.Global().Set("shirazBuildFromApk", js.FuncOf(jsBuildFromApk))
 	js.Global().Set("shirazBuildFlatpakFromApk", js.FuncOf(jsBuildFlatpakFromApk))
+	js.Global().Set("shirazBuildMacAppFromApk", js.FuncOf(jsBuildMacAppFromApk))
 	js.Global().Set("shirazInspectApk", js.FuncOf(jsInspectApk))
+	js.Global().Set("shirazPrepareBrowserApk", js.FuncOf(jsPrepareBrowserApk))
 	select {}
 }

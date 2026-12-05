@@ -1383,8 +1383,18 @@ def darwin_guest_bridge(root, native_abis, environ):
     return library.resolve()
 
 
+def darwin_vulkan_environment(env, root):
+    """Point host and guest Vulkan bridges at the in-tree MoltenVK ICD when installed."""
+    if env.get('SHIRAZ_VULKAN_DISABLE') == '1' or env.get('SHIRAZ_VULKAN_ICD'):
+        return
+    molten = (root / '.local/lib/libMoltenVK.dylib').resolve()
+    if molten.is_file():
+        env['SHIRAZ_VULKAN_ICD'] = str(molten)
+
+
 def darwin_gles_environment(env, root, gles):
-    """Point EGL and SDL at the in-tree ANGLE when DARWIN_GLES is built (see there)."""
+    """Point EGL, SDL, and MoltenVK at in-tree libraries when built on macOS."""
+    darwin_vulkan_environment(env, root)
     if not gles:
         env.pop('SHIRAZ_EGL_LIBRARY', None)
         return
@@ -1596,7 +1606,10 @@ def prepare_direct_activity(
         raise FormatError('frames must be between 1 and 600')
 
     system = host_system()
+    darwin = system == 'Darwin'
     execution_mode = env_in.get('SHIRAZ_ART_MODE', 'interpreter')
+    if darwin and env_in.get('SHIRAZ_DARWIN_JIT') != '1':
+        execution_mode = 'interpreter'
     execution_options = art_execution_options(execution_mode)
     manifest = normalize(apk, report['manifest'])
     minimum = manifest.get('min_sdk')
@@ -1728,6 +1741,14 @@ def prepare_direct_activity(
             os.replace(tmp_meta, metadata)
             meta_stamp.write_text(expected_meta_stamp + '\n', encoding='utf-8')
         profile_values = validate_device_profile(device_profile) if device_profile else {}
+        darwin_gles = darwin and (ROOT / DARWIN_LIBRARIES / 'libEGL.dylib').is_file()
+        darwin_guest_bridge = (
+            ROOT / DARWIN_LIBRARIES / 'libshiraz-guest.so'
+            if darwin
+            and env_in.get('SHIRAZ_GUEST_LOADER') == '1'
+            and (ROOT / DARWIN_LIBRARIES / 'libshiraz-guest.so').is_file()
+            else None
+        )
         command, env = launch_command(
             system,
             root=ROOT,
@@ -1753,8 +1774,8 @@ def prepare_direct_activity(
             profile_values=profile_values,
             digitalis=None,
             version=_read_version(ROOT),
-            gles=False,
-            guest_bridge=None,
+            gles=darwin_gles,
+            guest_bridge=darwin_guest_bridge,
             activity_process=activity_process,
         )
         env['SHIRAZ_BROKER_FD'] = str(broker_channel.fileno())
@@ -1798,6 +1819,39 @@ def prepare_direct_activity(
     except BaseException:
         session_stack.close()
         raise
+
+
+def _sandbox_extra_rw_paths(work, snapshot, env, *, system, package=None):
+    """Collect writable directories needed by diagnostics, shaders, and display caches."""
+    extra_rw = [str(Path(work).resolve())]
+    if snapshot is not None:
+        extra_rw.append(str(Path(snapshot).resolve().parent))
+    if present_snapshot := env.get('SHIRAZ_PRESENT_SNAPSHOT'):
+        extra_rw.append(str(Path(present_snapshot).resolve().parent))
+    if present_samples := env.get('SHIRAZ_PRESENT_SAMPLES'):
+        sample_path = present_samples.split(',', 1)[0].strip()
+        if sample_path:
+            extra_rw.append(str(Path(sample_path).resolve().parent))
+    if system == 'Darwin':
+        fc_cache = (ROOT / '.local/var/cache/fontconfig').resolve()
+        extra_rw.append(str(fc_cache))
+        try:
+            # Python's os.confstr_names omits Apple's _CS_DARWIN_USER_CACHE_DIR (65538).
+            user_cache = os.confstr(65538)
+            if user_cache:
+                cache_root = Path(user_cache).resolve()
+                for subdir in ('com.apple.metal', 'com.apple.metalfe', 'com.apple.gpuarchiver'):
+                    extra_rw.append(str(cache_root / subdir))
+                if package:
+                    identity = hashlib.sha256(package.encode('utf-8')).hexdigest()[:24]
+                    extra_rw.append(str(cache_root / f'org.shiraz.apk.{identity}'))
+        except (AttributeError, OSError, ValueError):
+            pass
+    elif system == 'Linux':
+        xdg_runtime = env.get('XDG_RUNTIME_DIR')
+        if xdg_runtime and Path(xdg_runtime).is_absolute():
+            extra_rw.append(xdg_runtime)
+    return extra_rw
 
 
 def run_activity(
@@ -2243,24 +2297,7 @@ def run_activity(
             ro_paths = [str(ROOT.resolve()), str(apk.resolve().parent)]
             if live_input := env.get('SHIRAZ_LIVE_INPUT'):
                 ro_paths.append(str(Path(live_input).resolve().parent))
-            extra_rw = [str(work.resolve())]
-            if snapshot is not None:
-                extra_rw.append(str(snapshot.resolve().parent))
-            if present_snapshot := env.get('SHIRAZ_PRESENT_SNAPSHOT'):
-                extra_rw.append(str(Path(present_snapshot).resolve().parent))
-            if darwin:
-                fc_cache = (ROOT / '.local/var/cache/fontconfig').resolve()
-                extra_rw.append(str(fc_cache))
-                try:
-                    user_cache = os.confstr('CS_DARWIN_USER_CACHE_DIR')
-                    if user_cache:
-                        extra_rw.append(str(Path(user_cache).resolve()))
-                except (AttributeError, OSError, ValueError):
-                    pass
-            elif system == 'Linux':
-                xdg_runtime = env.get('XDG_RUNTIME_DIR')
-                if xdg_runtime and Path(xdg_runtime).is_absolute():
-                    extra_rw.append(xdg_runtime)
+            extra_rw = _sandbox_extra_rw_paths(work, snapshot, env, system=system, package=package)
             policy = SandboxPolicy(
                 package_name=package,
                 data_dir=str(data.resolve()),

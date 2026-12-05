@@ -160,6 +160,34 @@ test('package format cards switch between AppImage and Flatpak with keyboard and
   await expect(page.locator('#assemble')).toBeEnabled();
 });
 
+test('macOS sidecar format switches with keyboard, exposes Seatbelt sandbox toggle and rejects bad checksums', async ({page}) => {
+  const macBody = Buffer.from('PKmacbase');
+  await page.route('**/release.json', route => route.fulfill({json:{
+    version:'1.2.3',
+    architectures:{
+      x86_64:{base_file:'base/Shiraz-Browser-Base-1.2.3-x86_64.AppImage',base_size:4,base_sha256:'0'.repeat(64)},
+      arm64:{formats:{macos:{base_file:'base/Shiraz-macOS-Base-1.2.3-arm64.zip',base_size:macBody.length,base_sha256:'e'.repeat(64)}}}
+    }
+  }}));
+  await page.route('**/base/*.zip', route => route.fulfill({body:macBody}));
+  await page.goto('/');
+  const flatpak = page.getByRole('radio', {name:/Flatpak/});
+  const macos = page.getByRole('radio', {name:/macOS/});
+  await flatpak.click();
+  await page.keyboard.press('ArrowRight');
+  await expect(macos).toBeChecked();
+  await expect(page.locator('#assemble')).toContainText('Build macOS ZIP');
+  await expect(page.locator('.builder-base p')).toContainText('macOS (.app sidecar)');
+  await expect(page.locator('#base')).toHaveAttribute('accept', '.zip');
+  await expect(page.locator('#macos-sandbox')).toBeChecked();
+  await expect(page.locator('.architecture-options')).toHaveCount(0);
+
+  await page.locator('#apk').setInputFiles({name:'fixture.apk',mimeType:'application/zip',buffer:Buffer.from('PKfixture')});
+  await page.locator('#assemble').click();
+  await expect(page.locator('#status')).toHaveText('Base checksum mismatch.', {timeout:30000});
+  await expect(page.locator('#assemble')).toBeEnabled();
+});
+
 
 test('social previews are present before JavaScript and use a real PNG card', async ({request}) => {
   const html = await (await request.get('/')).text();
@@ -239,7 +267,7 @@ test('compatibility visualizations render progress tiles, engine chips, domain m
   await expect(page.locator('.compat-table tbody tr')).toHaveCount(catalog.applications.length);
   // Host OS progress cards expose audited checklist counts and expandable areas.
   const macCard = page.locator('.host-platform-card', {hasText: 'macOS'});
-  await expect(macCard).toContainText('46/91 verified');
+  await expect(macCard).toContainText('48/91 verified');
   await macCard.locator('.host-breakdown summary').click();
   await expect(macCard.locator('.area-bars li')).toHaveCount(8);
   const winCard = page.locator('.host-platform-card', {hasText: 'Windows'});
@@ -276,7 +304,7 @@ test('compatibility alphabet filters and preserves alphabetical row order', asyn
   const names = await page.locator('.compat-table tbody th').allTextContents();
   expect(names).toEqual([...names].sort((a,b)=>a.localeCompare(b,'en',{numeric:true})));
   await page.getByRole('navigation',{name:'Filter apps by first letter'}).getByRole('button',{name:'S',exact:true}).click();
-  await expect(page.locator('.compat-table tbody tr')).toHaveCount(2);
+  await expect(page.locator('.compat-table tbody tr')).toHaveCount(3);
   await expect(page.locator('.compat-table tbody th').first()).toHaveText('SEN-214 Calculator');
 });
 
@@ -396,24 +424,213 @@ test('comparison shows six approaches and reveals the rest on request', async ({
 });
 
 test('every route shares one navigation and marks the current page', async ({page}) => {
-  for (const [path, current] of [['/', null], ['/compatibility/', 'Compatibility'], ['/compare/', 'Compare']]) {
+  for (const [path, current] of [['/', null], ['/run/', 'Run'], ['/compatibility/', 'Compatibility'], ['/compare/', 'Compare']]) {
     await page.goto(path);
     const nav = page.getByRole('navigation', {name: 'Main navigation'});
-    for (const name of ['Builder', 'Compatibility', 'Compare']) await expect(nav.getByRole('link', {name, exact: true})).toHaveCount(1);
+    for (const name of ['Run', 'Builder', 'Compatibility', 'Compare']) await expect(nav.getByRole('link', {name, exact: true})).toHaveCount(1);
     if (current) await expect(nav.locator('[aria-current=page]')).toHaveText(current);
     else await expect(nav.locator('[aria-current=page]')).toHaveCount(0);
   }
 });
 
+test('home page links to the client-side browser APK runner with unkernel credit, zero telemetry, pop-out and installable PWA', async ({page, request}) => {
+  await page.goto('/');
+  await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', /\/manifest\.webmanifest$/);
+
+  const runBtn = page.locator('.hero .actions').getByRole('link', {name: 'Run APK in browser'});
+  await expect(runBtn).toBeVisible();
+
+  const runExternalRequests = [];
+  page.on('request', req => {
+    const url = new URL(req.url());
+    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
+      runExternalRequests.push(req.url());
+    }
+  });
+
+  await runBtn.click();
+  await expect(page).toHaveURL(/\/run\/$/);
+  await expect(page.getByRole('heading', {level: 1})).toContainText('Run an APK.');
+
+  // Dedicated installable PWA manifest for /run/ (single <link rel="manifest">).
+  await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', /\/run-manifest\.webmanifest$/);
+
+  const runManifestRes = await request.get('/run-manifest.webmanifest');
+  expect(runManifestRes.ok()).toBe(true);
+  const runManifest = await runManifestRes.json();
+  expect(runManifest.display).toBe('standalone');
+  expect(runManifest.start_url).toBe('./run/?standalone=1');
+  expect(runManifest.file_handlers?.[0]?.accept?.['application/vnd.android.package-archive']).toContain('.apk');
+  expect(runManifest.icons.some(icon => icon.sizes === '192x192' && icon.purpose === 'maskable')).toBe(true);
+  expect(runManifest.icons.some(icon => icon.sizes === '512x512' && icon.purpose === 'maskable')).toBe(true);
+
+  const swRes = await request.get('/sw.js');
+  expect(swRes.ok()).toBe(true);
+  const swText = await swRes.text();
+  expect(swText).toContain('self.location.origin');
+  expect(swText).toContain('Cross-Origin-Opener-Policy');
+  expect(swText).toContain('shiraz-runtime-blocks-v1');
+
+  // Verify bundled local unkernel + virgl WebGL2 assets are served same-origin.
+  expect((await request.get('/unkernel/unkernel.wasm')).ok()).toBe(true);
+  expect((await request.get('/unkernel/virgl.mjs')).ok()).toBe(true);
+  expect((await request.get('/unkernel/virgl.wasm')).ok()).toBe(true);
+
+  // Acceleration controls (boot.art AOT, SMP vCPUs, VM fast boot, experimental OAT/WebGL2) exist.
+  await expect(page.locator('#runner-art-mode')).toHaveValue('auto');
+  await expect(page.locator('#runner-cpus')).toHaveValue('auto');
+  await expect(page.locator('#runner-fast-boot')).toHaveValue('snapshot');
+  await expect(page.locator('#runner-precompile-apk')).toHaveCount(1);
+  await expect(page.locator('#runner-gpu')).toHaveCount(1);
+
+  // Verify service worker isolates /run/ for multi-core SMP while leaving / non-isolated.
+  await page.evaluate(async () => {
+    if ('serviceWorker' in navigator) {
+      await navigator.serviceWorker.ready;
+    }
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.crossOriginIsolated)).toBe(true);
+  await expect(page.locator('.runner-accel-strip')).toContainText(/SMP/);
+
+  // Credit for pithings/unkernel must be clearly visible and linked, with zero-telemetry guarantee.
+  const credit = page.locator('.unkernel-credit');
+  await expect(credit).toBeVisible();
+  await expect(credit).toContainText('Pooya Parsa');
+  await expect(credit).toContainText('zero telemetry');
+  await expect(credit.getByRole('link', {name: /pithings\/unkernel/i})).toHaveAttribute('href', 'https://github.com/pithings/unkernel');
+  await expect(credit.getByRole('link', {name: /unkernel\.dev/i})).toHaveAttribute('href', 'https://unkernel.dev/');
+
+  // Pop-out controls exist on the application frame and install prompt reveals the Install app button.
+  await expect(page.getByRole('button', {name: 'Pop out', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Pop out app into floating window'})).toBeVisible();
+  await page.evaluate(() => {
+    const evt = new Event('beforeinstallprompt', {cancelable: true});
+    evt.prompt = async () => {};
+    evt.userChoice = Promise.resolve({outcome: 'dismissed'});
+    window.dispatchEvent(evt);
+  });
+  await expect(page.getByRole('button', {name: 'Install app'})).toBeVisible();
+
+  // Missing APK fails before loading WASM.
+  let wasmRequests = 0;
+  page.on('request', req => { if (req.url().endsWith('.wasm')) wasmRequests++; });
+  await page.locator('#runner-launch').click();
+  await expect(page.locator('#runner-status')).toContainText('Select or drop an Android .apk file first.');
+  expect(wasmRequests).toBe(0);
+
+  // Zero unkernel.dev, Wisp relay, or analytics/telemetry network traffic on /run/.
+  const nonGitHubExternal = runExternalRequests.filter(u => !u.startsWith('https://api.github.com/repos/spectre-oss/shiraz'));
+  expect(nonGitHubExternal).toEqual([]);
+
+  // Responsive & WCAG 2.1 AA checks across desktop and narrow mobile viewports.
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({width, height: 844});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.addScriptTag({path: require.resolve('axe-core/axe.min.js')});
+    const violations = await page.evaluate(async () => (await window.axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa']}})).violations);
+    expect(violations).toEqual([]);
+  }
+
+  // Standalone / popped-out minimal black PWA view: rounded viewport, thin always-on-top
+  // footer (Back, Forward, small label, Install), zero bulky controls, zero external requests.
+  const standaloneExternal = [];
+  page.on('request', req => {
+    const url = new URL(req.url());
+    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
+      standaloneExternal.push(req.url());
+    }
+  });
+  await page.setViewportSize({width: 440, height: 780});
+  await page.goto('/run/?standalone=1');
+  await expect(page.locator('.runner-hero')).toHaveCount(0);
+  await expect(page.locator('.phone-controls')).toHaveCount(0);
+  await expect(page.locator('.phone-topbar')).toHaveCount(0);
+  await expect(page.locator('.runner-panel')).toHaveCount(0);
+  await expect(page.locator('.phone-frame.is-minimal')).toBeVisible();
+  const minimalStyles = await page.evaluate(() => {
+    const bodyBg = getComputedStyle(document.body).backgroundColor;
+    const viewport = document.querySelector('.phone-viewport');
+    const footer = document.querySelector('.minimal-footer');
+    const vRect = viewport ? viewport.getBoundingClientRect() : null;
+    const fRect = footer ? footer.getBoundingClientRect() : null;
+    return {
+      bodyBg,
+      viewportRadius: viewport ? parseFloat(getComputedStyle(viewport).borderTopLeftRadius) : 0,
+      footerPos: footer ? getComputedStyle(footer).position : '',
+      footerHeight: fRect ? fRect.height : 999,
+      leftGap: vRect ? vRect.left : -1,
+      rightGap: vRect ? window.innerWidth - vRect.right : -1,
+      bottomAboveFooter: vRect && fRect ? fRect.top - vRect.bottom : -1
+    };
+  });
+  expect(minimalStyles.bodyBg).toBe('rgb(0, 0, 0)');
+  expect(minimalStyles.viewportRadius).toBeGreaterThanOrEqual(20);
+  expect(minimalStyles.footerPos).toBe('fixed');
+  expect(minimalStyles.footerHeight).toBeLessThanOrEqual(34);
+  expect(minimalStyles.leftGap).toBeGreaterThanOrEqual(8);
+  expect(minimalStyles.rightGap).toBeGreaterThanOrEqual(8);
+  expect(Math.abs(minimalStyles.leftGap - minimalStyles.rightGap)).toBeLessThanOrEqual(2);
+  expect(minimalStyles.bottomAboveFooter).toBeGreaterThanOrEqual(4);
+  const footer = page.locator('.minimal-footer');
+  await expect(footer.getByRole('button', {name: 'Back'})).toBeVisible();
+  await expect(footer.getByRole('button', {name: 'Forward'})).toBeVisible();
+  await expect(footer.getByRole('button', {name: /Install/i})).toBeVisible();
+  await expect(footer.locator('.minimal-footer-text')).toContainText('Shiraz');
+
+  // Verify SW serves dynamically cached per-app PWA manifest ("<App> - Shiraz") & icon.
+  const cachedManifest = await page.evaluate(async () => {
+    const cache = await caches.open('shiraz-pwa-apps-v1');
+    const origin = window.location.origin;
+    const manifestBody = JSON.stringify({
+      id: '/run/?app=com.example.demo',
+      name: 'Demo - Shiraz',
+      short_name: 'Demo - Shiraz',
+      start_url: '/run/?standalone=1&app=com.example.demo',
+      display: 'standalone',
+      background_color: '#000000',
+      theme_color: '#000000',
+      icons: [{src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any'}]
+    });
+    await cache.put(
+      new Request(`${origin}/run/pwa/com.example.demo/manifest.webmanifest`),
+      new Response(manifestBody, {status: 200, headers: {'Content-Type': 'application/manifest+json'}})
+    );
+    const res = await fetch('/run/pwa/com.example.demo/manifest.webmanifest');
+    return res.ok ? await res.json() : null;
+  });
+  expect(cachedManifest?.name).toBe('Demo - Shiraz');
+  expect(cachedManifest?.short_name).toBe('Demo - Shiraz');
+  expect(cachedManifest?.background_color).toBe('#000000');
+
+  // Verify navigating to ?standalone=1&app=<slug> receives the per-app manifest from byte 0 via SW.
+  await page.goto('/run/?standalone=1&app=com.example.demo');
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', /\/run\/pwa\/com\.example\.demo\/manifest\.webmanifest$/);
+
+  // Selecting an invalid .apk immediately triggers launch in the same window (auto-run on select).
+  await page.locator('.phone-frame input[type="file"]').setInputFiles({
+    name: 'bad.apk',
+    mimeType: 'application/vnd.android.package-archive',
+    buffer: Buffer.from('NOTAPK')
+  });
+  await expect(page.locator('.placeholder-error')).toBeVisible();
+  expect(standaloneExternal).toEqual([]);
+  await page.addScriptTag({path: require.resolve('axe-core/axe.min.js')});
+  const standaloneViolations = await page.evaluate(async () => (await window.axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa']}})).violations);
+  expect(standaloneViolations).toEqual([]);
+});
+
 test('SEO, GEO and AEO discovery files, JSON-LD graphs and matching FAQs are published on every route', async ({page, request}) => {
   const robots = await request.get('/robots.txt');
   expect(robots.ok()).toBe(true);
-  expect(await robots.text()).toContain('Sitemap: https://spectre-oss.github.io/shiraz/sitemap.xml');
+  expect(await robots.text()).toContain('Sitemap: https://shiraz.foo/sitemap.xml');
 
   const sitemap = await request.get('/sitemap.xml');
   expect(sitemap.ok()).toBe(true);
   const sitemapXml = await sitemap.text();
-  for (const url of ['https://spectre-oss.github.io/shiraz/', 'https://spectre-oss.github.io/shiraz/compatibility/', 'https://spectre-oss.github.io/shiraz/compare/']) {
+  for (const url of ['https://shiraz.foo/', 'https://shiraz.foo/run/', 'https://shiraz.foo/compatibility/', 'https://shiraz.foo/compare/']) {
     expect(sitemapXml).toContain(`<loc>${url}</loc>`);
   }
 
@@ -440,6 +657,7 @@ test('SEO, GEO and AEO discovery files, JSON-LD graphs and matching FAQs are pub
 
   const expectations = [
     ['/', ['Organization', 'WebSite', 'SoftwareApplication', 'HowTo', 'FAQPage']],
+    ['/run/', ['Organization', 'WebSite', 'WebPage', 'BreadcrumbList', 'SoftwareApplication', 'FAQPage']],
     ['/compatibility/', ['Organization', 'WebSite', 'WebPage', 'BreadcrumbList', 'Dataset', 'FAQPage']],
     ['/compare/', ['Organization', 'WebSite', 'WebPage', 'BreadcrumbList', 'ItemList', 'FAQPage']]
   ];

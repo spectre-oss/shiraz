@@ -18,6 +18,19 @@ final class ServiceProcess implements Closeable {
   ArrayList<String> command=new ArrayList<String>();int start=0;boolean found=false;
   for(int i=0;i<bytes.length;i++)if(bytes[i]==0){String value=new String(bytes,start,i-start,StandardCharsets.UTF_8);start=i+1;
    if(value.equals("shiraz.runtime.ActivityRunner")||value.equals("shiraz.runtime.ServiceRunner")||value.equals("shiraz.runtime.ReceiverRunner")||value.equals("shiraz.runtime.JobRunner")){found=true;break;}command.add(value);}
+  if(!found){
+   String selfLauncher=System.getProperty("shiraz.selfLauncher");
+   if(selfLauncher!=null&&selfLauncher.startsWith("/")){
+    command.clear();command.add(selfLauncher);
+    String appApk=System.getProperty("shiraz.app.apk");
+    if(appApk!=null&&!appApk.isEmpty()){command.add("--apk");command.add(appApk);}
+    command.add("--data-dir");command.add(args[6]);
+    if("true".equals(System.getProperty("shiraz.offline")))command.add("--no-network");
+    if("1".equals(System.getenv("SHIRAZ_GUEST_LOADER")))command.add("--guest-loader");
+    command.add("--runner");
+    found=true;
+   }
+  }
   if(!found||command.isEmpty()||!command.get(0).startsWith("/"))throw new IOException("Cannot identify ART child command");
   prefix=command.toArray(new String[command.size()]);base=args.clone();
  }

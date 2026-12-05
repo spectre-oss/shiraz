@@ -7,26 +7,33 @@ from pathlib import Path
 import subprocess
 
 
-def compile_package(appdir, work, host, jars, prefix):
+def _compile(appdir, work, host, jars, prefix, include_apk=True):
     framework = appdir / 'usr/art/framework'
     share = appdir / 'usr/share/shiraz'
     isa = {'x86_64': 'x86_64', 'aarch64': 'arm64'}[platform.machine()]
     images = framework / isa
     oat = share / 'oat' / isa
-    images.mkdir(parents=True)
-    oat.mkdir(parents=True)
+    images.mkdir(parents=True, exist_ok=True)
+    oat.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     for name in ('android-data/dalvik-cache', 'cache', 'tmp', 'home'):
         (work / name).mkdir(parents=True, exist_ok=True)
     physical = ':'.join(str(framework / name) for name in jars)
     locations = ['/shiraz/boot/' + name for name in jars]
+    lib_dirs = [str(host / 'lib64'), str(prefix / 'lib')]
+    build_dir = Path(__file__).resolve().parents[1] / 'build'
+    if build_dir.is_dir():
+        lib_dirs.append(str(build_dir))
+    existing_ld = os.environ.get('LD_LIBRARY_PATH', '').strip()
+    if existing_ld:
+        lib_dirs.append(existing_ld)
     env = dict(
         os.environ,
         ANDROID_ROOT=str(host),
         ANDROID_DATA=str(work / 'android-data'),
         XDG_CACHE_HOME=str(work / 'cache'),
         BOOTCLASSPATH=physical,
-        LD_LIBRARY_PATH=str(host / 'lib64') + ':' + str(prefix / 'lib'),
+        LD_LIBRARY_PATH=':'.join(lib_dirs),
     )
     compiler = str(host / 'bin/dex2oat')
     # Full DWARF dwarfs the executable code for large APKs. Keep compact native
@@ -42,6 +49,12 @@ def compile_package(appdir, work, host, jars, prefix):
         '--no-generate-debug-info',
         '--generate-mini-debug-info',
     ]
+    if isa == 'arm64':
+        # Match ART's portable ARMv8.0-A CPP defines (-a53,-crc,-lse,-fp16,-dotprod):
+        # avoids ART 9's Cortex-A53 erratum 835769 code-buffer underflow SIGSEGV in
+        # InstructionCodeGeneratorARM64::VisitMultiplyAccumulate and ensures boot.oat
+        # loads on any ARM64 host or unkernel guest regardless of optional HWCAPs.
+        common.append('--instruction-set-features=-a53,-crc,-lse,-fp16,-dotprod')
     # Core collection/string/reflection work is on the activity launch path too.
     # A verify-only boot image leaves that work to interpretation/JIT warmup.
     commands = [
@@ -58,10 +71,10 @@ def compile_package(appdir, work, host, jars, prefix):
             ],
         )
     ]
-    for name, context in [
-        ('shiraz-framework.jar', 'PCL[]'),
-        ('original.apk', 'PCL[shiraz-framework.jar]'),
-    ]:
+    targets = [('shiraz-framework.jar', 'PCL[]')]
+    if include_apk:
+        targets.append(('original.apk', 'PCL[shiraz-framework.jar]'))
+    for name, context in targets:
         commands.append(
             (
                 Path(name).stem,
@@ -91,7 +104,19 @@ def compile_package(appdir, work, host, jars, prefix):
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError('AOT compilation timed out: ' + name) from exc
         if result.returncode:
-            raise RuntimeError('AOT compilation failed: ' + name + '; inspect ' + str(work))
+            tail = ''
+            log_path = work / (name + '.log')
+            if log_path.is_file():
+                lines = log_path.read_text(errors='replace').splitlines()
+                if lines:
+                    tail = '\n' + '\n'.join(lines[-40:])
+            raise RuntimeError(
+                'AOT compilation failed: '
+                + name
+                + f' (exit {result.returncode}); inspect '
+                + str(work)
+                + tail
+            )
     expected = set()
     for index, name in enumerate(jars):
         stem = 'boot' if index == 0 else 'boot-' + Path(name).stem
@@ -99,7 +124,8 @@ def compile_package(appdir, work, host, jars, prefix):
             str((images / (stem + suffix)).relative_to(appdir))
             for suffix in ('.art', '.oat', '.vdex')
         )
-    for stem in ('shiraz-framework', 'original'):
+    stems = ('shiraz-framework', 'original') if include_apk else ('shiraz-framework',)
+    for stem in stems:
         expected.update(
             str((oat / (stem + suffix)).relative_to(appdir)) for suffix in ('.odex', '.vdex')
         )
@@ -120,8 +146,17 @@ def compile_package(appdir, work, host, jars, prefix):
     return {
         'native_debug_info': 'mini',
         'boot_filter': 'speed',
-        'application_filter': 'speed',
+        'application_filter': 'speed' if include_apk else 'none',
         'boot_locations': locations,
         'files': files,
         'bytes': sum((appdir / name).stat().st_size for name in files),
     }
+
+
+def compile_package(appdir, work, host, jars, prefix):
+    return _compile(appdir, work, host, jars, prefix, include_apk=True)
+
+
+def compile_runtime_base(appdir, work, host, jars, prefix):
+    """Compile relocatable boot.art + shiraz-framework.odex without an APK."""
+    return _compile(appdir, work, host, jars, prefix, include_apk=False)
