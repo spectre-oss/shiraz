@@ -267,7 +267,10 @@ class SpectreDaemonUnitTest(unittest.TestCase):
             other_so = root / '.local/lib/libother.so'
             other_so.write_bytes(b'O' * 4096)
 
-            with mock.patch.dict(os.environ, {}, clear=False):
+            with (
+                mock.patch.object(aot_cache, 'host_system', return_value='Linux'),
+                mock.patch.dict(os.environ, {}, clear=False),
+            ):
                 files = aot_cache.collect_warm_files(cache, root=root, host=host, max_bytes=6000)
             names = [p.name for p in files]
             self.assertIn('libshiraz-gpu.so', names)
@@ -352,8 +355,11 @@ class SpectreDaemonUnitTest(unittest.TestCase):
             )
             target = {}
             with (
+                mock.patch.object(nix_env.sys, 'platform', 'linux'),
                 mock.patch.object(nix_env, '_is_nixos_stub_ld', return_value=True),
-                mock.patch.object(nix_env, '_live_loader_from_proc_maps', return_value=str(fake_loader)),
+                mock.patch.object(
+                    nix_env, '_live_loader_from_proc_maps', return_value=str(fake_loader)
+                ),
             ):
                 nix_env.ensure_nix_runtime_env(target, root=root)
             self.assertEqual(target['SHIRAZ_RUNTIME_LOADER'], str(fake_loader))
@@ -371,7 +377,9 @@ class SpectreDaemonUnitTest(unittest.TestCase):
             spectre_daemon._LABEL_CACHE.pop(('chat.delta', 'abc123'), None)
             spectre_daemon._DISK_LABEL_LOADED.clear()
             spectre_daemon._load_disk_label_cache(env)
-            self.assertEqual(spectre_daemon._LABEL_CACHE.get(('chat.delta', 'abc123')), 'Delta Chat')
+            self.assertEqual(
+                spectre_daemon._LABEL_CACHE.get(('chat.delta', 'abc123')), 'Delta Chat'
+            )
 
     def test_collect_warm_files_darwin_includes_macos_dylibs(self):
         with tempfile.TemporaryDirectory(prefix='shiraz-warm-darwin-') as tmp:

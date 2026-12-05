@@ -268,7 +268,7 @@ class HostSession:
             if (
                 _resolved is not None
                 and _resolved[0]['sha256'] == identity['sha256']
-                and _resolved[0]['uid'] == identity['uid']
+                and _resolved[0].get('uid') == identity.get('uid')
             ):
                 apk, report = _resolved[1], _resolved[2]
             else:
