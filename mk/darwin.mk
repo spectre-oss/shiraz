@@ -134,7 +134,7 @@ MACOS_ANDROIDFW_LIB_DIR := $(MACOS_ANDROIDFW_TREE)/out/host/darwin-x86/lib64
 MACOS_ANDROIDFW_INCLUDE := $(MACOS_ANDROIDFW_TREE)/libandroidfw/include
 MACOS_ANDROIDFW_HEADER := $(MACOS_ANDROIDFW_INCLUDE)/androidfw/androidfw_c_api.h
 MACOS_LINK_ANDROID = $(MACOS_OUT)/libandroid.so $(MACOS_RPATH)
-MACOS_PRESENTATION_HEADERS := include/shiraz/presentation.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/evdev_key_codes.h include/shiraz/live_input.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp include/shiraz/display_geometry.hpp include/shiraz/darwin/metal_probe.hpp
+MACOS_PRESENTATION_HEADERS := include/shiraz/presentation.hpp include/shiraz/gamepad.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/evdev_key_codes.h include/shiraz/live_input.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp include/shiraz/display_geometry.hpp include/shiraz/darwin/metal_probe.hpp
 MACOS_TESTS := test-compositor test-window-aspect test-pointer test-keyboard test-archive-path test-native-window test-shared-frame test-choreographer test-sensors test-shared-memory test-image-reader test-hardware-buffer test-system-fonts test-media-crypto test-media-ndk test-ipc-channel test-sync-fence
 MACOS_SDL_TESTS := test-presentation test-live-input
 
@@ -616,6 +616,12 @@ $(MACOS_OUT)/test-presentation: tests/presentation.cpp native/presentation.cpp $
 	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/presentation.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
 $(MACOS_OUT)/test-live-input: tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_OUT)/.dir
 	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/live_input.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
+$(MACOS_OUT)/test-gamepad: tests/gamepad.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o $(MACOS_PRESENTATION_HEADERS) $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_SDL_CONFIG) $(MACOS_OUT)/.dir
+	$(MACOS_CXX) $(MACOS_SDL_CFLAGS) tests/gamepad.cpp native/presentation.cpp $(MACOS_OUT)/metal_probe.o -o $@ $(MACOS_OUT)/libshiraz-gpu.so $(MACOS_RPATH) $(MACOS_SDL_LIBS) -framework Metal -framework QuartzCore -framework Foundation -framework CoreFoundation
+.PHONY: macos-gamepad-check
+macos-gamepad-check: $(MACOS_OUT)/test-gamepad
+	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software ./$(MACOS_OUT)/test-gamepad
+macos-check: macos-gamepad-check
 
 # macos-build (and so macos-check) needs SDL only. libshiraz-resources links
 # libandroidfw from the ART host tree, so it is built by macos-runtime-libs.
@@ -2688,6 +2694,10 @@ macos-check: macos-view-fading-edge-smoke
 macos-input-device-range-smoke: macos-framework
 	uv run --no-project python scripts/java_framework_smoke.py InputDeviceRangeSmoke --marker INPUT_DEVICE_RANGE_OK
 macos-check: macos-input-device-range-smoke
+.PHONY: macos-game-input-smoke
+macos-game-input-smoke: macos-framework
+	uv run --no-project python scripts/java_framework_smoke.py GameInputSmoke --marker GAME_INPUT_SMOKE_OK
+macos-check: macos-game-input-smoke
 
 .PHONY: macos-media-router-smoke
 macos-media-router-smoke: macos-framework

@@ -10,10 +10,13 @@ import android.view.MotionEvent;
 import android.view.VerifiedInputEvent;
 import android.view.VerifiedKeyEvent;
 import android.view.VerifiedMotionEvent;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
-/** Fixed aggregate SDL device registry; host peripheral hotplug does not change its identity. */
+/** Host input device registry supporting dynamic game controller attach/detach notifications. */
 public final class InputManager {
     public static final String ACTION_QUERY_KEYBOARD_LAYOUTS =
             "android.hardware.input.action.QUERY_KEYBOARD_LAYOUTS";
@@ -55,6 +58,45 @@ public final class InputManager {
     public synchronized void unregisterInputDeviceListener(InputDeviceListener listener) {
         if (listener == null) throw new IllegalArgumentException("listener");
         listeners.remove(listener);
+    }
+
+    public void shirazNotifyDeviceAdded(int deviceId) {
+        notifyListeners(0, deviceId);
+    }
+
+    public void shirazNotifyDeviceRemoved(int deviceId) {
+        notifyListeners(1, deviceId);
+    }
+
+    public void shirazNotifyDeviceChanged(int deviceId) {
+        notifyListeners(2, deviceId);
+    }
+
+    private void notifyListeners(final int kind, final int deviceId) {
+        final List<Map.Entry<InputDeviceListener, Handler>> snapshot;
+        synchronized (this) {
+            if (listeners.isEmpty()) {
+                return;
+            }
+            snapshot = new ArrayList<Map.Entry<InputDeviceListener, Handler>>(listeners.entrySet());
+        }
+        for (int i = 0; i < snapshot.size(); i++) {
+            final InputDeviceListener listener = snapshot.get(i).getKey();
+            final Handler handler = snapshot.get(i).getValue();
+            Runnable r = new Runnable() {
+                @Override
+                public void run() {
+                    if (kind == 0) {
+                        listener.onInputDeviceAdded(deviceId);
+                    } else if (kind == 1) {
+                        listener.onInputDeviceRemoved(deviceId);
+                    } else {
+                        listener.onInputDeviceChanged(deviceId);
+                    }
+                }
+            };
+            handler.post(r);
+        }
     }
 
     public float getMaximumObscuringOpacityForTouch() {

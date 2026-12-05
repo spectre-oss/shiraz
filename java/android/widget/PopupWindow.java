@@ -174,6 +174,9 @@ public class PopupWindow {
  private static PopupWindow[] snapshot(){return windows.isEmpty()?EMPTY:windows.toArray(new PopupWindow[windows.size()]);}
  private static PopupWindow focusWindow(){for(int i=windows.size()-1;i>=0;i--)if(windows.get(i).focusable)return windows.get(i);return null;}
  public static boolean shirazGenericMotion(MotionEvent event){
+  int source=event.getSource();
+  boolean pointerClass=source==0||(source&android.view.InputDevice.SOURCE_CLASS_POINTER)!=0;
+  if(!pointerClass){PopupWindow p=focusWindow();if(p==null)return false;if(p.decor!=null)p.decor.dispatchGenericMotionEvent(event);return true;}
   for(int i=windows.size()-1;i>=0;i--){PopupWindow p=windows.get(i);if(!p.showing||!p.touchable)continue;
    if(p.bounds.contains((int)event.getX(),(int)event.getY())){MotionEvent local=MotionEvent.obtain(event);try{local.offsetLocation(-p.bounds.left,-p.bounds.top);p.decor.dispatchGenericMotionEvent(local);}finally{local.recycle();}return true;}
    if(p.touchModal&&!(viewportHeight>0&&p.bounds.top>viewportHeight/2&&event.getY()<p.bounds.top))return true;

@@ -425,6 +425,13 @@ public final class ActivityRunner {
                     bitmap[0].setDensity(startupDensity);
                     final ActivityTransition navigation=new ActivityTransition();
                     try (final NativeSurface surface = new NativeSurface(width, height)) {
+                        View.shirazSetPointerCaptureHost(new View.ShirazPointerCaptureHost() {
+                            @Override public void onPointerCaptureChanged(View view, boolean captured) {
+                                NativeSurface.requestPointerCapture(captured);
+                                Activity current = stack.current();
+                                if (current != null) current.getWindow().shirazDispatchPointerCaptureChanged(captured);
+                            }
+                        });
                         surface.presentDispatched(frames, new NativeSurface.ResizeCallback() {
                             private int width=surface.getWidth(),height=surface.getHeight();
                             private int densityDpi=startupDensity;
@@ -497,7 +504,7 @@ public final class ActivityRunner {
                             private View rendered;
                             private void attach(View view){if(attachedRoot[0]!=view){if(attachedRoot[0]!=null)attachedRoot[0].shirazDetachTree();if(view!=null){view.shirazAttachTree(windowObserver[0]);view.shirazSetWindowVisibility(hostVisible?View.VISIBLE:View.GONE);}attachedRoot[0]=view;((HostWindowManager)context.getSystemService(android.content.Context.WINDOW_SERVICE)).shirazSetRoot(view);}}
                             private void finishNavigation(){if(navigation.isRunning()){if(traceNav&&navDonePending){System.err.println("SHIRAZ_NAV_TIMING phase=transition_done cancelled=1 total_ms="+(android.os.SystemClock.uptimeMillis()-navStartMs));navDonePending=false;}navigation.close();View root=activity.shirazContentView();if(root!=null)root.invalidate();}}
-                            private long downTime;
+                            private long downTime, capturedDownTime;
                             private long lastDownUptimeMs=-1,lastUpUptimeMs=-1,navStartMs=-1,navLaunchMs=-1,navFirstFramePending=-1,navDownMs=-1,navUpMs=-1;
                             private boolean navDonePending;
                             private final KeyboardPointer keyboardPointer="1".equals(System.getenv("SHIRAZ_KEYBOARD_POINTER"))?new KeyboardPointer():null;
@@ -531,9 +538,56 @@ public final class ActivityRunner {
                             }
                             @Override public void onScroll(float x,float y,float horizontal,float vertical,long time){
                                 if(activity.isFinishing())return;finishNavigation();
-                                View root=activity.getWindow().getDecorView();if(root==null)return;
                                 android.view.MotionEvent event=android.view.MotionEvent.shirazScroll(time,x,y,horizontal,vertical);
-                                try{if(!DialogOverlay.genericMotion(event)&&!android.widget.PopupWindow.shirazGenericMotion(event))root.dispatchGenericMotionEvent(event);}finally{event.recycle();}
+                                try{if(!DialogOverlay.genericMotion(event)&&!android.widget.PopupWindow.shirazGenericMotion(event))activity.getWindow().shirazDispatchGenericMotionEvent(event);}finally{event.recycle();}
+                            }
+                            @Override public void onGamepadDevice(int deviceId,int controllerNumber,int vendorId,int productId,boolean hasRumble,String name,String descriptor,boolean added){
+                                if(added){
+                                    android.view.InputDevice.shirazRegisterGamepad(deviceId,controllerNumber,vendorId,productId,hasRumble,name,descriptor,new android.view.InputDevice.ShirazRumbleSink(){
+                                        @Override public boolean rumble(int id,int lowFreq,int highFreq,int durationMs){
+                                            return NativeSurface.requestGamepadRumble(id,lowFreq,highFreq,durationMs);
+                                        }
+                                    });
+                                    android.hardware.input.InputManager.getInstance().shirazNotifyDeviceAdded(deviceId);
+                                }else{
+                                    android.view.InputDevice.shirazUnregisterDevice(deviceId);
+                                    android.hardware.input.InputManager.getInstance().shirazNotifyDeviceRemoved(deviceId);
+                                }
+                            }
+                            @Override public void onGamepadButton(int deviceId,int source,int action,int keyCode,int scanCode,int flags,long down,long time){
+                                if(action==android.view.KeyEvent.ACTION_DOWN)drainGestureCallbacks();
+                                if(activity.isFinishing())return;
+                                if(action==android.view.KeyEvent.ACTION_DOWN)touchMode(false);
+                                android.view.KeyEvent event=new android.view.KeyEvent(down,time,action,keyCode,0,0,deviceId,scanCode,flags,source);
+                                modalInput(time);
+                                if(!android.widget.PopupWindow.shirazKey(event)&&!DialogOverlay.key(event))activity.getWindow().shirazDispatchKeyEvent(event);
+                                if(action==android.view.KeyEvent.ACTION_UP){drainGestureCallbacks();modalInput(time);}
+                            }
+                            @Override public void onGamepadMotion(int deviceId,float lx,float ly,float rx,float ry,float lt,float rt,float hatX,float hatY,long time){
+                                if(activity.isFinishing())return;
+                                android.view.MotionEvent event=android.view.MotionEvent.shirazJoystick(time,deviceId,lx,ly,rx,ry,lt,rt,hatX,hatY);
+                                try{if(!DialogOverlay.genericMotion(event)&&!android.widget.PopupWindow.shirazGenericMotion(event))activity.getWindow().shirazDispatchGenericMotionEvent(event);}finally{event.recycle();}
+                            }
+                            @Override public void onCapturedPointer(int action,float x,float y,float scrollX,float scrollY,int buttonState,int actionButton,long eventTime){
+                                if(activity.isFinishing())return;
+                                if((action&255)==android.view.MotionEvent.ACTION_DOWN)capturedDownTime=eventTime;
+                                View view=activity.shirazContentView();attach(view);
+                                View target=view!=null?view.shirazCapturedPointerView():null;
+                                if(target==null)return;
+                                android.view.MotionEvent event=android.view.MotionEvent.shirazCapturedPointer(capturedDownTime,eventTime,action,x,y,scrollX,scrollY,buttonState,actionButton);
+                                try{target.dispatchCapturedPointerEvent(event);}finally{event.recycle();}
+                            }
+                            @Override public void onPointerCaptureChanged(boolean captured){
+                                if(!captured){
+                                    View view=activity.shirazContentView();
+                                    View target=view!=null?view.shirazCapturedPointerView():null;
+                                    if(target!=null)target.releasePointerCapture();
+                                }
+                            }
+                            @Override public void onMouseButton(int action,float x,float y,int buttonState,int actionButton,long eventTime){
+                                if(activity.isFinishing())return;finishNavigation();
+                                android.view.MotionEvent event=android.view.MotionEvent.shirazMouseButton(eventTime,eventTime,action,x,y,buttonState,actionButton);
+                                try{if(!DialogOverlay.genericMotion(event)&&!android.widget.PopupWindow.shirazGenericMotion(event))activity.getWindow().shirazDispatchGenericMotionEvent(event);}finally{event.recycle();}
                             }
                             @Override public void onPointer(int action, float x, float y, int source, long eventTime) {
                                 if((action&255)==android.view.MotionEvent.ACTION_DOWN)downTime=eventTime;
@@ -759,7 +813,7 @@ public final class ActivityRunner {
                         });
                         if ("1".equals(System.getenv("SHIRAZ_DUMP_VIEWS"))&&stack.current()!=null) ViewDiagnostics.dump(stack.current().shirazContentView(),System.out);
                         if (!"-".equals(args[7])) snapshot(new File(args[7]),bitmap[0]);
-                    } finally { navigation.close();bitmap[0].recycle(); }
+                    } finally { View.shirazSetPointerCaptureHost(null);NativeSurface.requestPointerCapture(false);android.view.InputDevice.shirazClearDynamicDevices();navigation.close();bitmap[0].recycle(); }
                 }
             } catch(Throwable error){activityFailure=error;android.util.Log.e("ActivityRunner","Activity failed before teardown",error);throw error;} finally {
                 context.foreground(false);

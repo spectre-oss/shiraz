@@ -357,4 +357,6 @@ public class Window {
  public final boolean shirazDispatchKeyEvent(KeyEvent event){boolean handled=callback!=null?callback.dispatchKeyEvent(event):superDispatchKeyEvent(event);return handled||shirazNavigateKeyEvent(event);}
  public final boolean shirazNavigateKeyEvent(KeyEvent event){return KeyboardClusters.key(decor,event);}
  public final boolean shirazDispatchTouchEvent(MotionEvent event){return callback!=null?callback.dispatchTouchEvent(event):superDispatchTouchEvent(event);}
+ public final boolean shirazDispatchGenericMotionEvent(MotionEvent event){return callback!=null?callback.dispatchGenericMotionEvent(event):superDispatchGenericMotionEvent(event);}
+ public final void shirazDispatchPointerCaptureChanged(boolean hasCapture){if(callback!=null)callback.onPointerCaptureChanged(hasCapture);}
 }

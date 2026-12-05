@@ -93,6 +93,49 @@ int main() {
     assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_PRESSURE, 0) == 0.8f);
     assert(AMotionEvent_getPointerId(ev, 1) == 9);
     AInputQueue_finishEvent(queue, ev, 1);
+
+    // 2b. Joystick & relative mouse extended axes
+    ShirazMotionPointer joyPtr{};
+    joyPtr.id = 0;
+    joyPtr.x = -0.5f;
+    joyPtr.y = 0.75f;
+    const ShirazMotionAxis joyAxes[] = {
+        {AMOTION_EVENT_AXIS_Z, 0.25f},       {AMOTION_EVENT_AXIS_RZ, -0.8f},
+        {AMOTION_EVENT_AXIS_LTRIGGER, 0.6f}, {AMOTION_EVENT_AXIS_RTRIGGER, 0.9f},
+        {AMOTION_EVENT_AXIS_HAT_X, -1.0f},   {AMOTION_EVENT_AXIS_HAT_Y, 1.0f},
+    };
+    assert(shiraz_input_queue_push_motion_axes(queue, 5, AINPUT_SOURCE_JOYSTICK, 2, 0, 0, 0, 0,
+                                               3000, 3010, &joyPtr, 1, joyAxes, 6) == 0);
+    ShirazMotionPointer relPtr{};
+    relPtr.id = 0;
+    relPtr.x = 12.0f;
+    relPtr.y = -7.0f;
+    const ShirazMotionAxis relAxes[] = {
+        {AMOTION_EVENT_AXIS_RELATIVE_X, 12.0f},
+        {AMOTION_EVENT_AXIS_RELATIVE_Y, -7.0f},
+    };
+    assert(shiraz_input_queue_push_motion_axes(queue, 0, AINPUT_SOURCE_MOUSE_RELATIVE, 2, 0, 0, 2,
+                                               0, 3020, 3030, &relPtr, 1, relAxes, 2) == 0);
+
+    assert(AInputQueue_getEvent(queue, &ev) == 0 && ev != nullptr);
+    assert(AInputEvent_getSource(ev) == AINPUT_SOURCE_JOYSTICK);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_X, 0) == -0.5f);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_Y, 0) == 0.75f);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_Z, 0) == 0.25f);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_RZ, 0) == -0.8f);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_LTRIGGER, 0) == 0.6f);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_RTRIGGER, 0) == 0.9f);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_HAT_X, 0) == -1.0f);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_HAT_Y, 0) == 1.0f);
+    AInputQueue_finishEvent(queue, ev, 1);
+
+    assert(AInputQueue_getEvent(queue, &ev) == 0 && ev != nullptr);
+    assert(AInputEvent_getSource(ev) == AINPUT_SOURCE_MOUSE_RELATIVE);
+    assert(AMotionEvent_getButtonState(ev) == 2);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_RELATIVE_X, 0) == 12.0f);
+    assert(AMotionEvent_getAxisValue(ev, AMOTION_EVENT_AXIS_RELATIVE_Y, 0) == -7.0f);
+    AInputQueue_finishEvent(queue, ev, 1);
+
     assert(AInputQueue_hasEvents(queue) == 0);
     AInputQueue_detachLooper(queue);
     shiraz_input_queue_destroy(queue);

@@ -27,6 +27,53 @@ enum {
     AMOTION_EVENT_AXIS_ORIENTATION = 8,
     AMOTION_EVENT_AXIS_VSCROLL = 9,
     AMOTION_EVENT_AXIS_HSCROLL = 10,
+    AMOTION_EVENT_AXIS_Z = 11,
+    AMOTION_EVENT_AXIS_RX = 12,
+    AMOTION_EVENT_AXIS_RY = 13,
+    AMOTION_EVENT_AXIS_RZ = 14,
+    AMOTION_EVENT_AXIS_HAT_X = 15,
+    AMOTION_EVENT_AXIS_HAT_Y = 16,
+    AMOTION_EVENT_AXIS_LTRIGGER = 17,
+    AMOTION_EVENT_AXIS_RTRIGGER = 18,
+    AMOTION_EVENT_AXIS_THROTTLE = 19,
+    AMOTION_EVENT_AXIS_RUDDER = 20,
+    AMOTION_EVENT_AXIS_WHEEL = 21,
+    AMOTION_EVENT_AXIS_GAS = 22,
+    AMOTION_EVENT_AXIS_BRAKE = 23,
+    AMOTION_EVENT_AXIS_DISTANCE = 24,
+    AMOTION_EVENT_AXIS_TILT = 25,
+    AMOTION_EVENT_AXIS_SCROLL = 26,
+    AMOTION_EVENT_AXIS_RELATIVE_X = 27,
+    AMOTION_EVENT_AXIS_RELATIVE_Y = 28,
+    AMOTION_EVENT_AXIS_GENERIC_1 = 32,
+    AMOTION_EVENT_AXIS_GENERIC_2 = 33,
+    AMOTION_EVENT_AXIS_GENERIC_3 = 34,
+    AMOTION_EVENT_AXIS_GENERIC_4 = 35,
+    AMOTION_EVENT_AXIS_GENERIC_5 = 36,
+    AMOTION_EVENT_AXIS_GENERIC_6 = 37,
+    AMOTION_EVENT_AXIS_GENERIC_7 = 38,
+    AMOTION_EVENT_AXIS_GENERIC_8 = 39,
+    AMOTION_EVENT_AXIS_GENERIC_9 = 40,
+    AMOTION_EVENT_AXIS_GENERIC_10 = 41,
+    AMOTION_EVENT_AXIS_GENERIC_11 = 42,
+    AMOTION_EVENT_AXIS_GENERIC_12 = 43,
+    AMOTION_EVENT_AXIS_GENERIC_13 = 44,
+    AMOTION_EVENT_AXIS_GENERIC_14 = 45,
+    AMOTION_EVENT_AXIS_GENERIC_15 = 46,
+    AMOTION_EVENT_AXIS_GENERIC_16 = 47,
+
+    AINPUT_SOURCE_KEYBOARD = 0x00000101,
+    AINPUT_SOURCE_DPAD = 0x00000201,
+    AINPUT_SOURCE_GAMEPAD = 0x00000401,
+    AINPUT_SOURCE_TOUCHSCREEN = 0x00001002,
+    AINPUT_SOURCE_MOUSE = 0x00002002,
+    AINPUT_SOURCE_MOUSE_RELATIVE = 0x00020004,
+    AINPUT_SOURCE_JOYSTICK = 0x01000010,
+};
+
+struct ShirazMotionAxis {
+    int32_t axis = 0;
+    float value = 0.0f;
 };
 
 struct ShirazMotionPointer {
@@ -134,5 +181,12 @@ int shiraz_input_queue_push_motion(AInputQueue* queue, int32_t device_id, int32_
                                    int32_t button_state, int32_t action_button, int64_t down_time,
                                    int64_t event_time, const ShirazMotionPointer* pointers,
                                    size_t pointer_count);
+int shiraz_input_queue_push_motion_axes(AInputQueue* queue, int32_t device_id, int32_t source,
+                                        int32_t action, int32_t flags, int32_t meta_state,
+                                        int32_t button_state, int32_t action_button,
+                                        int64_t down_time, int64_t event_time,
+                                        const ShirazMotionPointer* pointers, size_t pointer_count,
+                                        const ShirazMotionAxis* extra_axes,
+                                        size_t extra_axis_count);
 int shiraz_input_queue_last_handled(AInputQueue* queue);
 }

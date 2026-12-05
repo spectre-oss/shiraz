@@ -5,6 +5,8 @@
 #include "shiraz/sdl_keyboard.hpp"
 #include <deque>
 #include <vector>
+#include <unordered_map>
+#include <utility>
 #include <atomic>
 #include "shiraz/live_input.hpp"
 #include "shiraz/presentation_input.hpp"
@@ -331,6 +333,10 @@ struct FrameStats {
 // Low bit is visibility; every request changes the serial so a user-dismissed
 // keyboard can be reopened by another showSoftInput request.
 std::atomic<unsigned> text_input_request{0};
+// Low bit is captured state; serial bits trigger transitions on the presentation thread.
+std::atomic<unsigned> pointer_capture_request{0};
+std::mutex active_controllers_mutex;
+std::unordered_map<int, SDL_GameController*> active_controllers;
 thread_local bool presenting = false;
 thread_local SDL_Window* active_window = nullptr;
 struct ActivePresentation {
@@ -552,6 +558,22 @@ void request_text_input(bool visible) {
     while (!text_input_request.compare_exchange_weak(old, ((old + 2) & ~1u) | unsigned(visible))) {
     }
 }
+void request_pointer_capture(bool captured) {
+    unsigned old = pointer_capture_request.load();
+    while (!pointer_capture_request.compare_exchange_weak(old,
+                                                          ((old + 2) & ~1u) | unsigned(captured))) {
+    }
+}
+bool request_gamepad_rumble(int deviceId, uint16_t lowFreq, uint16_t highFreq,
+                            uint32_t durationMs) {
+    if (deviceId <= 0)
+        return false;
+    std::lock_guard<std::mutex> lock(active_controllers_mutex);
+    auto it = active_controllers.find(deviceId);
+    if (it == active_controllers.end() || !it->second)
+        return false;
+    return SDL_GameControllerRumble(it->second, lowFreq, highFreq, durationMs) == 0;
+}
 bool presentation_has_touchscreen() {
     if (mouse_as_touch())
         return true; // A real virtual single-touch device, not physical hardware.
@@ -763,7 +785,8 @@ void present(const Surface& initial, const std::string& title, int frames,
              const std::function<void(double, double, float)>& testLocation,
              const std::function<uint64_t()>& contentRevision,
              const std::function<void(Surface&, const DisplayGeometry&)>& displayChanged,
-             const std::function<void(const std::string&, int, int, int64_t)>& preedit) {
+             const std::function<void(const std::string&, int, int, int64_t)>& preedit,
+             const GameInputCallbacks& gameInput) {
     LiveInput live(std::getenv("SHIRAZ_LIVE_INPUT"));
 #if defined(__APPLE__)
     DarwinAppNapGuard appNapGuard;
@@ -1147,6 +1170,170 @@ void present(const Surface& initial, const std::string& title, int frames,
         if (input)
             input(event);
     });
+    struct GameControllerSubsystem {
+        bool initialized = false;
+        GameControllerSubsystem() {
+            SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0",
+                                    SDL_HINT_OVERRIDE);
+            if (!(SDL_WasInit(SDL_INIT_GAMECONTROLLER) & SDL_INIT_GAMECONTROLLER)) {
+                if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0)
+                    initialized = true;
+                else
+                    std::cerr << "SHIRAZ_GAMECONTROLLER_UNAVAILABLE reason=" << SDL_GetError()
+                              << "\n";
+            }
+            if (SDL_WasInit(SDL_INIT_GAMECONTROLLER) & SDL_INIT_GAMECONTROLLER)
+                SDL_GameControllerEventState(SDL_ENABLE);
+        }
+        ~GameControllerSubsystem() {
+            if (initialized)
+                SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
+        }
+    } gameControllerSubsystem;
+    GamepadTracker gamepads;
+    std::unordered_map<SDL_JoystickID, std::pair<int, SDL_GameController*>> openControllers;
+    struct ControllerCleanup {
+        std::unordered_map<SDL_JoystickID, std::pair<int, SDL_GameController*>>& controllers;
+        ~ControllerCleanup() {
+            {
+                std::lock_guard<std::mutex> lock(active_controllers_mutex);
+                for (const auto& entry : controllers)
+                    active_controllers.erase(entry.second.first);
+            }
+            for (const auto& entry : controllers) {
+                if (entry.second.second)
+                    SDL_GameControllerClose(entry.second.second);
+            }
+            controllers.clear();
+            SDL_SetRelativeMouseMode(SDL_FALSE);
+            pointer_capture_request.store(0);
+        }
+    } controllerCleanup{openControllers};
+    auto emitGamepadButton = [&](const GamepadButtonEvent& ev) {
+        if (gameInput.gamepadButton)
+            gameInput.gamepadButton(ev);
+    };
+    auto emitGamepadMotion = [&](const GamepadMotionEvent& ev) {
+        if (gameInput.gamepadMotion)
+            gameInput.gamepadMotion(ev);
+    };
+    auto openController = [&](int deviceIndex) {
+        if (!(SDL_WasInit(SDL_INIT_GAMECONTROLLER) & SDL_INIT_GAMECONTROLLER))
+            return;
+        if (!SDL_IsGameController(deviceIndex))
+            return;
+        SDL_JoystickID preId = SDL_JoystickGetDeviceInstanceID(deviceIndex);
+        if (preId >= 0 && openControllers.count(preId))
+            return;
+        SDL_GameController* ctrl = SDL_GameControllerOpen(deviceIndex);
+        if (!ctrl)
+            return;
+        SDL_Joystick* joy = SDL_GameControllerGetJoystick(ctrl);
+        if (!joy) {
+            SDL_GameControllerClose(ctrl);
+            return;
+        }
+        SDL_JoystickID instId = SDL_JoystickInstanceID(joy);
+        if (openControllers.count(instId)) {
+            SDL_GameControllerClose(ctrl);
+            return;
+        }
+        const char* rawName = SDL_GameControllerName(ctrl);
+        const std::string name = rawName ? rawName : "SDL Gamepad";
+        const int vendor = static_cast<int>(SDL_GameControllerGetVendor(ctrl));
+        const int product = static_cast<int>(SDL_GameControllerGetProduct(ctrl));
+        char guidBuf[64] = {};
+        SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(joy), guidBuf, sizeof(guidBuf));
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+        const bool hasRumble = SDL_GameControllerHasRumble(ctrl) == SDL_TRUE;
+#else
+        const bool hasRumble = true;
+#endif
+        auto info = gamepads.attach(instId, vendor, product, hasRumble, name, guidBuf);
+        if (!info) {
+            SDL_GameControllerClose(ctrl);
+            return;
+        }
+        openControllers.emplace(instId, std::make_pair(info->deviceId, ctrl));
+        {
+            std::lock_guard<std::mutex> lock(active_controllers_mutex);
+            active_controllers[info->deviceId] = ctrl;
+        }
+        if (gameInput.gamepadDevice)
+            gameInput.gamepadDevice(*info);
+    };
+    auto closeController = [&](SDL_JoystickID instId, int64_t time) {
+        auto it = openControllers.find(instId);
+        if (it == openControllers.end())
+            return;
+        const int devId = it->second.first;
+        SDL_GameController* ctrl = it->second.second;
+        {
+            std::lock_guard<std::mutex> lock(active_controllers_mutex);
+            active_controllers.erase(devId);
+        }
+        auto info = gamepads.detach(instId, time, emitGamepadButton, emitGamepadMotion);
+        openControllers.erase(it);
+        if (ctrl)
+            SDL_GameControllerClose(ctrl);
+        if (info && gameInput.gamepadDevice)
+            gameInput.gamepadDevice(*info);
+    };
+    if (SDL_WasInit(SDL_INIT_GAMECONTROLLER) & SDL_INIT_GAMECONTROLLER) {
+        const int count = SDL_NumJoysticks();
+        for (int i = 0; i < count; ++i)
+            openController(i);
+    }
+    unsigned appliedPointerCapture = 0;
+    bool pointerCaptureActive = false;
+    int capturedButtons = 0;
+    int mouseButtonsMask = 0;
+    const bool dummyVideoDriver =
+        SDL_GetCurrentVideoDriver() && std::string(SDL_GetCurrentVideoDriver()) == "dummy";
+    bool windowFocused =
+        dummyVideoDriver || (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    auto applyPointerCapture = [&](bool want, int64_t ts, bool notify) {
+        if (want == pointerCaptureActive)
+            return;
+        if (want) {
+            touches.cancel(ts);
+            pointer.cancel(ts);
+            mouseButtonsMask = 0;
+            (void)SDL_SetRelativeMouseMode(SDL_TRUE);
+            pointerCaptureActive = true;
+        } else {
+            if (capturedButtons != 0 && gameInput.capturedPointer) {
+                for (int mask : {mouse_button_primary, mouse_button_secondary,
+                                 mouse_button_tertiary, mouse_button_back, mouse_button_forward}) {
+                    if (capturedButtons & mask) {
+                        capturedButtons &= ~mask;
+                        gameInput.capturedPointer({12 /*ACTION_BUTTON_RELEASE*/, 0.0f, 0.0f, 0.0f,
+                                                   0.0f, capturedButtons, mask, ts});
+                        if (capturedButtons == 0)
+                            gameInput.capturedPointer(
+                                {3 /*ACTION_CANCEL*/, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0, ts});
+                    }
+                }
+            }
+            capturedButtons = 0;
+            (void)SDL_SetRelativeMouseMode(SDL_FALSE);
+            pointerCaptureActive = false;
+        }
+        if (notify && gameInput.pointerCaptureChanged)
+            gameInput.pointerCaptureChanged(pointerCaptureActive);
+    };
+    auto syncPointerCapture = [&]() {
+        unsigned req = pointer_capture_request.load();
+        if (req == appliedPointerCapture)
+            return;
+        appliedPointerCapture = req;
+        const bool want = (req & 1u) != 0;
+        if (want && !windowFocused) {
+            applyPointerCapture(false, eventTime(), true);
+            return;
+        }
+        applyPointerCapture(want, eventTime(), false);
+    };
     Uint32 mouse = 0;
     auto sample = [&](PointerAction action, Point point, int source, Uint32 timestamp) {
         int w, h;
@@ -1230,6 +1417,7 @@ void present(const Surface& initial, const std::string& title, int frames,
 #endif
     for (int frame = 0; running && (frames < 0 || frame < frames);) {
         textInput.sync();
+        syncPointerCapture();
         const Uint64 frameStarted = SDL_GetPerformanceCounter();
         while (replayIndex < replay.size() && replay[replayIndex].frame == frame) {
             const auto& action = replay[replayIndex++];
@@ -1413,8 +1601,32 @@ void present(const Surface& initial, const std::string& title, int frames,
                  event.key.keysym.sym == SDLK_ESCAPE && !keyboard)) {
                 touches.cancel(eventTime(event.common.timestamp));
                 pointer.cancel(eventTime(event.common.timestamp));
+                applyPointerCapture(false, eventTime(event.common.timestamp), false);
+                gamepads.cancel_all(eventTime(event.common.timestamp), emitGamepadButton,
+                                    emitGamepadMotion);
                 running = false;
                 break;
+            }
+            if (event.type == SDL_CONTROLLERDEVICEADDED) {
+                openController(event.cdevice.which);
+                continue;
+            }
+            if (event.type == SDL_CONTROLLERDEVICEREMOVED) {
+                closeController(event.cdevice.which, eventTime(event.common.timestamp));
+                continue;
+            }
+            if (event.type == SDL_CONTROLLERBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONUP) {
+                gamepads.button(event.cbutton.which, event.cbutton.button,
+                                event.type == SDL_CONTROLLERBUTTONDOWN,
+                                eventTime(event.common.timestamp), emitGamepadButton,
+                                emitGamepadMotion);
+                continue;
+            }
+            if (event.type == SDL_CONTROLLERAXISMOTION) {
+                gamepads.axis(event.caxis.which, event.caxis.axis, event.caxis.value,
+                              eventTime(event.common.timestamp), emitGamepadButton,
+                              emitGamepadMotion);
+                continue;
             }
             if ((resize || displayChanged) && event.type == SDL_WINDOWEVENT &&
                 ownWindow(event.window.windowID) &&
@@ -1474,16 +1686,36 @@ void present(const Surface& initial, const std::string& title, int frames,
                 syncGeometry(event.common.timestamp);
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
                 event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                windowFocused = false;
                 touches.cancel(eventTime(event.common.timestamp));
                 pointer.cancel(eventTime(event.common.timestamp));
                 keys.cancel(eventTime(event.common.timestamp));
+                mouseButtonsMask = 0;
+                applyPointerCapture(false, eventTime(event.common.timestamp), true);
+                gamepads.cancel_all(eventTime(event.common.timestamp), emitGamepadButton,
+                                    emitGamepadMotion);
                 textInput.hideOsk();
                 if (focus)
                     focus(false);
             }
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
-                event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED && focus)
-                focus(true);
+                event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                windowFocused = true;
+                if (focus)
+                    focus(true);
+            }
+            if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
+                (event.window.event == SDL_WINDOWEVENT_HIDDEN ||
+                 event.window.event == SDL_WINDOWEVENT_MINIMIZED)) {
+                windowFocused = false;
+                touches.cancel(eventTime(event.common.timestamp));
+                pointer.cancel(eventTime(event.common.timestamp));
+                mouseButtonsMask = 0;
+                applyPointerCapture(false, eventTime(event.common.timestamp), true);
+                gamepads.cancel_all(eventTime(event.common.timestamp), emitGamepadButton,
+                                    emitGamepadMotion);
+                textInput.hideOsk();
+            }
 #if defined(__APPLE__)
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) && visibility &&
                 !embedded) {
@@ -1493,9 +1725,6 @@ void present(const Surface& initial, const std::string& title, int frames,
                 switch (event.window.event) {
                 case SDL_WINDOWEVENT_HIDDEN:
                 case SDL_WINDOWEVENT_MINIMIZED:
-                    touches.cancel(eventTime(event.common.timestamp));
-                    pointer.cancel(eventTime(event.common.timestamp));
-                    textInput.hideOsk();
                     visibility(false);
                     break;
                 case SDL_WINDOWEVENT_SHOWN:
@@ -1559,34 +1788,84 @@ void present(const Surface& initial, const std::string& title, int frames,
                 !mouseCaptured)
                 pointer.cancel(eventTime(event.common.timestamp));
             if ((event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) &&
-                ownWindow(event.button.windowID) && !touches.active() &&
-                event.button.which != SDL_TOUCH_MOUSEID && event.button.button == SDL_BUTTON_LEFT) {
-                if (event.type == SDL_MOUSEBUTTONDOWN && !pointer.active()) {
-                    mouse = event.button.which;
-                    sample(PointerAction::Down, {double(event.button.x), double(event.button.y)},
-                           mouse_source, event.common.timestamp);
-                } else if (event.type == SDL_MOUSEBUTTONUP && pointer.accepts(mouse_source) &&
-                           event.button.which == mouse) {
-                    sample(PointerAction::Up, {double(event.button.x), double(event.button.y)},
-                           mouse_source, event.common.timestamp);
-                    if (frames < 0)
-                        break;
+                ownWindow(event.button.windowID) && event.button.which != SDL_TOUCH_MOUSEID) {
+                if (pointerCaptureActive) {
+                    const int androidBtn = sdl_mouse_button_to_android(event.button.button);
+                    const int64_t ts = eventTime(event.common.timestamp);
+                    if (event.type == SDL_MOUSEBUTTONDOWN && androidBtn != 0 &&
+                        !(capturedButtons & androidBtn)) {
+                        const bool firstDown = (capturedButtons == 0);
+                        capturedButtons |= androidBtn;
+                        if (gameInput.capturedPointer) {
+                            if (firstDown)
+                                gameInput.capturedPointer({0 /*ACTION_DOWN*/, 0.0f, 0.0f, 0.0f,
+                                                           0.0f, capturedButtons, 0, ts});
+                            gameInput.capturedPointer({11 /*ACTION_BUTTON_PRESS*/, 0.0f, 0.0f, 0.0f,
+                                                       0.0f, capturedButtons, androidBtn, ts});
+                        }
+                    } else if (event.type == SDL_MOUSEBUTTONUP && androidBtn != 0 &&
+                               (capturedButtons & androidBtn)) {
+                        capturedButtons &= ~androidBtn;
+                        if (gameInput.capturedPointer) {
+                            gameInput.capturedPointer({12 /*ACTION_BUTTON_RELEASE*/, 0.0f, 0.0f,
+                                                       0.0f, 0.0f, capturedButtons, androidBtn,
+                                                       ts});
+                            if (capturedButtons == 0)
+                                gameInput.capturedPointer(
+                                    {1 /*ACTION_UP*/, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0, ts});
+                        }
+                    }
+                    continue;
+                }
+                if (!touches.active() && event.button.button == SDL_BUTTON_LEFT) {
+                    if (event.type == SDL_MOUSEBUTTONDOWN && !pointer.active()) {
+                        mouse = event.button.which;
+                        sample(PointerAction::Down,
+                               {double(event.button.x), double(event.button.y)}, mouse_source,
+                               event.common.timestamp);
+                    } else if (event.type == SDL_MOUSEBUTTONUP && pointer.accepts(mouse_source) &&
+                               event.button.which == mouse) {
+                        sample(PointerAction::Up, {double(event.button.x), double(event.button.y)},
+                               mouse_source, event.common.timestamp);
+                        if (frames < 0)
+                            break;
+                    }
+                } else if (!touches.active() && event.button.button != SDL_BUTTON_LEFT &&
+                           gameInput.mouseButton) {
+                    const int androidBtn = sdl_mouse_button_to_android(event.button.button);
+                    if (androidBtn != 0) {
+                        int w, h;
+                        SDL_GetWindowSize(window.get(), &w, &h);
+                        const auto vp =
+                            input_viewport(image.width, image.height, w, h, bool(displayChanged));
+                        auto mapped = map_pointer({double(event.button.x), double(event.button.y)},
+                                                  vp, image.width, image.height);
+                        const int64_t ts = eventTime(event.common.timestamp);
+                        if (event.type == SDL_MOUSEBUTTONDOWN && mapped &&
+                            !(mouseButtonsMask & androidBtn)) {
+                            mouseButtonsMask |= androidBtn;
+                            gameInput.mouseButton({11 /*ACTION_BUTTON_PRESS*/, float(mapped->x),
+                                                   float(mapped->y), 0.0f, 0.0f, mouseButtonsMask,
+                                                   androidBtn, ts});
+                        } else if (event.type == SDL_MOUSEBUTTONUP &&
+                                   (mouseButtonsMask & androidBtn)) {
+                            mouseButtonsMask &= ~androidBtn;
+                            float mx = mapped ? float(mapped->x)
+                                              : (vp.width > 0 ? float((event.button.x - vp.x) *
+                                                                      image.width / vp.width)
+                                                              : 0.0f);
+                            float my = mapped ? float(mapped->y)
+                                              : (vp.height > 0 ? float((event.button.y - vp.y) *
+                                                                       image.height / vp.height)
+                                                               : 0.0f);
+                            if (std::isfinite(mx) && std::isfinite(my))
+                                gameInput.mouseButton({12 /*ACTION_BUTTON_RELEASE*/, mx, my, 0.0f,
+                                                       0.0f, mouseButtonsMask, androidBtn, ts});
+                        }
+                    }
                 }
             }
-            if (event.type == SDL_MOUSEWHEEL && ownWindow(event.wheel.windowID) && input &&
-                !pointer.active() && !touches.active()) {
-                int w, h;
-                SDL_GetWindowSize(window.get(), &w, &h);
-                int mx, my;
-                SDL_GetMouseState(&mx, &my);
-#if SDL_VERSION_ATLEAST(2, 26, 0)
-                mx = event.wheel.mouseX;
-                my = event.wheel.mouseY;
-#endif
-                auto mapped = map_pointer(
-                    {double(mx), double(my)},
-                    input_viewport(image.width, image.height, w, h, bool(displayChanged)),
-                    image.width, image.height);
+            if (event.type == SDL_MOUSEWHEEL && ownWindow(event.wheel.windowID)) {
                 float dx = event.wheel.x, dy = event.wheel.y;
 #if SDL_VERSION_ATLEAST(2, 0, 18)
                 dx = event.wheel.preciseX;
@@ -1596,11 +1875,33 @@ void present(const Surface& initial, const std::string& title, int frames,
                     dx = -dx;
                     dy = -dy;
                 }
-                if (mapped && std::isfinite(dx) && std::isfinite(dy))
-                    input({PointerAction::Scroll, *mapped, mouse_source,
-                           eventTime(event.common.timestamp), dx, dy});
+                if (pointerCaptureActive) {
+                    if (gameInput.capturedPointer && std::isfinite(dx) && std::isfinite(dy))
+                        gameInput.capturedPointer({8 /*ACTION_SCROLL*/, 0.0f, 0.0f, dx, dy,
+                                                   capturedButtons, 0,
+                                                   eventTime(event.common.timestamp)});
+                    continue;
+                }
+                if (input && !pointer.active() && !touches.active()) {
+                    int w, h;
+                    SDL_GetWindowSize(window.get(), &w, &h);
+                    int mx, my;
+                    SDL_GetMouseState(&mx, &my);
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+                    mx = event.wheel.mouseX;
+                    my = event.wheel.mouseY;
+#endif
+                    auto mapped = map_pointer(
+                        {double(mx), double(my)},
+                        input_viewport(image.width, image.height, w, h, bool(displayChanged)),
+                        image.width, image.height);
+                    if (mapped && std::isfinite(dx) && std::isfinite(dy))
+                        input({PointerAction::Scroll, *mapped, mouse_source,
+                               eventTime(event.common.timestamp), dx, dy});
+                }
             }
-            if (event.type == SDL_MULTIGESTURE && input && !pointer.active() && !touches.active() &&
+            if (!pointerCaptureActive && event.type == SDL_MULTIGESTURE && input &&
+                !pointer.active() && !touches.active() &&
                 (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_INPUT_FOCUS)) {
                 const float pinchDy =
                     pinch_scroll_delta(event.mgesture.numFingers, event.mgesture.dDist);
@@ -1618,23 +1919,34 @@ void present(const Surface& initial, const std::string& title, int frames,
                                eventTime(event.common.timestamp), 0.0f, pinchDy});
                 }
             }
-            if (!touches.active() && event.type == SDL_MOUSEMOTION &&
-                ownWindow(event.motion.windowID) && event.motion.which != SDL_TOUCH_MOUSEID) {
-                if (pointer.active() && event.motion.which == mouse)
-                    sample(PointerAction::Move, {double(event.motion.x), double(event.motion.y)},
-                           mouse_source, event.common.timestamp);
-                else if (!pointer.active() && input) {
-                    int w, h;
-                    SDL_GetWindowSize(window.get(), &w, &h);
-                    auto mapped = map_pointer(
-                        {double(event.motion.x), double(event.motion.y)},
-                        input_viewport(image.width, image.height, w, h, bool(displayChanged)),
-                        image.width, image.height);
-                    if (mapped)
-                        input({PointerAction::HoverMove, *mapped, mouse_source,
-                               eventTime(event.common.timestamp)});
-                    else
-                        request_pointer_icon(1000);
+            if (event.type == SDL_MOUSEMOTION && ownWindow(event.motion.windowID) &&
+                event.motion.which != SDL_TOUCH_MOUSEID) {
+                if (pointerCaptureActive) {
+                    if (gameInput.capturedPointer &&
+                        (event.motion.xrel != 0 || event.motion.yrel != 0))
+                        gameInput.capturedPointer(
+                            {2 /*ACTION_MOVE*/, float(event.motion.xrel), float(event.motion.yrel),
+                             0.0f, 0.0f, capturedButtons, 0, eventTime(event.common.timestamp)});
+                    continue;
+                }
+                if (!touches.active()) {
+                    if (pointer.active() && event.motion.which == mouse)
+                        sample(PointerAction::Move,
+                               {double(event.motion.x), double(event.motion.y)}, mouse_source,
+                               event.common.timestamp);
+                    else if (!pointer.active() && input) {
+                        int w, h;
+                        SDL_GetWindowSize(window.get(), &w, &h);
+                        auto mapped = map_pointer(
+                            {double(event.motion.x), double(event.motion.y)},
+                            input_viewport(image.width, image.height, w, h, bool(displayChanged)),
+                            image.width, image.height);
+                        if (mapped)
+                            input({PointerAction::HoverMove, *mapped, mouse_source,
+                                   eventTime(event.common.timestamp)});
+                        else
+                            request_pointer_icon(1000);
+                    }
                 }
             }
             if ((event.type == SDL_FINGERDOWN || event.type == SDL_FINGERMOTION ||
@@ -1642,7 +1954,7 @@ void present(const Surface& initial, const std::string& title, int frames,
                 ownWindow(event.tfinger.windowID) && event.tfinger.touchId != SDL_MOUSE_TOUCHID) {
                 if (!allow_touch_device_type(int(SDL_GetTouchDeviceType(event.tfinger.touchId))))
                     continue;
-                if (!pointer.active()) {
+                if (!pointer.active() && !pointerCaptureActive) {
                     int w, h;
                     SDL_GetWindowSize(window.get(), &w, &h);
                     touches.sample(
@@ -1691,11 +2003,12 @@ void present(const Surface& initial, const std::string& title, int frames,
             // the app's surface until the app lays out and redraws at the new size. Showing the
             // old frame letterbox-scaled makes the whole page jump and flicker; show it 1:1,
             // top-left anchored and cropped (what Android's adjustResize looks like) instead.
-            const bool transitional = (resize || displayChanged) &&
-                                      (w != image.width || h != image.height);
-            checked(SDL_SetTextureScaleMode(texture.get(), (transitional || (w == image.width && h == image.height))
-                                                               ? SDL_ScaleModeNearest
-                                                               : SDL_ScaleModeLinear));
+            const bool transitional =
+                (resize || displayChanged) && (w != image.width || h != image.height);
+            checked(SDL_SetTextureScaleMode(
+                texture.get(), (transitional || (w == image.width && h == image.height))
+                                   ? SDL_ScaleModeNearest
+                                   : SDL_ScaleModeLinear));
             auto v = fit(image.width, image.height, w, h);
             SDL_Rect rect{int(v.x), int(v.y), int(v.width), int(v.height)};
             if (transitional)

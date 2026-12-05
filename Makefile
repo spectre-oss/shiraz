@@ -43,7 +43,7 @@ build/libGLESv3.so:
 build/version.hpp: VERSION
 	@mkdir -p build
 	@python3 -c 'from pathlib import Path; import json; v=Path("VERSION").read_text().strip(); Path("build/version.hpp").write_text("#define SHIRAZ_VERSION " + json.dumps(v) + "\n")'
-build/shiraz-preview: native/main.cpp native/presentation.cpp native/linux/osk_dbus.inc include/shiraz/presentation.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/live_input.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp include/shiraz/native_window.h build/version.hpp build/libandroid.so $(SDL_LOCAL_LIBRARY)
+build/shiraz-preview: native/main.cpp native/presentation.cpp native/linux/osk_dbus.inc include/shiraz/presentation.hpp include/shiraz/gamepad.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/live_input.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp include/shiraz/native_window.h build/version.hpp build/libandroid.so $(SDL_LOCAL_LIBRARY)
 	@pkg-config --exists sdl2 || { echo 'SDL2 missing. Run make deps (local source build), or install SDL2 development files.'; exit 1; }
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SDL_CFLAGS) native/main.cpp native/presentation.cpp -o $@ -Lbuild -landroid -Wl,-rpath,'$$ORIGIN' $(SDL_LIBS)
 build/test-compositor: tests/compositor.cpp include/shiraz/compositor.hpp
@@ -148,7 +148,7 @@ interpreter-smoke:
 interpreter-bench:
 	python3 scripts/interpreter_bench.py --runs 5
 
-build/libshiraz-jni.so: include/shiraz/window_snapshot.hpp native/jni_surface.cpp native/presentation.cpp native/linux/osk_dbus.inc include/shiraz/presentation.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/live_input.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp include/shiraz/native_window.h build/version.hpp build/libandroid.so $(SDL_LOCAL_LIBRARY)
+build/libshiraz-jni.so: include/shiraz/window_snapshot.hpp native/jni_surface.cpp native/presentation.cpp native/linux/osk_dbus.inc include/shiraz/presentation.hpp include/shiraz/gamepad.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/live_input.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp include/shiraz/native_window.h build/version.hpp build/libandroid.so $(SDL_LOCAL_LIBRARY)
 	@pkg-config --exists sdl2
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SDL_CFLAGS) $(JNI_CFLAGS) -fPIC -shared -Wl,-z,defs native/jni_surface.cpp native/presentation.cpp -o $@ -Lbuild -landroid -Wl,-rpath,'$$ORIGIN' $(SDL_LIBS)
 jni-smoke: framework build/libshiraz-jni.so build/libshiraz-test-input.so
@@ -177,9 +177,20 @@ apk-smoke: build framework apk-fixture
 	python3 scripts/apk_smoke.py
 
 .PHONY: presentation-smoke
-build/test-presentation: tests/presentation.cpp native/presentation.cpp native/linux/osk_dbus.inc include/shiraz/presentation.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/live_input.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp $(SDL_LOCAL_LIBRARY)
+build/test-presentation: tests/presentation.cpp native/presentation.cpp native/linux/osk_dbus.inc include/shiraz/presentation.hpp include/shiraz/gamepad.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/live_input.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp $(SDL_LOCAL_LIBRARY)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SDL_CFLAGS) tests/presentation.cpp native/presentation.cpp -o $@ $(SDL_LIBS)
+build/test-gamepad: tests/gamepad.cpp native/presentation.cpp native/linux/osk_dbus.inc include/shiraz/presentation.hpp include/shiraz/gamepad.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/live_input.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp $(SDL_LOCAL_LIBRARY)
+	@mkdir -p build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SDL_CFLAGS) tests/gamepad.cpp native/presentation.cpp -o $@ $(SDL_LIBS)
+.PHONY: gamepad-check
+ifeq ($(shell uname -s),Darwin)
+gamepad-check: macos-gamepad-check
+else
+gamepad-check: build/test-gamepad
+	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software timeout 10 ./build/test-gamepad
+endif
+check: gamepad-check
 build/test-linux-osk-dbus: tests/native/linux_osk_dbus.cpp native/linux/osk_dbus.inc
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/native/linux_osk_dbus.cpp -o $@ -pthread -ldl
@@ -950,7 +961,7 @@ cursor-anchor-smoke: build framework
 	python3 scripts/cursor_anchor_smoke.py
 
 .PHONY: live-input-smoke
-build/test-live-input: tests/live_input.cpp native/presentation.cpp include/shiraz/live_input.hpp include/shiraz/presentation.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp $(SDL_LOCAL_LIBRARY)
+build/test-live-input: tests/live_input.cpp native/presentation.cpp include/shiraz/live_input.hpp include/shiraz/presentation.hpp include/shiraz/gamepad.hpp include/shiraz/keyboard.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/pointer.hpp include/shiraz/compositor.hpp $(SDL_LOCAL_LIBRARY)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SDL_CFLAGS) tests/live_input.cpp native/presentation.cpp -o $@ $(SDL_LIBS)
 live-input-smoke: build/test-live-input
@@ -1156,7 +1167,7 @@ build/test-android-font-files: tests/android_font_files.c
 android-fonts-smoke: build/libshiraz-android-fonts.so build/test-android-font-files
 	python3 scripts/android_fonts_smoke.py
 
-build/test-presentation-damage: tests/presentation_damage.cpp native/presentation.cpp include/shiraz/presentation.hpp $(SDL_LOCAL_LIBRARY)
+build/test-presentation-damage: tests/presentation_damage.cpp native/presentation.cpp include/shiraz/presentation.hpp include/shiraz/gamepad.hpp $(SDL_LOCAL_LIBRARY)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SDL_CFLAGS) tests/presentation_damage.cpp native/presentation.cpp -o $@ -Wl,--wrap=SDL_RenderPresent $(SDL_LIBS)
 .PHONY: presentation-damage-smoke
 presentation-damage-smoke: build/test-presentation-damage
@@ -1214,7 +1225,7 @@ installer-smoke: build framework
 	python3 scripts/installer_smoke.py
 
 .PHONY: gpu-presentation-smoke
-build/test-presentation-gpu: tests/presentation_gpu.cpp native/presentation.cpp include/shiraz/presentation.hpp $(SDL_LOCAL_LIBRARY)
+build/test-presentation-gpu: tests/presentation_gpu.cpp native/presentation.cpp include/shiraz/presentation.hpp include/shiraz/gamepad.hpp $(SDL_LOCAL_LIBRARY)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SDL_CFLAGS) tests/presentation_gpu.cpp native/presentation.cpp -o $@ $(SDL_LIBS)
 gpu-presentation-smoke: build/test-presentation-gpu
 	SDL_VIDEODRIVER=offscreen SHIRAZ_RENDERER=gpu timeout 20 ./build/test-presentation-gpu
@@ -1554,7 +1565,7 @@ pointer-icon-smoke: framework
 	java -cp build/pointer-icon-smoke:build/framework/classes PointerIconSmoke
 check: pointer-icon-smoke
 
-build/test-color-cursor: tests/color_cursor.cpp native/presentation.cpp include/shiraz/presentation.hpp $(SDL_LOCAL_LIBRARY)
+build/test-color-cursor: tests/color_cursor.cpp native/presentation.cpp include/shiraz/presentation.hpp include/shiraz/gamepad.hpp $(SDL_LOCAL_LIBRARY)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SDL_CFLAGS) tests/color_cursor.cpp native/presentation.cpp -o $@ $(SDL_LIBS)
 color-cursor-smoke: build/test-color-cursor
@@ -1672,6 +1683,17 @@ locale-defaults-smoke: framework
 	javac --release 8 -cp build/framework/classes -d build/locale-defaults-smoke tests/java/LocaleDefaultsSmoke.java
 	$(JAVA) -cp build/locale-defaults-smoke:build/framework/classes LocaleDefaultsSmoke
 check: locale-defaults-smoke
+
+.PHONY: game-input-smoke
+ifeq ($(shell uname -s),Darwin)
+game-input-smoke: macos-game-input-smoke
+else
+game-input-smoke: framework
+	mkdir -p build/game-input-smoke
+	javac --release 8 -cp build/framework/classes -d build/game-input-smoke tests/java/GameInputSmoke.java
+	$(JAVA) -cp build/game-input-smoke:build/framework/classes GameInputSmoke
+endif
+check: game-input-smoke
 
 .PHONY: file-observer-smoke
 ifeq ($(shell uname -s),Darwin)

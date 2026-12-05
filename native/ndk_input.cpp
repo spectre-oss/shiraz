@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "shiraz/ndk/input.h"
 #include <cerrno>
+#include <cmath>
 #include <deque>
 #include <fcntl.h>
 #include <map>
@@ -445,13 +446,21 @@ int shiraz_input_queue_push_key(AInputQueue* queue, int32_t device_id, int32_t s
     return 0;
 }
 
-int shiraz_input_queue_push_motion(AInputQueue* queue, int32_t device_id, int32_t source,
-                                   int32_t action, int32_t flags, int32_t meta_state,
-                                   int32_t button_state, int32_t action_button, int64_t down_time,
-                                   int64_t event_time, const ShirazMotionPointer* pointers,
-                                   size_t pointer_count) {
-    if (!queue || (!pointers && pointer_count > 0) || pointer_count > 32)
+int shiraz_input_queue_push_motion_axes(AInputQueue* queue, int32_t device_id, int32_t source,
+                                        int32_t action, int32_t flags, int32_t meta_state,
+                                        int32_t button_state, int32_t action_button,
+                                        int64_t down_time, int64_t event_time,
+                                        const ShirazMotionPointer* pointers, size_t pointer_count,
+                                        const ShirazMotionAxis* extra_axes,
+                                        size_t extra_axis_count) {
+    if (!queue || (!pointers && pointer_count > 0) || pointer_count > 32 ||
+        (!extra_axes && extra_axis_count > 0) || extra_axis_count > 64)
         return -EINVAL;
+    for (size_t i = 0; i < extra_axis_count; ++i) {
+        if (extra_axes[i].axis < 0 || extra_axes[i].axis >= 48 ||
+            !std::isfinite(extra_axes[i].value))
+            return -EINVAL;
+    }
     auto* e = new (std::nothrow) AInputEvent();
     if (!e)
         return -ENOMEM;
@@ -467,10 +476,25 @@ int shiraz_input_queue_push_motion(AInputQueue* queue, int32_t device_id, int32_
     e->event_time = event_time;
     e->current.event_time = event_time;
     e->current.pointers.assign(pointers, pointers + pointer_count);
+    if (pointer_count > 0 && extra_axis_count > 0) {
+        e->current.extra_axes.resize(pointer_count);
+        for (size_t i = 0; i < extra_axis_count; ++i)
+            e->current.extra_axes[0][extra_axes[i].axis] = extra_axes[i].value;
+    }
     std::lock_guard<std::mutex> lock(queue->mutex);
     queue->pending.push_back(e);
     signal_queue(queue);
     return 0;
+}
+
+int shiraz_input_queue_push_motion(AInputQueue* queue, int32_t device_id, int32_t source,
+                                   int32_t action, int32_t flags, int32_t meta_state,
+                                   int32_t button_state, int32_t action_button, int64_t down_time,
+                                   int64_t event_time, const ShirazMotionPointer* pointers,
+                                   size_t pointer_count) {
+    return shiraz_input_queue_push_motion_axes(queue, device_id, source, action, flags, meta_state,
+                                               button_state, action_button, down_time, event_time,
+                                               pointers, pointer_count, nullptr, 0);
 }
 
 int shiraz_input_queue_last_handled(AInputQueue* queue) {

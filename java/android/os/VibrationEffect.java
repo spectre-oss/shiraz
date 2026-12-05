@@ -134,6 +134,14 @@ public abstract class VibrationEffect implements Parcelable {
         return 0;
     }
 
+    public long shirazDurationMs() {
+        return 0L;
+    }
+
+    public int shirazAmplitude() {
+        return DEFAULT_AMPLITUDE;
+    }
+
     public static final class Composition {
         public static final int PRIMITIVE_CLICK = 1;
         public static final int PRIMITIVE_THUD = 2;
@@ -202,6 +210,16 @@ public abstract class VibrationEffect implements Parcelable {
         }
 
         @Override
+        public long shirazDurationMs() {
+            return duration;
+        }
+
+        @Override
+        public int shirazAmplitude() {
+            return amplitude;
+        }
+
+        @Override
         public void writeToParcel(Parcel out, int flags) {
             out.writeInt(PARCEL_TOKEN_ONE_SHOT);
             out.writeLong(duration);
@@ -232,6 +250,29 @@ public abstract class VibrationEffect implements Parcelable {
             this.timings = timings;
             this.amplitudes = amplitudes;
             this.repeat = repeat;
+        }
+
+        @Override
+        public long shirazDurationMs() {
+            long total = 0L;
+            for (long t : timings) {
+                total = Math.min(60000L, total + Math.max(0L, t));
+            }
+            return total;
+        }
+
+        @Override
+        public int shirazAmplitude() {
+            int maxAmp = 0;
+            for (int a : amplitudes) {
+                if (a == DEFAULT_AMPLITUDE) {
+                    return DEFAULT_AMPLITUDE;
+                }
+                if (a > maxAmp) {
+                    maxAmp = a;
+                }
+            }
+            return maxAmp > 0 ? maxAmp : DEFAULT_AMPLITUDE;
         }
 
         @Override
@@ -270,6 +311,36 @@ public abstract class VibrationEffect implements Parcelable {
         }
 
         @Override
+        public long shirazDurationMs() {
+            switch (effectId) {
+                case EFFECT_TICK:
+                    return 15L;
+                case EFFECT_DOUBLE_CLICK:
+                    return 50L;
+                case EFFECT_HEAVY_CLICK:
+                    return 45L;
+                case EFFECT_CLICK:
+                default:
+                    return 25L;
+            }
+        }
+
+        @Override
+        public int shirazAmplitude() {
+            switch (effectId) {
+                case EFFECT_TICK:
+                    return 96;
+                case EFFECT_DOUBLE_CLICK:
+                    return 192;
+                case EFFECT_HEAVY_CLICK:
+                    return 255;
+                case EFFECT_CLICK:
+                default:
+                    return 160;
+            }
+        }
+
+        @Override
         public void writeToParcel(Parcel out, int flags) {
             out.writeInt(PARCEL_TOKEN_PREDEFINED);
             out.writeInt(effectId);
@@ -297,6 +368,27 @@ public abstract class VibrationEffect implements Parcelable {
             this.ids = ids;
             this.scales = scales;
             this.delays = delays;
+        }
+
+        @Override
+        public long shirazDurationMs() {
+            long total = Math.max(20L, (long) count * 25L);
+            for (int d : delays) {
+                total = Math.min(60000L, total + Math.max(0, d));
+            }
+            return total;
+        }
+
+        @Override
+        public int shirazAmplitude() {
+            float maxScale = 0.0f;
+            for (float s : scales) {
+                if (s > maxScale) {
+                    maxScale = s;
+                }
+            }
+            int amp = Math.round(maxScale * 255.0f);
+            return Math.max(1, Math.min(255, amp));
         }
 
         @Override

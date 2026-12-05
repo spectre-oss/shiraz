@@ -37,6 +37,7 @@ public final class ViewTreeObserver {
     public void removeOnTouchModeChangeListener(OnTouchModeChangeListener listener){check();touch.remove(listener);}
     public void dispatchOnTouchModeChanged(boolean value){check();for(OnTouchModeChangeListener listener:new ArrayList<OnTouchModeChangeListener>(touch))listener.onTouchModeChanged(value);}
     boolean windowFocused;
+    View shirazCapturedPointerView;
     public void addOnWindowFocusChangeListener(OnWindowFocusChangeListener listener){add(focus,listener);}
     public void removeOnWindowFocusChangeListener(OnWindowFocusChangeListener listener){check();focus.remove(listener);}
     public void dispatchOnWindowFocusChange(boolean hasFocus){check();windowId.dispatchFocusChanged(hasFocus);for(OnWindowFocusChangeListener listener:new ArrayList<OnWindowFocusChangeListener>(focus))listener.onWindowFocusChanged(hasFocus);}
@@ -94,7 +95,7 @@ public final class ViewTreeObserver {
     }
     int attachedViews;
     public static ViewTreeObserver shirazCreateWindowObserver(){return new ViewTreeObserver();}
-    public void shirazKill(){drawChange();alive=false;layout.clear();before.clear();draw.clear();scroll.clear();focus.clear();touch.clear();windowAttach.clear();windowVisibilityListeners.clear();globalFocus.clear();frameCommit.clear();gestureExclusion.clear();shirazScrollPending=false;}
+    public void shirazKill(){drawChange();alive=false;shirazCapturedPointerView=null;layout.clear();before.clear();draw.clear();scroll.clear();focus.clear();touch.clear();windowAttach.clear();windowVisibilityListeners.clear();globalFocus.clear();frameCommit.clear();gestureExclusion.clear();shirazScrollPending=false;}
     void mergeAll(ArrayList<ViewTreeObserver> observers,int views){
         check();if(drawing)throw new IllegalStateException("Cannot attach during onDraw");
         if((long)attachedViews+views>65536)throw new IllegalStateException("Window view count limit");

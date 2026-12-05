@@ -75,6 +75,12 @@ public final class NativeSurface implements AutoCloseable {
             if(ids.length==1)onPointer(action,xs[0],ys[0],0x1002,time);
         }
         void onPointer(int action, float x, float y, int source, long eventTime);
+        default void onGamepadDevice(int deviceId,int controllerNumber,int vendorId,int productId,boolean hasRumble,String name,String descriptor,boolean added){}
+        default void onGamepadButton(int deviceId,int source,int action,int keyCode,int scanCode,int flags,long downTime,long eventTime){}
+        default void onGamepadMotion(int deviceId,float lx,float ly,float rx,float ry,float lt,float rt,float hatX,float hatY,long eventTime){}
+        default void onCapturedPointer(int action,float x,float y,float scrollX,float scrollY,int buttonState,int actionButton,long eventTime){}
+        default void onPointerCaptureChanged(boolean captured){}
+        default void onMouseButton(int action,float x,float y,int buttonState,int actionButton,long eventTime){}
     }
     public interface ResizeCallback extends FrameCallback {
         void onResize(int width,int height);
@@ -104,6 +110,8 @@ public final class NativeSurface implements AutoCloseable {
     private static native void requestColorCursor(long handle,int[] pixels,int width,int height,int hotX,int hotY);
     private static native void requestCursor(long handle,int type);
     public static native float refreshRate();
+    public static native void requestPointerCapture(boolean captured);
+    public static native boolean requestGamepadRumble(int deviceId,int lowFreq,int highFreq,int durationMs);
     private static native void presentDispatch(long handle, int frames, FrameCallback callback);
     public synchronized void requestKeepScreenOn(boolean value){requireOpen();requestScreenAwake(handle,value);}
     private static native void requestScreenAwake(long handle,boolean value);

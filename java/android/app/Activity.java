@@ -1050,7 +1050,13 @@ public class Activity extends ContextThemeWrapper
 
     public boolean dispatchGenericMotionEvent(android.view.MotionEvent ev) {
         onUserInteraction();
+        if (getWindow().superDispatchGenericMotionEvent(ev)) {
+            return true;
+        }
         return onGenericMotionEvent(ev);
+    }
+
+    public void onPointerCaptureChanged(boolean hasCapture) {
     }
 
     public boolean dispatchPopulateAccessibilityEvent(android.view.accessibility.AccessibilityEvent event) {

@@ -238,7 +238,7 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
     public boolean hasWindowFocus(){ViewTreeObserver observer=windowObserver;return observer!=null&&observer.windowFocused;}
     public void onWindowFocusChanged(boolean hasFocus){if(!hasFocus){cancelLongPress();setPressed(false);}refreshDrawableState();}
     public void dispatchWindowFocusChanged(boolean hasFocus){onWindowFocusChanged(hasFocus);}
-    public final void shirazSetWindowFocus(boolean hasFocus){ViewTreeObserver observer=windowObserver;if(observer==null||observer.windowFocused==hasFocus)return;observer.windowFocused=hasFocus;dispatchWindowFocusChanged(hasFocus);if(observer.isAlive())observer.dispatchOnWindowFocusChange(hasFocus);}
+    public final void shirazSetWindowFocus(boolean hasFocus){ViewTreeObserver observer=windowObserver;if(observer==null||observer.windowFocused==hasFocus)return;observer.windowFocused=hasFocus;if(!hasFocus&&observer.shirazCapturedPointerView!=null)observer.shirazCapturedPointerView.releasePointerCapture();dispatchWindowFocusChanged(hasFocus);if(observer.isAlive())observer.dispatchOnWindowFocusChange(hasFocus);}
     public boolean isHardwareAccelerated(){return false;}
     public boolean isAttachedToWindow(){return windowObserver!=null;}
     public android.os.Handler getHandler(){ViewTreeObserver observer=windowObserver;return observer==null?null:observer.windowHandler();}
@@ -264,7 +264,7 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
         if(windowObserver==null||detachTreeInProgress)return;
         java.util.ArrayList<View> views=new java.util.ArrayList<View>();detachedOrder(this,0,views);ViewTreeObserver old=windowObserver;old.systemUiDirty=true;detachTreeInProgress=true;Throwable failure=null;
         try{for(int i=0;i<views.size();i++){View view=views.get(i);if(view.windowObserver!=old||view.detaching)continue;view.detaching=true;
-            try{if(view.attachNotified){view.attachNotified=false;view.notifyAttachment(false);}}
+            try{if(view.pointerCaptured)view.releasePointerCapture();if(view.attachNotified){view.attachNotified=false;view.notifyAttachment(false);}}
             catch(RuntimeException|Error error){if(failure==null)failure=error;else if(failure!=error)failure.addSuppressed(error);}
             finally{try{if(view instanceof ViewGroup)((ViewGroup)view).shirazFinishTransitions();}catch(RuntimeException|Error error){if(failure==null)failure=error;else if(failure!=error)failure.addSuppressed(error);}finally{view.windowObserver=null;view.temporarilyDetached=false;view.attachmentGeneration++;old.attachedViews--;view.detaching=false;}}
         }}finally{detachTreeInProgress=false;}
@@ -1618,9 +1618,16 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
     public final android.os.OutcomeReceiver<android.credentials.GetCredentialResponse, android.credentials.GetCredentialException> getPendingCredentialCallback() { return pendingCredentialCallback; }
 
     // --- Input dispatch, Pointer capture, Unhandled key listeners ---
+    public interface ShirazPointerCaptureHost { void onPointerCaptureChanged(View view, boolean captured); }
+    private static volatile ShirazPointerCaptureHost shirazPointerCaptureHost;
+    public static void shirazSetPointerCaptureHost(ShirazPointerCaptureHost host) { shirazPointerCaptureHost = host; }
     private java.util.ArrayList<OnUnhandledKeyEventListener> unhandledKeyListeners;
     private OnCapturedPointerListener capturedPointerListener;
     private boolean pointerCaptured;
+    public final View shirazCapturedPointerView() {
+        ViewTreeObserver observer = windowObserver;
+        return observer == null ? null : observer.shirazCapturedPointerView;
+    }
     public void addOnUnhandledKeyEventListener(OnUnhandledKeyEventListener listener) {
         if (listener == null) throw new NullPointerException("listener");
         if (unhandledKeyListeners == null) unhandledKeyListeners = new java.util.ArrayList<OnUnhandledKeyEventListener>();
@@ -1647,14 +1654,28 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
     public final void requestUnbufferedDispatch(int source) {}
     public boolean hasPointerCapture() { return pointerCaptured; }
     public void requestPointerCapture() {
-        if (!pointerCaptured && hasWindowFocus()) {
+        ViewTreeObserver observer = windowObserver;
+        if (!pointerCaptured && hasWindowFocus() && observer != null) {
+            View previous = observer.shirazCapturedPointerView;
+            if (previous != null && previous != this && previous.pointerCaptured) {
+                previous.releasePointerCapture();
+            }
             pointerCaptured = true;
+            observer.shirazCapturedPointerView = this;
+            ShirazPointerCaptureHost host = shirazPointerCaptureHost;
+            if (host != null) host.onPointerCaptureChanged(this, true);
             dispatchPointerCaptureChanged(true);
         }
     }
     public void releasePointerCapture() {
         if (pointerCaptured) {
             pointerCaptured = false;
+            ViewTreeObserver observer = windowObserver;
+            if (observer != null && observer.shirazCapturedPointerView == this) {
+                observer.shirazCapturedPointerView = null;
+            }
+            ShirazPointerCaptureHost host = shirazPointerCaptureHost;
+            if (host != null) host.onPointerCaptureChanged(this, false);
             dispatchPointerCaptureChanged(false);
         }
     }

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package android.view;
 import android.os.Parcel;
-/** Bounded pointer snapshots; wheel axes supported; history, other extended axes and parcel transport remain unsupported. */
+/** Bounded pointer snapshots with full joystick and relative-mouse axis support; history and parcel transport remain unsupported. */
 public final class MotionEvent extends InputEvent {
     public static final int ACTION_DOWN = 0, ACTION_UP = 1, ACTION_MOVE = 2, ACTION_CANCEL = 3, ACTION_OUTSIDE = 4;
     public static final int ACTION_POINTER_DOWN = 5, ACTION_POINTER_UP = 6, ACTION_HOVER_MOVE = 7, ACTION_SCROLL = 8, ACTION_HOVER_ENTER = 9, ACTION_HOVER_EXIT = 10, ACTION_BUTTON_PRESS = 11, ACTION_BUTTON_RELEASE = 12;
     public static final int ACTION_MASK = 255, ACTION_POINTER_INDEX_MASK = 0xff00, ACTION_POINTER_INDEX_SHIFT = 8;
     public static final int FLAG_WINDOW_IS_OBSCURED = 0x1, FLAG_WINDOW_IS_PARTIALLY_OBSCURED = 0x2, FLAG_IS_GENERATED_GESTURE = 0x8, FLAG_NO_FOCUS_CHANGE = 0x1000;
-    public static final int BUTTON_PRIMARY = 1, TOOL_TYPE_UNKNOWN = 0, TOOL_TYPE_FINGER = 1, TOOL_TYPE_MOUSE = 3;
+    public static final int BUTTON_PRIMARY = 1, BUTTON_SECONDARY = 2, BUTTON_TERTIARY = 4, BUTTON_BACK = 8, BUTTON_FORWARD = 16, BUTTON_STYLUS_PRIMARY = 32, BUTTON_STYLUS_SECONDARY = 64;
+    public static final int TOOL_TYPE_UNKNOWN = 0, TOOL_TYPE_FINGER = 1, TOOL_TYPE_MOUSE = 3;
     public static final int CLASSIFICATION_NONE = 0, CLASSIFICATION_AMBIGUOUS_GESTURE = 1, CLASSIFICATION_DEEP_PRESS = 2, CLASSIFICATION_TWO_FINGER_SWIPE = 3, CLASSIFICATION_MULTI_FINGER_SWIPE = 4;
     public static final int AXIS_X=0;
     public static final int AXIS_Y=1;
@@ -64,6 +65,32 @@ public final class MotionEvent extends InputEvent {
     public float getAxisValue(int axis){return getAxisValue(axis,0);}
     public float getAxisValue(int axis,int pointer){index(pointer);return coords[pointer].getAxisValue(axis);}
     public static MotionEvent shirazScroll(long time,float x,float y,float horizontal,float vertical){MotionEvent e=shirazObtain(time,time,ACTION_SCROLL,x,y,0x2002);e.buttons=0;e.coords[0].pressure=0;e.coords[0].hscroll=horizontal;e.coords[0].vscroll=vertical;return e;}
+    public static MotionEvent shirazJoystick(long time,int deviceId,float lx,float ly,float rx,float ry,float lt,float rt,float hatX,float hatY){
+        PointerProperties prop=new PointerProperties();prop.id=0;prop.toolType=TOOL_TYPE_UNKNOWN;
+        PointerCoords coord=new PointerCoords();coord.x=lx;coord.y=ly;
+        coord.setAxisValue(AXIS_Z,rx);coord.setAxisValue(AXIS_RZ,ry);
+        coord.setAxisValue(AXIS_LTRIGGER,lt);coord.setAxisValue(AXIS_BRAKE,lt);
+        coord.setAxisValue(AXIS_RTRIGGER,rt);coord.setAxisValue(AXIS_GAS,rt);
+        coord.setAxisValue(AXIS_HAT_X,hatX);coord.setAxisValue(AXIS_HAT_Y,hatY);
+        return obtain(time,time,ACTION_MOVE,1,new PointerProperties[]{prop},new PointerCoords[]{coord},0,0,1,1,deviceId,0,InputDevice.SOURCE_JOYSTICK,0);
+    }
+    public static MotionEvent shirazCapturedPointer(long down,long time,int action,float x,float y,float scrollX,float scrollY,int buttonState,int actionButton){
+        PointerProperties prop=new PointerProperties();prop.id=0;prop.toolType=TOOL_TYPE_MOUSE;
+        PointerCoords coord=new PointerCoords();coord.x=x;coord.y=y;coord.hscroll=scrollX;coord.vscroll=scrollY;
+        coord.setAxisValue(AXIS_RELATIVE_X,x);coord.setAxisValue(AXIS_RELATIVE_Y,y);
+        MotionEvent e=obtain(down,time,action,1,new PointerProperties[]{prop},new PointerCoords[]{coord},0,buttonState,1,1,0,0,InputDevice.SOURCE_MOUSE_RELATIVE,0);
+        e.actionButton=actionButton;
+        return e;
+    }
+    public static MotionEvent shirazMouseButton(long down,long time,int action,float x,float y,int buttonState,int actionButton){
+        MotionEvent e=obtain(down,time,action,x,y,0);
+        e.source=InputDevice.SOURCE_MOUSE;
+        e.properties[0].toolType=TOOL_TYPE_MOUSE;
+        e.coords[0].pressure=buttonState!=0?1:0;
+        e.buttons=buttonState;
+        e.actionButton=actionButton;
+        return e;
+    }
     public static String actionToString(int action){
         int kind=action&ACTION_MASK;
         if(kind==ACTION_POINTER_DOWN||kind==ACTION_POINTER_UP)return (kind==ACTION_POINTER_DOWN?"ACTION_POINTER_DOWN(":"ACTION_POINTER_UP(")+((action&ACTION_POINTER_INDEX_MASK)>>>ACTION_POINTER_INDEX_SHIFT)+")";

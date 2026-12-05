@@ -387,6 +387,13 @@ java.util.Collections.sort(order,new java.util.Comparator<View>(){public int com
     private void cancelTarget(MotionEvent event) {ArrayList<TouchTarget> old=new ArrayList<TouchTarget>(touchTargets);touchTargets.clear();if(event!=null)for(TouchTarget target:old)childEvent(target.child,event,target.bits,true);}
     final void shirazChildHidden(View child) {for(TouchTarget target:new ArrayList<TouchTarget>(touchTargets))if(target.child==child){touchTargets.remove(target);if(lastTouch!=null)childEvent(child,lastTouch,target.bits,true);}}
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
+        int source=event.getSource();
+        boolean pointerClass=source==0||(source&InputDevice.SOURCE_CLASS_POINTER)!=0;
+        if(!pointerClass){
+            View focused=getFocusedChild();
+            if(focused!=null&&focused.getVisibility()==VISIBLE&&focused.dispatchGenericMotionEvent(event))return true;
+            return super.dispatchGenericMotionEvent(event);
+        }
         ArrayList<View> order=orderedChildren();
         for(int i=order.size()-1;i>=0;i--){View child=order.get(i);
             float x=child.shirazLocalX(event.getX()+getScrollX()-child.getX(),event.getY()+getScrollY()-child.getY()),y=child.shirazLocalY(event.getX()+getScrollX()-child.getX(),event.getY()+getScrollY()-child.getY());

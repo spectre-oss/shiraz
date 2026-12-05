@@ -61,8 +61,10 @@ def main():
         '--disable-video-vulkan',
         '--enable-video-opengl',
         '--disable-audio',
-        '--disable-haptic',
-        '--disable-joystick',
+        '--enable-joystick',
+        '--enable-joystick-virtual',
+        '--enable-haptic',
+        '--disable-hidapi-libusb',
         '--disable-sensor',
         '--disable-libdecor',
     ]

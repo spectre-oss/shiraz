@@ -7,6 +7,7 @@
 #include "version.hpp"
 #include <jni.h>
 #include "shiraz/gpu.hpp"
+#include <algorithm>
 #include <limits>
 #include <iostream>
 #include <memory>
@@ -373,6 +374,58 @@ jstring committedText(JNIEnv* env, const std::string& input) {
     }
     return env->NewString(output, count);
 }
+
+jstring deviceLabelString(JNIEnv* env, const std::string& raw, const char* fallback) {
+    const std::string input = (raw.empty() && fallback) ? std::string(fallback) : raw;
+    jchar output[256];
+    jsize count = 0;
+    for (std::size_t at = 0; at < input.size() && count < 254;) {
+        unsigned first = static_cast<unsigned char>(input[at++]);
+        if (first < 0x80) {
+            output[count++] = jchar(first);
+            continue;
+        }
+        unsigned cp = first;
+        int extra = 0;
+        if (first >= 0xf0 && first <= 0xf4) {
+            extra = 3;
+            cp &= 7;
+        } else if (first >= 0xe0 && first <= 0xef) {
+            extra = 2;
+            cp &= 15;
+        } else if (first >= 0xc2 && first <= 0xdf) {
+            extra = 1;
+            cp &= 31;
+        } else {
+            output[count++] = jchar('?');
+            continue;
+        }
+        if (at + extra > input.size()) {
+            output[count++] = jchar('?');
+            break;
+        }
+        bool ok = true;
+        for (int next = 0; next < extra; ++next) {
+            unsigned byte = static_cast<unsigned char>(input[at++]);
+            if ((byte & 0xc0) != 0x80) {
+                ok = false;
+                break;
+            }
+            cp = (cp << 6) | (byte & 63);
+        }
+        if (!ok || (extra == 1 && cp < 0x80) || (extra == 2 && cp < 0x800) ||
+            (extra == 3 && cp < 0x10000) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+            output[count++] = jchar('?');
+        } else if (cp > 0xffff) {
+            cp -= 0x10000;
+            output[count++] = jchar(0xd800 + (cp >> 10));
+            output[count++] = jchar(0xdc00 + (cp & 1023));
+        } else {
+            output[count++] = jchar(cp);
+        }
+    }
+    return env->NewString(output, count);
+}
 } // namespace
 extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeSurface_presentDispatch(
     JNIEnv* env, jclass, jlong id, jint frames, jobject callback) {
@@ -408,9 +461,26 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeSurface_presentDispa
         focusMethod ? env->GetMethodID(type, "onWindowVisibility", "(Z)V") : nullptr;
     jmethodID locationMethod =
         visibilityMethod ? env->GetMethodID(type, "onTestLocation", "(DDF)V") : nullptr;
+    jmethodID gamepadDeviceMethod =
+        locationMethod ? env->GetMethodID(type, "onGamepadDevice",
+                                          "(IIIIZLjava/lang/String;Ljava/lang/String;Z)V")
+                       : nullptr;
+    jmethodID gamepadButtonMethod =
+        gamepadDeviceMethod ? env->GetMethodID(type, "onGamepadButton", "(IIIIIIJJ)V") : nullptr;
+    jmethodID gamepadMotionMethod =
+        gamepadButtonMethod ? env->GetMethodID(type, "onGamepadMotion", "(IFFFFFFFFJ)V") : nullptr;
+    jmethodID capturedPointerMethod =
+        gamepadMotionMethod ? env->GetMethodID(type, "onCapturedPointer", "(IFFFFIIJ)V") : nullptr;
+    jmethodID pointerCaptureChangedMethod =
+        capturedPointerMethod ? env->GetMethodID(type, "onPointerCaptureChanged", "(Z)V") : nullptr;
+    jmethodID mouseButtonMethod = pointerCaptureChangedMethod
+                                      ? env->GetMethodID(type, "onMouseButton", "(IFFIIJ)V")
+                                      : nullptr;
     env->DeleteLocalRef(type);
     if (!method || !pointerMethod || !touchMethod || !scrollMethod || !keyMethod || !textMethod ||
-        !preeditMethod || !focusMethod || !visibilityMethod || !locationMethod)
+        !preeditMethod || !focusMethod || !visibilityMethod || !locationMethod ||
+        !gamepadDeviceMethod || !gamepadButtonMethod || !gamepadMotionMethod ||
+        !capturedPointerMethod || !pointerCaptureChangedMethod || !mouseButtonMethod)
         return;
     jclass resizeType = env->FindClass("shiraz/runtime/NativeSurface$ResizeCallback");
     if (!resizeType)
@@ -446,6 +516,63 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeSurface_presentDispa
         std::cerr << "SHIRAZ_RUNTIME version=" << SHIRAZ_VERSION << "\n";
         shiraz::Surface initial(1, 1);
         refresh(initial);
+        shiraz::GameInputCallbacks gameInput;
+        gameInput.gamepadDevice = [&](const shiraz::GamepadDeviceInfo& info) {
+            jstring jname = deviceLabelString(env, info.name, "SDL Gamepad");
+            jstring jdesc = deviceLabelString(env, info.descriptor, "");
+            if (!jname || !jdesc) {
+                if (jname)
+                    env->DeleteLocalRef(jname);
+                if (jdesc)
+                    env->DeleteLocalRef(jdesc);
+                throw std::runtime_error("Cannot allocate Java gamepad strings");
+            }
+            env->CallVoidMethod(callback, gamepadDeviceMethod, jint(info.deviceId),
+                                jint(info.controllerNumber), jint(info.vendorId),
+                                jint(info.productId), jboolean(info.hasRumble), jname, jdesc,
+                                jboolean(info.added));
+            env->DeleteLocalRef(jname);
+            env->DeleteLocalRef(jdesc);
+            if (env->ExceptionCheck())
+                throw std::runtime_error("Java gamepad device callback failed");
+        };
+        gameInput.gamepadButton = [&](const shiraz::GamepadButtonEvent& event) {
+            env->CallVoidMethod(callback, gamepadButtonMethod, jint(event.deviceId),
+                                jint(event.source), jint(event.action), jint(event.keyCode),
+                                jint(event.scanCode), jint(event.flags), jlong(event.downTime),
+                                jlong(event.eventTime));
+            if (env->ExceptionCheck())
+                throw std::runtime_error("Java gamepad button callback failed");
+        };
+        gameInput.gamepadMotion = [&](const shiraz::GamepadMotionEvent& event) {
+            env->CallVoidMethod(callback, gamepadMotionMethod, jint(event.deviceId),
+                                jfloat(event.leftX), jfloat(event.leftY), jfloat(event.rightX),
+                                jfloat(event.rightY), jfloat(event.leftTrigger),
+                                jfloat(event.rightTrigger), jfloat(event.hatX), jfloat(event.hatY),
+                                jlong(event.time));
+            if (env->ExceptionCheck())
+                throw std::runtime_error("Java gamepad motion callback failed");
+        };
+        gameInput.capturedPointer = [&](const shiraz::CapturedPointerEvent& event) {
+            env->CallVoidMethod(callback, capturedPointerMethod, jint(event.action),
+                                jfloat(event.x), jfloat(event.y), jfloat(event.scrollX),
+                                jfloat(event.scrollY), jint(event.buttonState),
+                                jint(event.actionButton), jlong(event.time));
+            if (env->ExceptionCheck())
+                throw std::runtime_error("Java captured pointer callback failed");
+        };
+        gameInput.pointerCaptureChanged = [&](bool captured) {
+            env->CallVoidMethod(callback, pointerCaptureChangedMethod, jboolean(captured));
+            if (env->ExceptionCheck())
+                throw std::runtime_error("Java pointer capture change callback failed");
+        };
+        gameInput.mouseButton = [&](const shiraz::CapturedPointerEvent& event) {
+            env->CallVoidMethod(callback, mouseButtonMethod, jint(event.action), jfloat(event.x),
+                                jfloat(event.y), jint(event.buttonState), jint(event.actionButton),
+                                jlong(event.time));
+            if (env->ExceptionCheck())
+                throw std::runtime_error("Java mouse button callback failed");
+        };
         shiraz::present(
             initial, std::string("Shiraz ") + SHIRAZ_VERSION + " | Android activity", frames,
             [&](shiraz::Surface& image) {
@@ -543,7 +670,8 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeSurface_presentDispa
                 env->DeleteLocalRef(value);
                 if (env->ExceptionCheck())
                     throw std::runtime_error("Java composing-text callback failed");
-            });
+            },
+            gameInput);
     } catch (const std::exception& ex) {
         error(env, "java/lang/RuntimeException", ex.what());
     }
@@ -607,4 +735,20 @@ Java_shiraz_runtime_NativeSurface_requestTextInput(JNIEnv*, jclass, jboolean vis
 extern "C" JNIEXPORT jboolean JNICALL
 Java_shiraz_runtime_NativeSurface_usesWaylandTextInput(JNIEnv*, jclass) {
     return shiraz::uses_wayland_text_input() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_shiraz_runtime_NativeSurface_requestPointerCapture(JNIEnv*, jclass, jboolean captured) {
+    shiraz::request_pointer_capture(captured == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_shiraz_runtime_NativeSurface_requestGamepadRumble(
+    JNIEnv*, jclass, jint deviceId, jint lowFreq, jint highFreq, jint durationMs) {
+    if (durationMs < 0)
+        return JNI_FALSE;
+    const uint16_t lo = static_cast<uint16_t>(std::clamp<jint>(lowFreq, 0, 65535));
+    const uint16_t hi = static_cast<uint16_t>(std::clamp<jint>(highFreq, 0, 65535));
+    return shiraz::request_gamepad_rumble(deviceId, lo, hi, static_cast<uint32_t>(durationMs))
+               ? JNI_TRUE
+               : JNI_FALSE;
 }
