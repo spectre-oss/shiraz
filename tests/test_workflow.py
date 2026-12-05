@@ -88,6 +88,13 @@ class WorkflowTests(unittest.TestCase):
         for path in ['docs/jobs/1.md', 'docs/others/private.md', 'docs/new-guide.md']:
             self.assertIsNotNone(guard.unsafe(path, b'private notes'))
 
+    def test_vendored_color_profiles_require_exact_hash(self):
+        root = Path(__file__).resolve().parents[1]
+        for path in guard.VENDORED_COLOR_PROFILES:
+            self.assertIsNone(guard.unsafe(path, (root / path).read_bytes()))
+            self.assertIsNotNone(guard.unsafe(path, b'\x00tampered'))
+        self.assertIsNotNone(guard.unsafe('rust/other/test.icc', b'\x00random'))
+
 
 class GitHookTests(unittest.TestCase):
     def test_real_commit_versions_and_artifact_rejection(self):

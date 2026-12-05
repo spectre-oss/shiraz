@@ -74,8 +74,14 @@ const char* bionic_getprogname(void) {
     const char* package = getenv("SHIRAZ_PACKAGE");
     if (package && package[0] != '\0')
         return package;
+#if defined(__APPLE__)
+    const char* prog = getprogname();
+    if (prog && prog[0] != '\0')
+        return prog;
+#else
     if (program_invocation_short_name && program_invocation_short_name[0] != '\0')
         return program_invocation_short_name;
+#endif
     return "shiraz";
 }
 static const char* virtual_android_path(const char* path) {

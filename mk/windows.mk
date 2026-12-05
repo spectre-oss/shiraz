@@ -78,6 +78,9 @@ WINDOWS_SDL_LIBS = $(shell sdl2-config --libs 2>/dev/null | sed 's/-lmingw32//g;
 $(WINDOWS_OUT)/test-presentation.exe: tests/presentation.cpp native/presentation.cpp native/win32/d3d11_probe.cpp native/win32/gpu_stub.cpp include/shiraz/presentation.hpp include/shiraz/gamepad.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/live_input.hpp include/shiraz/win32/d3d11_probe.hpp $(WINDOWS_OUT)/.dir
 	$(WINDOWS_CXX) $(WINDOWS_CXXFLAGS) $(WINDOWS_SDL_CFLAGS) tests/presentation.cpp native/presentation.cpp native/win32/d3d11_probe.cpp native/win32/gpu_stub.cpp -o $@ $(WINDOWS_SDL_LIBS) -ld3d11 -ldxgi -luser32 -lkernel32 -pthread
 
+$(WINDOWS_OUT)/test-gamepad.exe: tests/gamepad.cpp native/presentation.cpp native/win32/d3d11_probe.cpp native/win32/gpu_stub.cpp include/shiraz/presentation.hpp include/shiraz/gamepad.hpp include/shiraz/sdl_keyboard.hpp include/shiraz/live_input.hpp include/shiraz/win32/d3d11_probe.hpp $(WINDOWS_OUT)/.dir
+	$(WINDOWS_CXX) $(WINDOWS_CXXFLAGS) $(WINDOWS_SDL_CFLAGS) tests/gamepad.cpp native/presentation.cpp native/win32/d3d11_probe.cpp native/win32/gpu_stub.cpp -o $@ $(WINDOWS_SDL_LIBS) -ld3d11 -ldxgi -luser32 -lkernel32 -pthread
+
 windows-build: $(WINDOWS_OUT)/shiraz-win32-host.dll $(WINDOWS_OUT)/test-win32-platform.exe $(WINDOWS_OUT)/libaaudio.dll $(WINDOWS_OUT)/test-ndk-aaudio.exe $(WINDOWS_OUT)/libOpenSLES.dll $(WINDOWS_OUT)/test-opensles.exe $(WINDOWS_OUT)/libvulkan.dll $(WINDOWS_OUT)/test-ndk-vulkan.exe $(WINDOWS_OUT)/libshiraz-win32-guest.dll $(WINDOWS_OUT)/test-win32-guest-elf.exe
 
 windows-check: windows-build
@@ -87,10 +90,11 @@ windows-check: windows-build
 	$(WINDOWS_OUT)/test-ndk-vulkan.exe
 	$(WINDOWS_OUT)/test-win32-guest-elf.exe
 
-windows-presentation-check: $(WINDOWS_OUT)/test-presentation.exe
+windows-presentation-check: $(WINDOWS_OUT)/test-presentation.exe $(WINDOWS_OUT)/test-gamepad.exe
 	@mkdir -p $(WINDOWS_OUT)/tmp
 	TMPDIR=$(WINDOWS_OUT)/tmp SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software $(WINDOWS_OUT)/test-presentation.exe
 	TMPDIR=$(WINDOWS_OUT)/tmp env -u SDL_VIDEODRIVER -u SDL_RENDER_DRIVER SHIRAZ_HOST_SDL_VIDEODRIVER=dummy SHIRAZ_HOST_SDL_RENDER_DRIVER=software $(WINDOWS_OUT)/test-presentation.exe
+	TMPDIR=$(WINDOWS_OUT)/tmp SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software $(WINDOWS_OUT)/test-gamepad.exe
 
 windows-app-bundle-check:
 	$(WINDOWS_PYTHON) -c "import sys, unittest; sys.path[:0]=['src','tests']; res=unittest.main(module='test_build_windows_app', argv=['unittest','-v'], exit=False); sys.exit(0 if res.result.wasSuccessful() else 1)"

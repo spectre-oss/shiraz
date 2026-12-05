@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Reject local artifacts and obvious credentials in the staged snapshot."""
 
+import hashlib
 import re
 import subprocess
 from pathlib import PurePosixPath
@@ -96,6 +97,19 @@ SECRET = re.compile(
 )
 
 
+VENDORED_COLOR_PROFILES = {
+    'rust/third_party/skia-rs/crates/skia-rs-core/tests/fixtures/display_p3.icc': (
+        'cb51de38e482ee974c0c76b9689e16aad04bad16e226fed2f30c842d15ff3a3d'
+    ),
+    'rust/third_party/skia-rs/crates/skia-rs-core/tests/fixtures/srgb.icc': (
+        'eddaf344b5edea13269e0d20055f335610e5e0b6e33e6e536f2701bc18c5f7d5'
+    ),
+    'rust/third_party/skia-rs/crates/skia-rs-pdf/assets/srgb-v2.icc': (
+        'eddaf344b5edea13269e0d20055f335610e5e0b6e33e6e536f2701bc18c5f7d5'
+    ),
+}
+
+
 def unsafe(path, data, mode='100644'):
     p = PurePosixPath(path)
     if mode not in ('100644', '100755'):
@@ -110,7 +124,17 @@ def unsafe(path, data, mode='100644'):
         return 'private/local-only path'
     if p.suffix.lower() in FORBIDDEN_SUFFIXES or '.so.' in p.name:
         return 'binary, credential, or generated artifact extension'
-    if len(data) > 1024 * 1024 or b'\0' in data or data.startswith((b'\x7fELF', b'PK\x03\x04')):
+    expected_icc = VENDORED_COLOR_PROFILES.get(path)
+    is_pinned_icc = (
+        expected_icc is not None
+        and len(data) <= 4096
+        and hashlib.sha256(data).hexdigest() == expected_icc
+    )
+    if (
+        len(data) > 1024 * 1024
+        or (b'\0' in data and not is_pinned_icc)
+        or data.startswith((b'\x7fELF', b'PK\x03\x04'))
+    ):
         return 'binary or oversized file'
     if SECRET.search(data):
         return 'possible credential (contents withheld)'
