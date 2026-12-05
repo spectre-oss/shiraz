@@ -837,6 +837,8 @@ MACOS_GUEST_SOURCES += native/darwin/guest/admission_return.cpp
 MACOS_GUEST_HEADERS += include/shiraz/darwin/guest/admission_return.hpp
 MACOS_GUEST_SOURCES += native/darwin/guest/admission_domain.cpp
 MACOS_GUEST_HEADERS += include/shiraz/darwin/guest/admission_domain.hpp
+MACOS_GUEST_SOURCES += native/darwin/guest/gdb_jit.cpp
+MACOS_GUEST_HEADERS += include/shiraz/darwin/guest/gdb_jit.hpp
 $(MACOS_OUT)/m5/elf-probe: tests/darwin/guest/elf_probe.cpp tests/darwin/guest/stack_entry.S $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
 	mkdir -p $(dir $@)
 	$(CXX) $(MACOS_GUEST_CPPFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/elf_probe.cpp tests/darwin/guest/stack_entry.S $(MACOS_GUEST_SOURCES) -o $@
@@ -1894,6 +1896,25 @@ macos-guest-procfs-memfd-sanitize-check: macos-guest-procfs-memfd-fixture $(MACO
 	$(MACOS_OUT)/m5/procfs-memfd-sanitized $(MACOS_GUEST_DEP_DIR)
 macos-guest-check: macos-guest-procfs-memfd-check macos-guest-procfs-memfd-sanitize-check
 macos-guest-extra-services-sanitize-check: macos-guest-procfs-memfd-sanitize-check
+
+.PHONY: macos-guest-gdb-jit-check macos-guest-gdb-jit-sanitize-check
+$(MACOS_OUT)/m5/gdb-jit-probe: tests/darwin/guest/gdb_jit_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/gdb_jit_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) -lz $(MACOS_GUEST_ICU_LIBS) -o $@
+macos-guest-gdb-jit-check: macos-guest-procfs-memfd-fixture $(MACOS_OUT)/m5/gdb-jit-probe
+	$(MACOS_OUT)/m5/gdb-jit-probe $(MACOS_GUEST_DEP_DIR)
+	cp $(MACOS_OUT)/m5/gdb-jit-probe $(MACOS_OUT)/m5/gdb-jit-probe-hardened.pending
+	mv $(MACOS_OUT)/m5/gdb-jit-probe-hardened.pending $(MACOS_OUT)/m5/gdb-jit-probe-hardened
+	codesign --force --sign - --options runtime --entitlements tests/darwin/guest/jit.entitlements $(MACOS_OUT)/m5/gdb-jit-probe-hardened
+	codesign --verify --strict $(MACOS_OUT)/m5/gdb-jit-probe-hardened
+	$(MACOS_OUT)/m5/gdb-jit-probe-hardened $(MACOS_GUEST_DEP_DIR)
+$(MACOS_OUT)/m5/gdb-jit-sanitized: tests/darwin/guest/gdb_jit_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/darwin/guest/gdb_jit_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) -lz $(MACOS_GUEST_ICU_LIBS) -o $@
+macos-guest-gdb-jit-sanitize-check: macos-guest-procfs-memfd-fixture $(MACOS_OUT)/m5/gdb-jit-sanitized
+	$(MACOS_OUT)/m5/gdb-jit-sanitized $(MACOS_GUEST_DEP_DIR)
+macos-guest-check: macos-guest-gdb-jit-check macos-guest-gdb-jit-sanitize-check
+macos-guest-extra-services-sanitize-check: macos-guest-gdb-jit-sanitize-check
 
 # IO lists are defined after the JNI target, so add binary128 rebuild inputs explicitly.
 $(MACOS_OUT)/libshiraz-guest.so: native/darwin/guest/quad.cpp include/shiraz/darwin/guest/quad.hpp native/darwin/guest/memory.cpp

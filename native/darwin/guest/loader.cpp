@@ -4,6 +4,9 @@
 #include "shiraz/darwin/guest/providers.hpp"
 #include "shiraz/darwin/guest/admission_domain.hpp"
 #include "shiraz/darwin/guest/closure.hpp"
+#if defined(__APPLE__)
+#include "shiraz/darwin/guest/gdb_jit.hpp"
+#endif
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -49,6 +52,9 @@ struct Loader::Module {
     bool global = false;
     enum class Status { Mapped, Bound, Initializing, Ready };
     Status status = Status::Mapped;
+#if defined(__APPLE__)
+    std::unique_ptr<GdbJitRegistration> gdb_jit;
+#endif
 };
 struct Loader::State {
     Providers providers;
@@ -433,6 +439,11 @@ Loader::Module* Loader::link(const std::filesystem::path& path, bool global) {
         for (auto& pair : values) {
             pair.first->image->seal();
             pair.first->status = Module::Status::Bound;
+#if defined(__APPLE__)
+            if (!pair.first->gdb_jit)
+                pair.first->gdb_jit = register_gdb_jit_module(
+                    pair.first->key, pair.first->image->elf(), pair.first->image->load_bias());
+#endif
         }
         std::shared_ptr<AdmissionDomain> candidate;
         std::vector<AdmissionDomain::ImageRegistration> registrations;
