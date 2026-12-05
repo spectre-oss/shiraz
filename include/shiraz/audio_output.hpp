@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "shiraz/audio.hpp"
+#include <atomic>
 #include <condition_variable>
+#include <cstdint>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -30,6 +33,8 @@ class Pool {
     std::unordered_map<int, std::shared_ptr<const Clip>> sounds_;
     std::size_t decodedSamples_ = 0;
     bool closed_ = false, failed_ = false;
+    std::shared_ptr<std::atomic<bool>> aliveToken_;
+    std::uint64_t leaseSlot_ = 0;
 #if defined(__APPLE__)
     AudioDevice* device_ = nullptr;
 #else

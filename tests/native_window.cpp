@@ -71,7 +71,7 @@ int main() {
     assert(ANativeWindow_setBuffersGeometry(w, 4, 4, 1) == 0);
     assert(ANativeWindow_getWidth(w) == 4);
     assert(shiraz::refresh_window_snapshot(w, image, revision) && image.width == 4 &&
-           image.height == 4 && image.pixels[0] == 0);
+           image.height == 4 && image.pixels[0] == 0x80ff4020); // last frame kept (no blank flash on resize)
     uint32_t host[16];
     for (int i = 0; i < 16; i++)
         host[i] = 0x10010203u + i * 0x01030507u;

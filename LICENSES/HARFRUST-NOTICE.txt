@@ -1,0 +1,13 @@
+HarfRust (Pure-Rust HarfBuzz Text Shaper)
+
+Shiraz Core's `skia-rs-text` crate (`rust/third_party/skia-rs/crates/skia-rs-text`)
+uses `harfrust` for OpenType text shaping (LTR/RTL, Arabic/Persian, kerning,
+and ligatures).
+
+Upstream project: harfrust
+Upstream URL:     https://github.com/harfbuzz/harfrust
+License:          MIT License
+
+Used as a Cargo dependency (`harfrust = "0.16"`). Retain upstream MIT copyright
+and permission notices with distributions. Does not imply endorsement by the
+HarfBuzz or HarfRust authors.

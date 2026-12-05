@@ -55,6 +55,11 @@ public class ViewConfiguration {
  public int getScaledPagingTouchSlop(){return 2*getScaledTouchSlop();}
  public int getScaledMinimumFlingVelocity(){return dp(50);}
  public int getScaledMaximumFlingVelocity(){return dp(8000);}
+ public int getScaledMinimumFlingVelocity(int inputDeviceId,int axis,int source){return getScaledMinimumFlingVelocity();}
+ public int getScaledMaximumFlingVelocity(int inputDeviceId,int axis,int source){return getScaledMaximumFlingVelocity();}
+ public int getScaledHandwritingSlop(){return dp(2);}
+ public int getScaledHandwritingGestureLineMargin(){return dp(16);}
+ public static int getTextCursorBlinkIntervalMillis(){return 500;}
  public int getScaledEdgeSlop(){return sized(12);}
  public int getScaledFadingEdgeLength(){return sized(12);}
  public int getScaledDoubleTapSlop(){return sized(100);}

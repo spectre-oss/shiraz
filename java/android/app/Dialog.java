@@ -50,8 +50,22 @@ public class Dialog implements DialogInterface,KeyEvent.Callback,Window.Callback
  public void onRestoreInstanceState(Bundle state){DialogOverlay.requireMain();if(state==null)throw new NullPointerException("state");Bundle hierarchy=state.getBundle("android:dialogHierarchy");if(hierarchy==null)return;dispatchOnCreate(state);window.restoreHierarchyState(hierarchy);if(state.getBoolean("android:dialogShowing"))show();}
  public void show(){DialogOverlay.requireMain();if(started){if(hidden){DialogOverlay.visible(this,true);hidden=false;}return;}create();if(content==null)throw new UnsupportedOperationException("Dialog requires a supported content View");canceled=false;onStart();try{DialogOverlay.add(this,content,params);started=true;hidden=false;keyState.reset();}catch(RuntimeException failure){onStop();throw failure;}final OnShowListener listener=showListener;if(listener!=null)handler.post(new Runnable(){public void run(){listener.onShow(Dialog.this);}});}
  public void hide(){DialogOverlay.requireMain();if(started&&!hidden){DialogOverlay.visible(this,false);hidden=true;}}
- /** Host-owned consent windows opt into Android dialog entrance motion. */
- public boolean shirazAnimateEntrance(){return false;}
+ /** Standard Android modal entrance motion unless explicitly disabled by windowAnimations=0 or @null style. */
+ public boolean shirazAnimateEntrance(){
+  if(window.shirazHasWindowAnimationsDisabled())return false;
+  android.util.TypedValue value=new android.util.TypedValue();
+  if(context.getTheme().resolveAttribute(0x010100ae,value,true)){
+   if(value.type==android.util.TypedValue.TYPE_NULL||value.type==android.util.TypedValue.TYPE_REFERENCE&&value.data==0)return false;
+   int animStyle=value.resourceId!=0?value.resourceId:value.type==android.util.TypedValue.TYPE_REFERENCE?value.data:0;
+   if(animStyle!=0){
+    try{
+     android.content.res.TypedArray a=context.obtainStyledAttributes(animStyle,new int[]{0x010100b4});
+     try{android.util.TypedValue tv=a.shirazPeekValue(0);if(tv!=null&&(tv.type==android.util.TypedValue.TYPE_NULL||(tv.type==android.util.TypedValue.TYPE_REFERENCE&&tv.data==0)||(a.hasValue(0)&&a.getResourceId(0,0)==0)))return false;}finally{a.recycle();}
+    }catch(RuntimeException ignored){}
+   }
+  }
+  return true;
+ }
  public boolean isShowing(){return started&&!hidden;}
  public void dismiss(){if(Looper.myLooper()!=Looper.getMainLooper()){handler.post(new Runnable(){public void run(){dismiss();}});return;}DialogOverlay.requireMain();if(!started)return;try{DialogOverlay.remove(this);}finally{started=false;hidden=false;keyState.reset();try{onStop();}finally{final OnDismissListener listener=dismissListener;if(listener!=null)handler.post(new Runnable(){public void run(){listener.onDismiss(Dialog.this);}});else if(dismissMessage!=null)Message.obtain(dismissMessage).sendToTarget();}}}
  public void cancel(){if(Looper.myLooper()!=Looper.getMainLooper()){handler.post(new Runnable(){public void run(){cancel();}});return;}DialogOverlay.requireMain();if(!canceled){canceled=true;final OnCancelListener listener=cancelListener;if(listener!=null)handler.post(new Runnable(){public void run(){listener.onCancel(Dialog.this);}});else if(cancelMessage!=null)Message.obtain(cancelMessage).sendToTarget();}dismiss();}

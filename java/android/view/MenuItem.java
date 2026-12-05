@@ -15,4 +15,11 @@ public interface MenuItem {
  interface OnMenuItemClickListener {boolean onMenuItemClick(MenuItem item);}
  int getItemId();int getGroupId();int getOrder();MenuItem setTitle(CharSequence title);MenuItem setTitle(int title);CharSequence getTitle();MenuItem setTitleCondensed(CharSequence title);CharSequence getTitleCondensed();MenuItem setIcon(Drawable icon);MenuItem setIcon(int icon);Drawable getIcon();
  MenuItem setIntent(Intent intent);Intent getIntent();MenuItem setCheckable(boolean checkable);boolean isCheckable();MenuItem setChecked(boolean checked);boolean isChecked();MenuItem setVisible(boolean visible);boolean isVisible();MenuItem setEnabled(boolean enabled);boolean isEnabled();boolean hasSubMenu();SubMenu getSubMenu();MenuItem setOnMenuItemClickListener(OnMenuItemClickListener listener);ContextMenu.ContextMenuInfo getMenuInfo();
+ default MenuItem setShortcut(char numericChar,char alphaChar){return this;}
+ default MenuItem setNumericShortcut(char numericChar){return this;}
+ default MenuItem setNumericShortcut(char numericChar,int numericModifiers){return setNumericShortcut(numericChar);}
+ default char getNumericShortcut(){return 0;}
+ default MenuItem setAlphabeticShortcut(char alphaChar){return this;}
+ default MenuItem setAlphabeticShortcut(char alphaChar,int alphaModifiers){return setAlphabeticShortcut(alphaChar);}
+ default char getAlphabeticShortcut(){return 0;}
 }

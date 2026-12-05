@@ -42,4 +42,5 @@ public class AutoCompleteTextView extends EditText implements Filter.FilterListe
  public boolean isPopupShowing(){return false;}
  public void dismissDropDown(){}
  public void showDropDown(){}
+ public void refreshAutoCompleteResults(){if(!blocking&&filter!=null){if(enoughToFilter())performFiltering(getText(),0);else{dismissDropDown();filter.filter(null);}}}
 }

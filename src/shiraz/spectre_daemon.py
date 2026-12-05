@@ -36,11 +36,13 @@ from .aot_cache import (
     collect_warm_files,
     ensure_app_aot,
     ensure_boot_and_framework_aot,
+    ensure_warm_pool_aot,
     framework_aot_ready,
 )
 from .apk import FormatError, inspect_apk
 from .app_icon import extract_icon, resolve_label
 from .host_session import HostSession
+from .nix_env import ensure_nix_runtime_env
 from .package_registry import PackageRegistry
 from .runtime import ROOT
 from .warm_pool import WarmArtPool
@@ -532,6 +534,90 @@ def uninstall_app(
 
 
 _LABEL_CACHE: Dict[Tuple[str, str], str] = {}
+_DISK_LABEL_LOADED: set[str] = set()
+_GPU_BOOST_LOCK = threading.Lock()
+_GPU_BOOST_STATE: Dict[Path, Tuple[str, int]] = {}
+
+
+def _labels_cache_path(env: Optional[Dict[str, str]] = None) -> Path:
+    return xdg_cache_home(env) / 'shiraz' / 'labels.json'
+
+
+def _load_disk_label_cache(env: Optional[Dict[str, str]] = None) -> None:
+    path = _labels_cache_path(env)
+    key = str(path)
+    if key in _DISK_LABEL_LOADED:
+        return
+    _DISK_LABEL_LOADED.add(key)
+    try:
+        if path.is_file() and not path.is_symlink():
+            raw = json.loads(path.read_text(encoding='utf-8'))
+            if isinstance(raw, dict):
+                for entry_key, val in raw.items():
+                    if isinstance(entry_key, str) and ':' in entry_key and isinstance(val, str):
+                        pkg, sha = entry_key.split(':', 1)
+                        _LABEL_CACHE.setdefault((pkg, sha), val)
+    except (OSError, ValueError):
+        pass
+
+
+def _save_disk_label_cache(env: Optional[Dict[str, str]] = None) -> None:
+    path = _labels_cache_path(env)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        payload = {f'{pkg}:{sha}': label for (pkg, sha), label in _LABEL_CACHE.items()}
+        tmp = path.with_name(f'.{path.name}.tmp.{os.getpid()}')
+        tmp.write_text(json.dumps(payload, sort_keys=True) + '\n', encoding='utf-8')
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _boost_gpu_freq(duration: float = 2.5) -> bool:
+    """Temporarily raise writable mobile GPU devfreq min_freq during app launch."""
+    devfreq_root = Path('/sys/class/devfreq')
+    if not devfreq_root.is_dir():
+        return False
+    boosted = False
+    try:
+        for entry in devfreq_root.iterdir():
+            if 'gpu' not in entry.name.lower():
+                continue
+            min_p = entry / 'min_freq'
+            max_p = entry / 'max_freq'
+            if not (min_p.is_file() and max_p.is_file() and os.access(min_p, os.W_OK)):
+                continue
+            max_val = max_p.read_text(encoding='ascii', errors='ignore').strip()
+            cur_val = min_p.read_text(encoding='ascii', errors='ignore').strip()
+            if not (max_val.isdigit() and cur_val.isdigit()):
+                continue
+            with _GPU_BOOST_LOCK:
+                prev = _GPU_BOOST_STATE.get(min_p)
+                orig_val = prev[0] if prev is not None else cur_val
+                gen = (prev[1] + 1) if prev is not None else 1
+                _GPU_BOOST_STATE[min_p] = (orig_val, gen)
+            if cur_val != max_val:
+                min_p.write_text(max_val + '\n', encoding='ascii')
+            boosted = True
+
+            def _restore(path: Path = min_p, expected_gen: int = gen) -> None:
+                with _GPU_BOOST_LOCK:
+                    state = _GPU_BOOST_STATE.get(path)
+                    if state is None or state[1] != expected_gen:
+                        return
+                    orig_freq = state[0]
+                    del _GPU_BOOST_STATE[path]
+                try:
+                    path.write_text(orig_freq + '\n', encoding='ascii')
+                except OSError:
+                    pass
+
+            timer = threading.Timer(duration, _restore)
+            timer.daemon = True
+            timer.start()
+    except OSError:
+        return boosted
+    return boosted
 
 
 def list_installed_apps(
@@ -547,11 +633,14 @@ def list_installed_apps(
     out: List[Dict[str, object]] = []
     if not (reg_dir / 'registry.sqlite').is_file():
         return out
+    _load_disk_label_cache(env)
     reg = PackageRegistry(reg_dir)
     with reg.connect() as db:
         rows = db.execute(
             'SELECT package, sha256, manifest FROM packages ORDER BY package'
         ).fetchall()
+    fw_ready = framework_aot_ready(cache)
+    cache_dirty = False
     for row in rows:
         pkg = row['package']
         sha256 = row['sha256']
@@ -571,6 +660,7 @@ def list_installed_apps(
                 except Exception:
                     label = pkg
                 _LABEL_CACHE[cache_key] = str(label)
+                cache_dirty = True
         out.append(
             {
                 'package': pkg,
@@ -578,10 +668,12 @@ def list_installed_apps(
                 'desktop_id': f'{pkg}.Shiraz.desktop',
                 'version': version_name,
                 'apk_sha256': sha256,
-                'aot_compiled': app_aot_ready(sha256, cache),
+                'aot_compiled': app_aot_ready(sha256, cache, _framework_ready=fw_ready),
                 'running': pkg in running,
             }
         )
+    if cache_dirty:
+        _save_disk_label_cache(env)
     out.sort(key=lambda item: str(item['label']).lower())
     return out
 
@@ -698,7 +790,7 @@ class ShirazDaemon:
         self.error_message = ''
         self.last_launch_ms: Optional[int] = None
         self.warmer = MemoryWarmer()
-        self.warm_pool = WarmArtPool(aot_dir=self.aot_root)
+        self.warm_pool = WarmArtPool(aot_dir=self.aot_root, on_ready=self._publish_status)
         self.session: Optional[HostSession] = None
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
@@ -748,11 +840,13 @@ class ShirazDaemon:
         os.replace(tmp, self.status_path)
 
     def _run_optimization(self) -> None:
+        ensure_nix_runtime_env(os.environ, root=ROOT)
         with self._lock:
             self.state = 'warming'
             self.error_message = ''
         self._publish_status()
         try:
+            compiled_or_extracted = False
             # 1. Immediately warm existing ART/native/framework files so first launch is fast right away.
             if self.prewarm_memory:
                 self.warmer.warm(collect_warm_files(self.aot_root))
@@ -760,12 +854,21 @@ class ShirazDaemon:
             else:
                 self.warmer.release()
 
-            # 2. Ensure shared AOT boot image + shiraz-framework.odex + installed app .odex files,
-            #    plus warm inspect_apk binary caches and pre-extract native app_lib/*.so so the
-            #    very first tap skips ZIP extraction and APK parsing completely.
+            # 2. Ensure shared AOT boot image + shiraz-framework.odex + warm-pool odex, then
+            #    boot the standby ART VM immediately before per-app loops so launches are warm ASAP.
             if self.aot_enabled and not self._stop_event.is_set():
-                ensure_boot_and_framework_aot(self.aot_root)
+                boot_res = ensure_boot_and_framework_aot(self.aot_root)
+                if boot_res.get('boot_compiled') or boot_res.get('framework_compiled'):
+                    compiled_or_extracted = True
+                try:
+                    wp_res = ensure_warm_pool_aot(self.aot_root)
+                    if wp_res.get('compiled'):
+                        compiled_or_extracted = True
+                except Exception:
+                    pass
                 self._publish_status()
+                if (self.prewarm_memory or self.aot_enabled) and not self._stop_event.is_set():
+                    self.warm_pool.ensure_standby_async()
                 reg = PackageRegistry(self.registry_dir)
                 prev_fast = os.environ.get('SHIRAZ_FAST_INSPECT')
                 os.environ['SHIRAZ_FAST_INSPECT'] = '1'
@@ -809,8 +912,10 @@ class ShirazDaemon:
                                         shutil.rmtree(app_lib)
                                     extract_native(apk, app_lib, target_arch)
                                     stamp.write_text(expected + '\n', encoding='ascii')
+                                    compiled_or_extracted = True
                             if not app_aot_ready(sha, self.aot_root):
                                 ensure_app_aot(apk, sha, cache_root=self.aot_root)
+                                compiled_or_extracted = True
                                 write_desktop_entry(
                                     pkg,
                                     str(app['label']),
@@ -826,12 +931,11 @@ class ShirazDaemon:
                     else:
                         os.environ['SHIRAZ_FAST_INSPECT'] = prev_fast
 
-            # 3. Re-warm page cache to include newly generated AOT boot.art/oat/odex files.
-            if self.prewarm_memory and not self._stop_event.is_set():
+            # 3. Re-warm page cache if new AOT/app_lib artifacts were generated.
+            if self.prewarm_memory and compiled_or_extracted and not self._stop_event.is_set():
                 self.warmer.warm(collect_warm_files(self.aot_root))
 
-            # 4. Boot one pre-warmed standby ART VM (Zygote-style) so cold app launches
-            #    skip dalvikvm boot, boot.art/framework loading, and native library dlopen.
+            # 4. Ensure standby ART VM is running (covers prewarm-only mode when aot_enabled=False).
             if (self.prewarm_memory or self.aot_enabled) and not self._stop_event.is_set():
                 self.warm_pool.ensure_standby_async()
 
@@ -964,6 +1068,7 @@ class ShirazDaemon:
         if self.dbus_address:
             launch_env['DBUS_SESSION_BUS_ADDRESS'] = self.dbus_address
 
+        _boost_gpu_freq(2.5)
         t0 = time.monotonic()
         with self._lock:
             for k, v in launch_env.items():
@@ -996,7 +1101,7 @@ class ShirazDaemon:
         launch_ms = int((time.monotonic() - t0) * 1000)
         with self._lock:
             self.last_launch_ms = launch_ms
-        self._publish_status()
+        threading.Thread(target=self._publish_status, name='shiraz-status-pub', daemon=True).start()
         return {
             'ok': True,
             'package': package,
@@ -1128,6 +1233,7 @@ class ShirazDaemon:
                 pass
 
     def serve_forever(self) -> int:
+        ensure_nix_runtime_env(os.environ, root=ROOT)
         ensure_mime_apk_handler()
         self.registry_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.session = HostSession(self.registry_dir)
@@ -1254,6 +1360,7 @@ def ensure_daemon_running(
         except OSError:
             pass
     spawn_env = dict(os.environ if env is None else env)
+    ensure_nix_runtime_env(spawn_env, root=ROOT)
     spawn_env['PYTHONPATH'] = str(ROOT / 'src') + (
         ':' + spawn_env['PYTHONPATH'] if spawn_env.get('PYTHONPATH') else ''
     )

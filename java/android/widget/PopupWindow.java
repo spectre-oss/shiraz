@@ -12,7 +12,7 @@ import shiraz.runtime.PopupPlacement;
 import java.util.ArrayList;
 
 /** Anchored windows composed inside Shiraz's logical application display.
- * Animation/elevation metadata is retained; animated transitions and shadows are not rendered.
+ * Elevation metadata is retained; entrance animations apply alpha, scale, and pivot translation.
  * No separate system window, virtual keyboard, or parent-scroll negotiation is provided.
  */
 public class PopupWindow {
@@ -28,9 +28,20 @@ public class PopupWindow {
  private boolean focusable,touchable=true,outsideTouchable,clipping=true,overlap,showing,dropdown,above,touchModal=true;
  private Drawable background;private OnDismissListener dismiss;private View.OnTouchListener interceptor;
  private final Rect bounds=new Rect();private float elevation;
+ private android.transition.Transition enterTransition,exitTransition;
+ private Rect epicenterBounds;
+ private boolean entrancePending,startingEntrance,enterTransitionRequested;
+ private float entranceAlpha=1f,entranceScaleX=1f,entranceScaleY=1f,entranceTransY,entrancePivotX,entrancePivotY;
+ private android.animation.ValueAnimator entranceAnimator;
  private final View.OnAttachStateChangeListener attachment=new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){}public void onViewDetachedFromWindow(View v){dismiss();}};
  public PopupWindow(){}public PopupWindow(Context c){this(c,null);}public PopupWindow(Context c,AttributeSet a){this(c,a,0);}public PopupWindow(Context c,AttributeSet a,int s){this(c,a,s,0);}
- public PopupWindow(Context c,AttributeSet a,int s,int r){shiraz.runtime.XmlAttributes attrs=new shiraz.runtime.XmlAttributes(c,a,s,r);background=attrs.drawable("popupBackground");overlap=attrs.bool("overlapAnchor",false);}
+ public PopupWindow(Context c,AttributeSet a,int s,int r){
+  shiraz.runtime.XmlAttributes attrs=new shiraz.runtime.XmlAttributes(c,a,s,r);background=attrs.drawable("popupBackground");overlap=attrs.bool("overlapAnchor",false);
+  try{float elev=attrs.dimensionFloat("popupElevation",0f);if(Float.isFinite(elev)&&elev>=0f)elevation=elev;}catch(RuntimeException ignored){}
+  try{shiraz.runtime.BinaryXml.Value animRaw=attrs.raw("popupAnimationStyle");if(animRaw!=null&&(animRaw.type==android.util.TypedValue.TYPE_NULL||(animRaw.type==android.util.TypedValue.TYPE_REFERENCE&&animRaw.data==0)))animation=0;else animation=attrs.reference("popupAnimationStyle",-1);}catch(RuntimeException ignored){}
+  try{int enterId=attrs.reference("popupEnterTransition",0);enterTransitionRequested=enterId!=0;if(enterId!=0&&c!=null)enterTransition=android.transition.TransitionInflater.from(c).inflateTransition(enterId);}catch(RuntimeException ignored){}
+  try{int exitId=attrs.reference("popupExitTransition",0);if(exitId!=0&&c!=null)exitTransition=android.transition.TransitionInflater.from(c).inflateTransition(exitId);}catch(RuntimeException ignored){}
+ }
  public PopupWindow(View v){this(v,-2,-2);}public PopupWindow(int w,int h){setWidth(w);setHeight(h);}public PopupWindow(View v,int w,int h){this(v,w,h,false);}public PopupWindow(View v,int w,int h,boolean f){this(w,h);content=v;focusable=f;}
  public View getContentView(){return content;}public void setContentView(View v){if(!showing)content=v;}
  public int getWidth(){return width;}public void setWidth(int v){if(v< -2||v>8192)throw new IllegalArgumentException("Popup width");width=v;}
@@ -42,29 +53,102 @@ public class PopupWindow {
  public boolean isClippingEnabled(){return clipping;}public void setClippingEnabled(boolean v){clipping=v;}
  public void setIsClippedToScreen(boolean v){clipping=v;}public boolean isClippedToScreen(){return clipping;}public void setClipToScreenEnabled(boolean v){clipping=v;}
  public void setOverlapAnchor(boolean v){overlap=v;}public boolean getOverlapAnchor(){return overlap;}
- public void setEpicenterBounds(Rect bounds){}
- public Rect getEpicenterBounds(){return null;}
+ public void setEpicenterBounds(Rect bounds){epicenterBounds=bounds==null?null:new Rect(bounds);}
+ public Rect getEpicenterBounds(){return epicenterBounds==null?null:new Rect(epicenterBounds);}
  public void setTouchModal(boolean value){touchModal=value;}
  public boolean isTouchModal(){return touchModal;}
  public void setInputMethodMode(int v){if(v<0||v>2)throw new IllegalArgumentException("Input mode");inputMode=v;}public int getInputMethodMode(){return inputMode;}
  public void setSoftInputMode(int v){softInputMode=v;}public int getSoftInputMode(){return softInputMode;}
  public void setWindowLayoutType(int v){windowType=v;}public int getWindowLayoutType(){return windowType;}
  public void setAnimationStyle(int v){animation=v;}public int getAnimationStyle(){return animation;}
- public void setEnterTransition(android.transition.Transition transition){}
- public void setExitTransition(android.transition.Transition transition){}
- public android.transition.Transition getEnterTransition(){return null;}
- public android.transition.Transition getExitTransition(){return null;}
- public void setElevation(float v){if(!Float.isFinite(v)||v<0)throw new IllegalArgumentException("Elevation");elevation=v;}public float getElevation(){return elevation;}
+ public void setEnterTransition(android.transition.Transition transition){enterTransition=transition;enterTransitionRequested=transition!=null;}
+ public void setExitTransition(android.transition.Transition transition){exitTransition=transition;}
+ public android.transition.Transition getEnterTransition(){return enterTransition;}
+ public android.transition.Transition getExitTransition(){return exitTransition;}
+ public void setElevation(float v){if(!Float.isFinite(v)||v<0)throw new IllegalArgumentException("Elevation");elevation=v;if(decor!=null)decor.setElevation(v);}public float getElevation(){return elevation;}
  public void setBackgroundDrawable(Drawable v){background=v;if(decor!=null)decor.setBackground(v);}public Drawable getBackground(){return background;}
  public void setTouchInterceptor(View.OnTouchListener v){interceptor=v;}public void setOnDismissListener(OnDismissListener v){dismiss=v;}
  public void showAsDropDown(View v){showAsDropDown(v,0,0);}public void showAsDropDown(View v,int x,int y){showAsDropDown(v,x,y,Gravity.START);}public void showAsDropDown(View v,int x,int y,int g){show(v,x,y,g,true);}
  public void showAtLocation(View parent,int g,int x,int y){show(parent,x,y,g,false);}
+ private boolean shouldAnimateEntrance(){
+  if(!android.animation.ValueAnimator.areAnimatorsEnabled())return false;
+  if(animation==0&&enterTransition==null&&!enterTransitionRequested)return false;
+  if(animation>0&&enterTransition==null&&!enterTransitionRequested&&decor!=null){
+   try{
+    android.content.res.TypedArray a=decor.getContext().obtainStyledAttributes(animation,new int[]{0x010100b4});
+    try{
+     android.util.TypedValue tv=a.shirazPeekValue(0);
+     if(tv!=null&&(tv.type==android.util.TypedValue.TYPE_NULL||(tv.type==android.util.TypedValue.TYPE_REFERENCE&&tv.data==0)||(a.hasValue(0)&&a.getResourceId(0,0)==0)))return false;
+    }finally{a.recycle();}
+   }catch(RuntimeException ignored){}
+  }
+  return true;
+ }
+ private void stopEntrance(){
+  android.animation.ValueAnimator animator=entranceAnimator;
+  entranceAnimator=null;entrancePending=false;
+  entranceAlpha=1f;entranceScaleX=1f;entranceScaleY=1f;entranceTransY=0f;
+  if(animator!=null)animator.cancel();
+ }
+ private void computeEntrancePivot(){
+  float maxW=Math.max(0f,bounds.width()),maxH=Math.max(0f,bounds.height());
+  if(epicenterBounds!=null){
+   entrancePivotX=Math.max(0f,Math.min(maxW,epicenterBounds.centerX()-bounds.left));
+   entrancePivotY=Math.max(0f,Math.min(maxH,epicenterBounds.centerY()-bounds.top));
+   return;
+  }
+  if(dropdown){
+   Rect aBounds=anchorBounds(anchor);
+   int absH=Gravity.getAbsoluteGravity(gravity,anchor.getLayoutDirection())&Gravity.HORIZONTAL_GRAVITY_MASK;
+   if(absH==Gravity.RIGHT)entrancePivotX=maxW;
+   else if(absH==Gravity.LEFT&&aBounds.left>=bounds.left&&aBounds.right<=bounds.right)entrancePivotX=0f;
+   else entrancePivotX=Math.max(0f,Math.min(maxW,aBounds.centerX()-bounds.left));
+   entrancePivotY=above?maxH:0f;
+   return;
+  }
+  entrancePivotX=maxW/2f;
+  int absV=Gravity.getAbsoluteGravity(gravity,anchor.getLayoutDirection())&Gravity.VERTICAL_GRAVITY_MASK;
+  entrancePivotY=absV==Gravity.BOTTOM?maxH:maxH/2f;
+ }
+ private void startEntrance(){
+  if(!entrancePending)return;entrancePending=false;
+  if(!shouldAnimateEntrance()||decor==null)return;
+  float density=decor.getResources()!=null&&decor.getResources().getDisplayMetrics()!=null?decor.getResources().getDisplayMetrics().density:1f;
+  final float travel=Math.min(bounds.height()*0.08f,6f*density);
+  final int absV=Gravity.getAbsoluteGravity(gravity,anchor.getLayoutDirection())&Gravity.VERTICAL_GRAVITY_MASK;
+  final float startTransY=dropdown?(above?travel:-travel):(absV==Gravity.BOTTOM?travel:0f);
+  final android.animation.ValueAnimator animator=android.animation.ValueAnimator.ofFloat(0f,1f);
+  entranceAnimator=animator;
+  animator.setDuration(180);animator.setInterpolator(null);
+  animator.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener(){
+   public void onAnimationUpdate(android.animation.ValueAnimator value){
+    float t=value.getAnimatedFraction();
+    float aT=Math.min(1f,t*180f/120f),aRem=1f-aT;
+    entranceAlpha=1f-aRem*aRem*aRem;
+    float sRem=1f-t,eased=1f-sRem*sRem*sRem*sRem*sRem;
+    entranceScaleX=0.88f+0.12f*eased;
+    entranceScaleY=0.72f+0.28f*eased;
+    entranceTransY=startTransY*(1f-eased);
+    if(!startingEntrance)revision++;
+   }
+  });
+  animator.addListener(new android.animation.AnimatorListenerAdapter(){
+   public void onAnimationEnd(android.animation.Animator anim){
+    if(entranceAnimator==anim){
+     entranceAnimator=null;entranceAlpha=1f;entranceScaleX=1f;entranceScaleY=1f;entranceTransY=0f;
+     if(!startingEntrance)revision++;
+    }
+   }
+  });
+  startingEntrance=true;
+  try{animator.start();}finally{startingEntrance=false;}
+ }
  private void show(View v,int x,int y,int g,boolean drop){
   DialogOverlay.requireMain();if(showing)return;if(clearing)throw new IllegalStateException("Popup during teardown");if(v==null||!v.isAttachedToWindow())throw new IllegalStateException("Popup anchor is detached");if(content==null)throw new IllegalStateException("Popup has no content");if(content.getParent()!=null)throw new IllegalStateException("Popup content already has a parent");if(windows.size()>=32)throw new IllegalStateException("Popup window limit");
-  anchor=v;xOffset=x;yOffset=y;gravity=g;dropdown=drop;decor=new FrameLayout(content.getContext());decor.setBackground(background);decor.addView(content,new FrameLayout.LayoutParams(-1,-1));observer=ViewTreeObserver.shirazCreateWindowObserver();decor.shirazAttachTree(observer);decor.shirazSetTouchMode(touchMode);anchor.addOnAttachStateChangeListener(attachment);showing=true;windows.add(this);revision++;
+  stopEntrance();anchor=v;xOffset=x;yOffset=y;gravity=g;dropdown=drop;decor=new FrameLayout(content.getContext());decor.setBackground(background);decor.setElevation(elevation);decor.addView(content,new FrameLayout.LayoutParams(-1,-1));observer=ViewTreeObserver.shirazCreateWindowObserver();decor.shirazAttachTree(observer);decor.shirazSetTouchMode(touchMode);anchor.addOnAttachStateChangeListener(attachment);showing=true;entrancePending=shouldAnimateEntrance();windows.add(this);revision++;
  }
  public void dismiss(){
-  DialogOverlay.requireMain();if(!showing)return;showing=false;windows.remove(this);revision++;anchor.removeOnAttachStateChangeListener(attachment);
+  DialogOverlay.requireMain();if(!showing)return;stopEntrance();showing=false;windows.remove(this);revision++;anchor.removeOnAttachStateChangeListener(attachment);
   try{if(capture==this){capture=null;send(MotionEvent.ACTION_CANCEL,0,0,0x1002,android.os.SystemClock.uptimeMillis());}for(java.util.Map.Entry<Integer,PopupWindow> e:keys.entrySet())if(e.getValue()==this)e.setValue(null);}
   finally{try{decor.shirazSetWindowFocus(false);decor.shirazDetachTree();decor.removeView(content);observer.shirazKill();}finally{decor=null;observer=null;anchor=null;}}
   if(dismiss!=null)dismiss.onDismiss();
@@ -83,6 +167,7 @@ public class PopupWindow {
   if(dropdown){PopupPlacement.Result p=PopupPlacement.dropdown(anchorBounds(anchor),new Rect(0,0,w,h),mw,mh,xOffset,yOffset,gravity,anchor.getLayoutDirection(),overlap,clipping);next=p.bounds;above=p.above;}
   else{next=new Rect();Gravity.apply(gravity,mw,mh,new Rect(0,0,w,h),next,anchor.getLayoutDirection());next.offset(xOffset,yOffset);if(clipping){int cw=Math.min(mw,w),ch=Math.min(mh,h);int x=Math.max(0,Math.min(next.left,w-cw)),y=Math.max(0,Math.min(next.top,h-ch));next.set(x,y,x+cw,y+ch);}}
   if(measure||!bounds.equals(next)){bounds.set(next);if(decor.getMeasuredWidth()!=bounds.width()||decor.getMeasuredHeight()!=bounds.height())decor.measure(View.MeasureSpec.makeMeasureSpec(bounds.width(),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(bounds.height(),View.MeasureSpec.EXACTLY));observer.shirazSetWindowOrigin(bounds.left,bounds.top);decor.layout(0,0,bounds.width(),bounds.height());observer.dispatchOnGlobalLayout();revision++;}
+  if(decor!=null){computeEntrancePivot();startEntrance();}
  }
  private void send(MotionEvent incoming){MotionEvent e=MotionEvent.obtain(incoming);e.offsetLocation(-bounds.left,-bounds.top);try{if(interceptor==null||!interceptor.onTouch(decor,e))if(decor!=null)decor.dispatchTouchEvent(e);}finally{e.recycle();}}
  private void send(int action,float x,float y,int source,long time){MotionEvent e=MotionEvent.shirazObtain(down,time,action,x-bounds.left,y-bounds.top,source);try{if(interceptor==null||!interceptor.onTouch(decor,e))if(decor!=null)decor.dispatchTouchEvent(e);}finally{e.recycle();}}
@@ -106,7 +191,7 @@ public class PopupWindow {
  }
  public static long shirazRevision(int w,int h){DialogOverlay.requireMain();if(w<=0||h<=0||w>8192||h>8192||(long)w*h>16*1024*1024)throw new IllegalArgumentException("Popup viewport");for(PopupWindow p:snapshot())if(p.showing){p.layout(w,h);if(p.showing&&p.decor.shirazIsInvalidated())revision++;}viewportWidth=w;viewportHeight=h;return revision;}
  public static boolean shirazPrepare(){long before=revision;boolean proceed=true;for(PopupWindow p:snapshot())if(p.showing&&p.observer.dispatchOnPreDraw()){p.decor.invalidate();proceed=false;}if(before!=revision)proceed=false;return proceed;}
- public static void shirazDraw(Canvas canvas){for(PopupWindow p:snapshot())if(p.showing){p.observer.dispatchOnDraw();if(!p.showing)continue;int save=canvas.save();try{canvas.translate(p.bounds.left,p.bounds.top);canvas.clipRect(0,0,p.bounds.width(),p.bounds.height());p.decor.shirazDrawWithAlpha(canvas);}finally{canvas.restoreToCount(save);}}}
+ public static void shirazDraw(Canvas canvas){for(PopupWindow p:snapshot())if(p.showing){p.observer.dispatchOnDraw();if(!p.showing)continue;int save=canvas.save();try{canvas.translate(p.bounds.left,p.bounds.top+p.entranceTransY);if(p.entranceScaleX!=1f||p.entranceScaleY!=1f){canvas.translate(p.entrancePivotX,p.entrancePivotY);canvas.scale(p.entranceScaleX,p.entranceScaleY);canvas.translate(-p.entrancePivotX,-p.entrancePivotY);}if(p.entranceAlpha<1f){int layerAlpha=Math.max(0,Math.min(255,Math.round(p.entranceAlpha*255f)));float pad=p.decor.getZ()>0?Math.max(32f,p.decor.getZ()*3f):0f;canvas.saveLayerAlpha(new android.graphics.RectF(-pad,-pad,p.bounds.width()+pad,p.bounds.height()+pad),layerAlpha);}p.decor.shirazDrawShadow(canvas);canvas.clipRect(0,0,p.bounds.width(),p.bounds.height());p.decor.shirazDrawWithAlpha(canvas);}finally{canvas.restoreToCount(save);}}}
  public static boolean shirazPointer(int action,float x,float y,int source,long time,int w,int h){MotionEvent event=MotionEvent.shirazObtain(action==MotionEvent.ACTION_DOWN?time:down,time,action,x,y,source);try{return shirazPointer(event,w,h);}finally{event.recycle();}}
  public static boolean shirazPointer(MotionEvent incoming,int w,int h){int action=incoming.getActionMasked();float x=incoming.getX(),y=incoming.getY();long time=incoming.getEventTime();
   if(action==MotionEvent.ACTION_DOWN){capture=null;pointer=false;down=time;PopupWindow[] candidates=snapshot();for(int i=candidates.length-1;i>=0;i--){PopupWindow p=candidates[i];if(!p.showing)continue;p.layout(w,h);if(!p.showing||!p.touchable)continue;boolean inside=p.bounds.contains((int)x,(int)y);if(inside){capture=p;pointer=true;if("1".equals(System.getenv("SHIRAZ_TRACE_INPUT"))){System.err.println("SHIRAZ_POPUP_HIT inside focusable="+p.focusable+" touchModal="+p.touchModal+" bounds="+p.bounds.flattenToString());if("1".equals(System.getenv("SHIRAZ_DUMP_VIEWS"))){System.err.println("SHIRAZ_POPUP_TREE_BEGIN");shiraz.runtime.ViewDiagnostics.dump(p.decor,System.err);System.err.println("SHIRAZ_POPUP_TREE_END");}}break;}if("1".equals(System.getenv("SHIRAZ_TRACE_INPUT")))System.err.println("SHIRAZ_POPUP_OUTSIDE focusable="+p.focusable+" touchModal="+p.touchModal+" outsideTouchable="+p.outsideTouchable+" bounds="+p.bounds.flattenToString());if(p.outsideTouchable||(p.touchModal&&p.focusable))p.dismiss();if(p.touchModal&&p.focusable&&!(p.bounds.top>h/2&&y<p.bounds.top)){pointer=true;break;}}}

@@ -26,6 +26,13 @@ public class DateUtils {
         String value=java.text.NumberFormat.getIntegerInstance().format(count)+" "+name+(count==1?"":"s");
         return time<=now?value+" ago":"in "+value;
     }
+    public static CharSequence getRelativeDateTimeString(Context c, long time, long minResolution, long transitionResolution, int flags) {
+        long now = System.currentTimeMillis();
+        if (Math.abs(now - time) <= transitionResolution) {
+            return getRelativeTimeSpanString(time, now, minResolution, flags) + ", " + formatDateTime(c, time, FORMAT_SHOW_TIME);
+        }
+        return formatDateTime(c, time, FORMAT_SHOW_DATE | FORMAT_SHOW_TIME | flags);
+    }
     public static String formatElapsedTime(long elapsedSeconds) {
         long seconds = Math.max(0, elapsedSeconds);
         long hours = seconds / 3600;

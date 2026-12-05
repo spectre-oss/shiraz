@@ -13,8 +13,9 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from .nix_env import ensure_nix_runtime_env
 from .runtime import (
     DARWIN_FONTCONFIG_FILE,
     DARWIN_JARS,
@@ -26,6 +27,76 @@ from .runtime import (
     host_system,
     runtime_inputs,
 )
+
+_BIG_CPUS_CACHE: Optional[Tuple[int, ...]] = None
+_BIG_CPUS_CHECKED = False
+
+
+def detect_big_cpus(cpu_root: Path = Path('/sys/devices/system/cpu')) -> Tuple[int, ...]:
+    """Return performance (BIG) CPU indices on heterogeneous big.LITTLE Linux SoCs, else ()."""
+    global _BIG_CPUS_CACHE, _BIG_CPUS_CHECKED
+    default_root = cpu_root == Path('/sys/devices/system/cpu')
+    if default_root and _BIG_CPUS_CHECKED:
+        return _BIG_CPUS_CACHE or ()
+    freqs: Dict[int, int] = {}
+    try:
+        if cpu_root.is_dir():
+            for entry in cpu_root.iterdir():
+                name = entry.name
+                if not name.startswith('cpu') or not name[3:].isdigit():
+                    continue
+                cpu_id = int(name[3:])
+                for fname in ('cpufreq/cpuinfo_max_freq', 'cpufreq/scaling_max_freq'):
+                    p = entry / fname
+                    if p.is_file():
+                        raw = p.read_text(encoding='ascii', errors='ignore').strip()
+                        if raw.isdigit() and int(raw) > 0:
+                            freqs[cpu_id] = int(raw)
+                            break
+    except OSError:
+        freqs = {}
+    result: Tuple[int, ...] = ()
+    if len(freqs) >= 2:
+        max_f = max(freqs.values())
+        min_f = min(freqs.values())
+        if max_f > min_f:
+            threshold = int(max_f * 0.95)
+            big = tuple(sorted(cid for cid, freq in freqs.items() if freq >= threshold))
+            if 0 < len(big) < len(freqs):
+                result = big
+    if default_root:
+        _BIG_CPUS_CACHE = result
+        _BIG_CPUS_CHECKED = True
+    return result
+
+
+def boost_process_big_cores(pid: int, *, duration: float = 2.0) -> bool:
+    """Temporarily steer a launching process onto BIG cores, restoring all CPUs after startup."""
+    if not hasattr(os, 'sched_getaffinity') or not hasattr(os, 'sched_setaffinity'):
+        return False
+    big_cpus = detect_big_cpus()
+    if not big_cpus:
+        return False
+    try:
+        orig = os.sched_getaffinity(pid)
+        target = orig.intersection(big_cpus)
+        if not target or target == orig:
+            return False
+        os.sched_setaffinity(pid, target)
+    except OSError:
+        return False
+
+    def _restore() -> None:
+        try:
+            os.sched_setaffinity(pid, orig)
+        except OSError:
+            pass
+
+    if duration > 0.0:
+        timer = threading.Timer(duration, _restore)
+        timer.daemon = True
+        timer.start()
+    return True
 
 
 class DirectProcessControl:
@@ -116,6 +187,8 @@ def build_standby_command(
     env_in = dict(os.environ if environ is None else environ)
     os_name = host_system() if system is None else system
     darwin = os_name == 'Darwin'
+    if not darwin:
+        ensure_nix_runtime_env(env_in, root=root)
     execution_mode = env_in.get('SHIRAZ_ART_MODE', 'interpreter' if darwin else 'jit')
     if darwin:
         execution_mode = 'interpreter'
@@ -192,6 +265,8 @@ def build_standby_command(
         )
 
     cp_framework = framework
+    warm_jar = root / 'build/shiraz-warm-pool.jar'
+    cp_warm_jar = warm_jar
     aot_args: List[str] = []
     aot_root_str = str(aot_dir) if aot_dir is not None else env_in.get('SHIRAZ_AOT_DIR', '').strip()
     if aot_root_str and '-Xint' not in execution_options:
@@ -213,13 +288,33 @@ def build_standby_command(
                 and staged_fw.resolve() == framework.resolve()
             ):
                 cp_framework = staged_fw
+            staged_wp = stage / 'shiraz-warm-pool.jar'
+            if (
+                warm_jar.is_file()
+                and staged_wp.exists()
+                and (stage / 'oat' / isa / 'shiraz-warm-pool.odex').is_file()
+                and staged_wp.resolve() == warm_jar.resolve()
+            ):
+                cp_warm_jar = staged_wp
 
     gc_args: List[str] = []
     if env_in.get('SHIRAZ_FAST_GC', '1') == '1':
-        heap_mb = env_in.get('SHIRAZ_ART_HEAP_MB', '512')
-        if heap_mb.isdigit() and 128 <= int(heap_mb) <= 1024:
-            gc_args.append('-Xmx' + heap_mb + 'm')
-        gc_args.extend(['-Xgc:CMS', '-XX:BackgroundGC=CMS', '-XX:DisableHSpaceCompactForOOM'])
+        heap_mb_raw = env_in.get('SHIRAZ_ART_HEAP_MB', '512')
+        heap_mb = int(heap_mb_raw) if heap_mb_raw.isdigit() and 128 <= int(heap_mb_raw) <= 1024 else 512
+        init_mb_raw = env_in.get('SHIRAZ_ART_INIT_HEAP_MB', '96')
+        init_mb = int(init_mb_raw) if init_mb_raw.isdigit() else 96
+        init_mb = max(16, min(heap_mb, init_mb))
+        gc_args.extend(
+            [
+                f'-Xms{init_mb}m',
+                f'-Xmx{heap_mb}m',
+                '-XX:HeapMinFree=16m',
+                '-XX:HeapMaxFree=64m',
+                '-Xgc:CMS',
+                '-XX:BackgroundGC=CMS',
+                '-XX:DisableHSpaceCompactForOOM',
+            ]
+        )
     check_jni_args = [] if env_in.get('SHIRAZ_CHECK_JNI', '0') == '0' else ['-Xcheck:jni']
     trace_aot_args = ['-verbose:oat'] if env_in.get('SHIRAZ_TRACE_AOT') == '1' else []
     trust_store = (
@@ -227,8 +322,7 @@ def build_standby_command(
         if env_in.get('SHIRAZ_JAVA_TRUST_STORE')
         else []
     )
-    warm_jar = root / 'build/shiraz-warm-pool.jar'
-    classpath = f'{cp_framework}:{warm_jar}' if warm_jar.is_file() else str(cp_framework)
+    classpath = f'{cp_framework}:{cp_warm_jar}' if warm_jar.is_file() else str(cp_framework)
 
     compiler_args = [] if darwin else ['-Xcompiler:' + str(host / 'bin/dex2oat')]
     bridge_args: List[str] = []
@@ -283,12 +377,14 @@ class WarmArtPool:
         root: Path = ROOT,
         host: Path = HOST,
         aot_dir: Optional[Path] = None,
-        replenish_delay: float = 2.0,
+        replenish_delay: float = 1.2,
+        on_ready: Optional[Callable[[], None]] = None,
     ) -> None:
         self.root = Path(root)
         self.host = Path(host)
         self.aot_dir = Path(aot_dir) if aot_dir is not None else None
         self.replenish_delay = max(0.0, float(replenish_delay))
+        self._on_ready = on_ready
         self._lock = threading.Lock()
         self._closed = False
         self._proc: Optional[subprocess.Popen] = None
@@ -379,6 +475,11 @@ class WarmArtPool:
                 self._ready = True
                 proc = None
                 parent_sock = None
+            if self._on_ready is not None:
+                try:
+                    self._on_ready()
+                except Exception:
+                    pass
         except BaseException:
             if parent_sock is not None:
                 try:
@@ -432,6 +533,7 @@ class WarmArtPool:
             prop_pairs=prop_pairs,
             activity_args=activity_args,
         )
+        boost_process_big_cores(proc.pid)
         try:
             fds = array.array('i', [int(broker_fd), int(stdout_fd), int(stderr_fd)])
             sock.sendmsg([payload], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)])

@@ -88,6 +88,57 @@ public final class GpuCanvasSmoke {
        check(ink>20,"oversized text remains visible "+align);
       }
       actual.recycle();expected.recycle();
+      Bitmap shadowBmp=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888);
+      try{
+       Canvas sc=Canvas.shirazScreen(shadowBmp);
+       sc.drawColor(Color.WHITE);
+       Outline roundOut=new Outline();roundOut.setRoundRect(80,80,120,120,8);roundOut.setAlpha(1f);
+       sc.shirazDrawOutlineShadow(roundOut,10f,1f);
+       int leftS=shadowBmp.getPixel(76,100)&255,rightS=shadowBmp.getPixel(123,100)&255;
+       int topS=shadowBmp.getPixel(100,75)&255,botS=shadowBmp.getPixel(100,124)&255;
+       check(leftS<255&&Math.abs(leftS-rightS)<=2,"Centered outline shadow horizontal symmetry left="+leftS+" right="+rightS);
+       check(botS<topS,"Centered outline shadow directional drop top="+topS+" bot="+botS);
+       check(shadowBmp.getPixel(5,5)==Color.WHITE,"Shadow bounded at far corner");
+
+       sc.drawColor(Color.WHITE);
+       int ts=sc.save();sc.translate(80,80);
+       Outline localOut=new Outline();localOut.setRoundRect(0,0,40,40,8);localOut.setAlpha(1f);
+       sc.shirazDrawOutlineShadow(localOut,10f,1f);
+       sc.restoreToCount(ts);
+       int tLeft=shadowBmp.getPixel(76,100)&255,tRight=shadowBmp.getPixel(123,100)&255;
+       check(tLeft<255&&Math.abs(tLeft-tRight)<=2,"Translated outline shadow horizontal symmetry");
+
+       sc.drawColor(Color.WHITE);
+       sc.shirazDrawOutlineShadow(roundOut,10f,0.5f);
+       check((shadowBmp.getPixel(100,100)&255)<255,"Translucent shadow fills interior umbra without hollow cutout");
+
+       sc.drawColor(Color.WHITE);
+       Outline rectOut=new Outline();rectOut.setRect(80,80,120,120);rectOut.setAlpha(1f);
+       sc.shirazDrawOutlineShadow(rectOut,8f,1f);
+       check((shadowBmp.getPixel(77,100)&255)<255,"setRect zero-radius outline casts shadow");
+
+       Outline ovalOut=new Outline();ovalOut.setOval(70,80,130,120);ovalOut.setAlpha(1f);
+       sc.shirazDrawOutlineShadow(ovalOut,8f,1f);
+       Outline pathOut=new Outline();Path pathShape=new Path();pathShape.addRoundRect(new RectF(80,80,120,120),new float[]{12,12,12,12,0,0,0,0},Path.Direction.CW);pathOut.setPath(pathShape);pathOut.setAlpha(1f);
+       sc.shirazDrawOutlineShadow(pathOut,8f,1f);
+
+       sc.drawColor(Color.WHITE);
+       Outline emptyOut=new Outline();emptyOut.setEmpty();
+       sc.shirazDrawOutlineShadow(emptyOut,10f,1f);
+       Outline zeroAlphaOut=new Outline();zeroAlphaOut.setRoundRect(80,80,120,120,8);zeroAlphaOut.setAlpha(0f);
+       sc.shirazDrawOutlineShadow(zeroAlphaOut,10f,1f);
+       check(shadowBmp.getPixel(100,124)==Color.WHITE,"Empty and zero-alpha outlines draw nothing");
+
+       android.content.Context ctx=new android.content.ContextWrapper(null){public android.content.res.Resources getResources(){return android.content.res.Resources.getSystem();}public android.content.res.Resources.Theme getTheme(){return getResources().newTheme();}};
+       android.view.View card=new android.view.View(ctx);
+       android.graphics.drawable.GradientDrawable gd=new android.graphics.drawable.GradientDrawable();
+       gd.setColor(Color.WHITE);gd.setCornerRadius(8);gd.setStroke(2,0x33000000);
+       gd.setTintList(android.content.res.ColorStateList.valueOf(0xff2196f3));
+       card.setBackground(gd);card.setElevation(8f);card.layout(0,0,40,40);
+       sc.drawColor(Color.WHITE);ts=sc.save();sc.translate(60,40);card.shirazDrawShadow(sc);sc.restoreToCount(ts);
+       int vLeft=shadowBmp.getPixel(56,60)&255,vRight=shadowBmp.getPixel(103,60)&255;
+       check(vLeft<255&&Math.abs(vLeft-vRight)<=2,"View tinted GradientDrawable shadow symmetric on GPU/CPU");
+      }finally{shadowBmp.recycle();}
      }
      bitmap.shirazPostToSurface(surface);frame++;
      if(frame==4){retained[0]=bitmap;retained[1]=Bitmap.createBitmap(4,4,Bitmap.Config.ARGB_8888);Canvas.shirazScreen(retained[1]).drawColor(Color.RED);new Canvas(retained[1]).drawColor(Color.BLUE);}

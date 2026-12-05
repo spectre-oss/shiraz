@@ -664,13 +664,15 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeBitmap_outlineShadow
         return;
     try {
         double halfW = (int64_t(right) - left) / 2.0, halfH = (int64_t(bottom) - top) / 2.0;
+        double effectiveRadius = std::min<double>(radius, std::min(halfW, halfH));
         double cx = left + halfW, cy = top + halfH;
         std::vector<jint> row(r - l);
         for (int py = t; py < b; ++py) {
             env->GetIntArrayRegion(pixels, py * width + l, r - l, row.data());
             if (env->ExceptionCheck())
                 return;
-            double dy = std::abs((py + .5 - ty) / sy - offset - cy), qy = dy - (halfH - radius);
+            double dy = std::abs((py + .5 - ty) / sy - offset - cy),
+                   qy = dy - (halfH - effectiveRadius);
             for (int px = l; px < r; ++px) {
                 double dx = std::abs((px + .5 - tx) / sx - cx), distance;
                 if (oval)
@@ -678,11 +680,11 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeBitmap_outlineShadow
                         (std::sqrt(dx * dx / (halfW * halfW) + dy * dy / (halfH * halfH)) - 1) *
                         std::min(halfW, halfH);
                 else {
-                    double qx = dx - (halfW - radius);
+                    double qx = dx - (halfW - effectiveRadius);
                     double outside = qx <= 0   ? std::max(0.0, qy)
                                      : qy <= 0 ? qx
                                                : std::hypot(qx, qy);
-                    distance = outside + std::min(std::max(qx, qy), 0.0) - radius;
+                    distance = outside + std::min(std::max(qx, qy), 0.0) - effectiveRadius;
                 }
                 double coverage =
                     distance >= 0 ? .5 * std::exp(-distance * distance / (2 * sigma * sigma))

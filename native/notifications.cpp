@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "backends/common/resource_lease.hpp"
 #include <jni.h>
 #include <dbus/dbus.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -116,14 +118,22 @@ struct Client {
     std::vector<std::string> caps;
     std::set<dbus_uint32_t> ids;
     bool ownerLost = false;
+    std::atomic<bool> revoked{false};
+    std::uint64_t leaseSlot = 0;
     std::mutex mutex;
     ~Client() {
+        if (leaseSlot != 0) {
+            shiraz::resources::ResourceLeaseClient::instance().release(leaseSlot);
+            leaseSlot = 0;
+        }
         if (connection) {
             dbus_connection_close(connection);
             dbus_connection_unref(connection);
         }
     }
     void live() {
+        if (revoked.load(std::memory_order_acquire))
+            throw std::logic_error("Notification connection stopped by host");
         if (!connection || !dbus_connection_get_is_connected(connection))
             throw std::logic_error("Notification connection closed");
         if (ownerLost)
@@ -250,6 +260,13 @@ Java_shiraz_runtime_DesktopNotifications_open(JNIEnv* env, jclass, jstring appli
         if (dbus_error_is_set(&issue.value))
             throw std::runtime_error("Cannot subscribe to desktop notification closure");
         c->caps = capabilities(*c);
+        std::weak_ptr<Client> weakC = c;
+        c->leaseSlot = shiraz::resources::ResourceLeaseClient::instance().acquire(
+            "notification", shiraz::resources::defaultBackendName(),
+            "dbus:org.freedesktop.Notifications", "DesktopNotifications", [weakC]() {
+                if (auto live = weakC.lock())
+                    live->revoked.store(true, std::memory_order_release);
+            });
         std::lock_guard<std::mutex> lock(registry);
         if (clients.size() >= 128 || nextHandle == std::numeric_limits<jlong>::max())
             throw std::runtime_error("Desktop notification connection limit exceeded");
@@ -271,12 +288,19 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_DesktopNotifications_close
             c = found->second;
             clients.erase(found);
         }
-        std::lock_guard<std::mutex> lock(c->mutex);
-        if (c->connection) {
-            dbus_connection_close(c->connection);
-            dbus_connection_unref(c->connection);
-            c->connection = nullptr;
+        std::uint64_t slot = 0;
+        {
+            std::lock_guard<std::mutex> lock(c->mutex);
+            if (c->connection) {
+                dbus_connection_close(c->connection);
+                dbus_connection_unref(c->connection);
+                c->connection = nullptr;
+            }
+            slot = c->leaseSlot;
+            c->leaseSlot = 0;
         }
+        if (slot != 0)
+            shiraz::resources::ResourceLeaseClient::instance().release(slot);
         return 0;
     });
 }

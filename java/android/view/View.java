@@ -1144,7 +1144,7 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
         if(outlineProvider!=null){if(backgroundDrawable!=null)backgroundDrawable.setBounds(0,0,getWidth(),getHeight());outlineProvider.getOutline(this,outline);}
         return outline;
     }
-    public final void shirazDrawShadow(Canvas canvas){if(getZ()>0&&alpha*transitionAlpha>0&&outlineProvider!=null)canvas.shirazDrawOutlineShadow(resolveOutline(),getZ(),Math.max(0,Math.min(1,alpha))*Math.max(0,Math.min(1,transitionAlpha)));}
+    public final void shirazDrawShadow(Canvas canvas){float drawAlpha=Math.max(0,Math.min(1,alpha))*Math.max(0,Math.min(1,transitionAlpha))*Math.max(0,Math.min(1,animationAlpha));if(getZ()>0&&drawAlpha>0&&outlineProvider!=null)canvas.shirazDrawOutlineShadow(resolveOutline(),getZ(),drawAlpha);}
     private ViewOutlineProvider outlineProvider=ViewOutlineProvider.BACKGROUND;
     private boolean clipToOutline;
     public void setOutlineProvider(ViewOutlineProvider provider){outlineProvider=provider;invalidateOutline();}

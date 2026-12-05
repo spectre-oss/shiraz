@@ -14,6 +14,7 @@
 //   4. Shares the exact same 7-element fix array and authorization status contract
 //      as macOS `native/darwin/location.mm`.
 
+#include "../backends/common/resource_lease.hpp"
 #include <dbus/dbus.h>
 #include <jni.h>
 
@@ -418,6 +419,8 @@ struct LocationSession {
     BackendKind backend = BackendKind::None;
     LocationFix fix;
     std::string lastError;
+    std::uint64_t leaseSlot = 0;
+    std::shared_ptr<std::atomic<bool>> revoked;
 };
 
 void setSessionError(LocationSession* s, const std::string& msg) {
@@ -440,6 +443,8 @@ void signalReady(LocationSession* s) {
 }
 
 bool sessionStopRequested(LocationSession* s) {
+    if (s->revoked && s->revoked->load(std::memory_order_acquire))
+        return true;
     std::lock_guard<std::mutex> lock(s->mutex);
     return s->stopRequested;
 }
@@ -915,6 +920,11 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_HostLocation_nativeStart(
     session->fineAccuracy = (fineAccuracy == JNI_TRUE);
     session->minDistanceMeters = minDistanceMeters;
     session->backend = backend;
+    const char* devName = (backend == BackendKind::Portal) ? "dbus:org.freedesktop.portal.Location"
+                                                           : "dbus:org.freedesktop.GeoClue2";
+    session->leaseSlot = shiraz::resources::ResourceLeaseClient::instance().acquire(
+        "location", shiraz::resources::defaultBackendName(), devName, "HostLocation", nullptr,
+        &session->revoked);
     session->worker = std::thread(runLocationWorker, session);
 
     std::unique_lock<std::mutex> lock(session->mutex);
@@ -933,6 +943,10 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_HostLocation_nativeStop(JN
     }
     if (session->worker.joinable())
         session->worker.join();
+    if (session->leaseSlot != 0) {
+        shiraz::resources::ResourceLeaseClient::instance().release(session->leaseSlot);
+        session->leaseSlot = 0;
+    }
     delete session;
 }
 

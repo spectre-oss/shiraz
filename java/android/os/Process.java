@@ -5,6 +5,7 @@ package android.os;
 public class Process {
     static { System.loadLibrary("shiraz-host"); }
     public static final int THREAD_PRIORITY_DEFAULT = 0, THREAD_PRIORITY_BACKGROUND = 10;
+    public static final int SIGNAL_QUIT = 3, SIGNAL_KILL = 9, SIGNAL_USR1 = 10;
     public static native void setThreadPriority(int priority);
     public static native int getThreadPriority(int tid);
     public static native void setArgV0(String name);
@@ -17,6 +18,22 @@ public class Process {
     public static UserHandle myUserHandle() { return UserHandle.of(UserHandle.myUserId()); }
     /** Cross-process termination requires host-verified package ownership. */
     public static void killProcess(int pid){if(pid==myPid()){killSelf();return;}shiraz.runtime.HostProcesses.terminate(pid);}
+    public static void sendSignal(int pid, int signal) {
+        if (pid == myPid()) {
+            if (signal == SIGNAL_KILL) {
+                killSelf();
+                return;
+            }
+            try {
+                android.system.Os.kill(pid, signal);
+            } catch (android.system.ErrnoException | UnsatisfiedLinkError ignored) {
+            }
+            return;
+        }
+        if (signal == SIGNAL_KILL) {
+            shiraz.runtime.HostProcesses.terminate(pid);
+        }
+    }
     private static native void killSelf();
     public static final native int myPid();
     public static final native int myTid();

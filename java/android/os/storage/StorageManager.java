@@ -32,6 +32,20 @@ public class StorageManager {
         ArrayList<StorageVolume> result=new ArrayList<StorageVolume>(1);result.add(primary);return result;
     }
     public StorageVolume getStorageVolume(File file) { return storage.onPrimary(file)?primary:null; }
+    public java.util.UUID getUuidForPath(File path) throws java.io.IOException {
+        java.util.Objects.requireNonNull(path, "path");
+        return UUID_DEFAULT;
+    }
+    public long getCacheQuotaBytes(java.util.UUID storageUuid) throws java.io.IOException {
+        java.util.Objects.requireNonNull(storageUuid, "storageUuid");
+        if (!UUID_DEFAULT.equals(storageUuid)) throw new java.io.IOException("Unknown storage volume");
+        return 64L * 1024L * 1024L;
+    }
+    public long getAllocatableBytes(java.util.UUID storageUuid) throws java.io.IOException {
+        java.util.Objects.requireNonNull(storageUuid, "storageUuid");
+        if (!UUID_DEFAULT.equals(storageUuid)) throw new java.io.IOException("Unknown storage volume");
+        return Math.max(0L, storage.data().getUsableSpace());
+    }
     public void registerStorageVolumeCallback(java.util.concurrent.Executor executor, StorageVolumeCallback callback) {
         java.util.Objects.requireNonNull(executor, "executor");
         java.util.Objects.requireNonNull(callback, "callback");

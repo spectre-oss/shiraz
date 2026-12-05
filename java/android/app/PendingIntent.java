@@ -34,11 +34,14 @@ public final class PendingIntent implements Parcelable {
   if((flags&FLAG_NO_CREATE)!=0)return null;if(tokens.size()>=256)throw new IllegalStateException("PendingIntent token limit");tokens.put(key,checked);return checked;
  }
  public static PendingIntent getActivity(Context context,int code,Intent intent,int flags){return obtain(context,code,intent,flags,ACTIVITY);}
+ public static PendingIntent getActivity(Context context,int code,Intent intent,int flags,Bundle options){return obtain(context,code,intent,flags,ACTIVITY);}
+ public boolean isActivity(){return kind==ACTIVITY;}
  public static PendingIntent getBroadcast(Context context,int code,Intent intent,int flags){return obtain(context,code,intent,flags,BROADCAST);}
  public static PendingIntent getService(Context context,int code,Intent intent,int flags){return obtain(context,code,intent,flags,SERVICE);}
  public static PendingIntent getForegroundService(Context context,int code,Intent intent,int flags){return obtain(context,code,intent,flags,FOREGROUND_SERVICE);}
  public IntentSender getIntentSender(){return new IntentSender(this);}
  public void send() throws CanceledException {shirazSend(null);}
+ public void send(Bundle options) throws CanceledException {shirazSend(null);}
  public synchronized void shirazSend(Intent fill) throws CanceledException {
   if(canceled)throw new CanceledException();
   if(capability!=null){shiraz.runtime.HostPendingIntents.send(capability.token,fill);return;}

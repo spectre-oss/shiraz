@@ -19,7 +19,7 @@ public class SurfaceView extends View {
  private void owner(){if(Thread.currentThread()!=ui)throw new IllegalStateException("Surface lifecycle must run on the view thread");}
  private boolean polling;private long frame=-1;
  private final Runnable poll=new Runnable(){public void run(){polling=false;if(!active||!isAttachedToWindow()||!isShown())return;long next=holder.surface.shirazFrameNumber();if(next!=frame){frame=next;invalidate();}schedule();}};
- private void schedule(){if(!polling&&active&&isAttachedToWindow()&&isShown()){polling=true;postDelayed(poll,16);}}
+ private void schedule(){if(!polling&&active&&isAttachedToWindow()&&isShown()){polling=true;postOnAnimation(poll);}}
  private boolean wanted(){return isShown()&&getWindowVisibility()==VISIBLE&&!shirazIsDetaching()&&getWidth()>0&&getHeight()>0;}
  private void update(){owner();if(updating){pending=true;return;}updating=true;try{int passes=0;do{pending=false;if(++passes>32)throw new IllegalStateException("Reentrant surface lifecycle limit");updateOnce();}while(pending);}finally{updating=false;}}
  private void updateOnce(){

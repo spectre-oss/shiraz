@@ -44,6 +44,8 @@ public final class Display {
     public Mode getMode(){return new Mode(getWidth(),getHeight(),getRefreshRate());}
     public Mode[] getSupportedModes(){return new Mode[]{getMode()};}
     public boolean isHdr(){return false;}
+    public float getHdrSdrRatio(){return 1.0f;}
+    public RoundedCorner getRoundedCorner(int position){return null;}
     public HdrCapabilities getHdrCapabilities(){return new HdrCapabilities();}
     public static final class HdrCapabilities {
         public static final float INVALID_LUMINANCE=-1;

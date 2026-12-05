@@ -24,4 +24,15 @@ public final class FontVariationAxis {
         }
         return result.toArray(new FontVariationAxis[result.size()]);
     }
+    public static String toFontVariationSettings(FontVariationAxis[] axes) {
+        if (axes == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < axes.length; i++) {
+            FontVariationAxis axis = axes[i];
+            if (axis == null) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append('\'').append(axis.tag).append("' ").append(axis.styleValue);
+        }
+        return sb.toString();
+    }
 }

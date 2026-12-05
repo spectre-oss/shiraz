@@ -112,4 +112,29 @@ public abstract class Drawable {
         Bitmap bitmap = BitmapFactory.decodeFile(pathName);
         return bitmap == null ? null : new BitmapDrawable((android.content.res.Resources) null, bitmap);
     }
+    public static Drawable createFromStream(java.io.InputStream is, String srcName) {
+        if (is == null) return null;
+        Bitmap bitmap = BitmapFactory.decodeStream(is);
+        return bitmap == null ? null : new BitmapDrawable((android.content.res.Resources) null, bitmap);
+    }
+    public static Drawable createFromXmlInner(android.content.res.Resources r, org.xmlpull.v1.XmlPullParser parser, android.util.AttributeSet attrs, android.content.res.Resources.Theme theme)
+            throws org.xmlpull.v1.XmlPullParserException, java.io.IOException {
+        if (parser instanceof shiraz.runtime.CompiledXmlParser) {
+            shiraz.runtime.BinaryXml.Node node = ((shiraz.runtime.CompiledXmlParser) parser).shirazNode();
+            if (node != null && !"vector".equals(node.name)) {
+                return shiraz.runtime.DrawableXml.inflateNode(r, theme, node);
+            }
+        }
+        String name = parser.getName();
+        if ("bitmap".equals(name)) {
+            BitmapDrawable d = new BitmapDrawable(r, (Bitmap) null);
+            d.inflate(r, parser, attrs, theme);
+            return d;
+        }
+        ColorDrawable fallback = new ColorDrawable(0);
+        fallback.inflate(r, parser, attrs, theme);
+        return fallback;
+    }
+    public Region getTransparentRegion() { return null; }
+    public boolean isProjected() { return false; }
 }

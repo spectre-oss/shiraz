@@ -5,10 +5,13 @@
 #include <CoreFoundation/CoreFoundation.h>
 #endif
 #if defined(__linux__)
+#include "backends/common/resource_lease.hpp"
 #include "shiraz/logind_power.hpp"
 #endif
+#include <atomic>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <unordered_map>
@@ -22,7 +25,11 @@ std::mutex mutex;
 std::unordered_map<jlong, IOPMAssertionID> assertions;
 #elif defined(__linux__)
 std::mutex mutex;
-std::unordered_map<jlong, int> assertions;
+struct PowerAssertion {
+    int fd = -1;
+    std::uint64_t leaseSlot = 0;
+};
+std::unordered_map<jlong, PowerAssertion> assertions;
 #endif
 #if defined(__APPLE__) || defined(__linux__)
 jlong sequence = 0;
@@ -52,26 +59,99 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativePower_acquire(JNIEn
     }
     return handle;
 #elif defined(__linux__)
-    std::lock_guard<std::mutex> guard(mutex);
+    int descriptor = -1;
+    std::uint64_t leaseSlot = 0;
+    jlong handle = 0;
+    bool inserted = false;
+    std::unique_lock<std::mutex> guard(mutex);
     if (assertions.size() >= 256 || sequence == std::numeric_limits<jlong>::max()) {
         fail(env, "java/lang/IllegalStateException", "Host power assertion limit");
         return 0;
     }
-    int descriptor = -1;
     try {
         shiraz::LogindPower backend;
         descriptor = backend.acquire();
-        const jlong handle = ++sequence;
-        assertions.emplace(handle, descriptor);
+        handle = ++sequence;
+        assertions.emplace(handle, PowerAssertion{descriptor, 0});
+        inserted = true;
+        guard.unlock();
+
+        std::shared_ptr<std::atomic<bool>> revoked;
+        leaseSlot = shiraz::resources::ResourceLeaseClient::instance().acquire(
+            "wake_lock", shiraz::resources::defaultBackendName(), "dbus:org.freedesktop.login1",
+            "PowerManager",
+            [handle]() {
+                int fdToClose = -1;
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    auto found = assertions.find(handle);
+                    if (found != assertions.end() && found->second.fd >= 0) {
+                        fdToClose = found->second.fd;
+                        found->second.fd = -1;
+                    }
+                }
+                if (fdToClose >= 0)
+                    close(fdToClose);
+            },
+            &revoked);
+
+        int fdToClose = -1;
+        std::uint64_t orphanSlot = 0;
+        guard.lock();
+        auto found = assertions.find(handle);
+        if (found != assertions.end()) {
+            found->second.leaseSlot = leaseSlot;
+            if (revoked && revoked->load(std::memory_order_acquire) && found->second.fd >= 0) {
+                fdToClose = found->second.fd;
+                found->second.fd = -1;
+            }
+        } else {
+            orphanSlot = leaseSlot;
+        }
+        guard.unlock();
+        if (fdToClose >= 0)
+            close(fdToClose);
+        if (orphanSlot != 0)
+            shiraz::resources::ResourceLeaseClient::instance().release(orphanSlot);
         return handle;
     } catch (const std::bad_alloc&) {
-        if (descriptor >= 0)
-            close(descriptor);
+        int fdToClose = descriptor;
+        if (inserted) {
+            if (!guard.owns_lock())
+                guard.lock();
+            auto found = assertions.find(handle);
+            if (found != assertions.end()) {
+                fdToClose = found->second.fd;
+                assertions.erase(found);
+            } else {
+                fdToClose = -1;
+            }
+            guard.unlock();
+        }
+        if (leaseSlot != 0)
+            shiraz::resources::ResourceLeaseClient::instance().release(leaseSlot);
+        if (fdToClose >= 0)
+            close(fdToClose);
         fail(env, "java/lang/OutOfMemoryError", "Cannot retain host power assertion");
         return 0;
     } catch (const std::exception& error) {
-        if (descriptor >= 0)
-            close(descriptor);
+        int fdToClose = descriptor;
+        if (inserted) {
+            if (!guard.owns_lock())
+                guard.lock();
+            auto found = assertions.find(handle);
+            if (found != assertions.end()) {
+                fdToClose = found->second.fd;
+                assertions.erase(found);
+            } else {
+                fdToClose = -1;
+            }
+            guard.unlock();
+        }
+        if (leaseSlot != 0)
+            shiraz::resources::ResourceLeaseClient::instance().release(leaseSlot);
+        if (fdToClose >= 0)
+            close(fdToClose);
         fail(env, "java/lang/IllegalStateException", error.what());
         return 0;
     }
@@ -109,8 +189,10 @@ extern "C" JNIEXPORT jboolean JNICALL Java_shiraz_runtime_NativePower_active(JNI
         fail(env, "java/lang/IllegalArgumentException", "Unknown power assertion handle");
         return JNI_FALSE;
     }
+    if (found->second.fd < 0)
+        return JNI_FALSE;
     try {
-        return shiraz::LogindPower::active(found->second) ? JNI_TRUE : JNI_FALSE;
+        return shiraz::LogindPower::active(found->second.fd) ? JNI_TRUE : JNI_FALSE;
     } catch (const std::exception& error) {
         fail(env, "java/lang/IllegalStateException", error.what());
         return JNI_FALSE;
@@ -137,15 +219,24 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativePower_release(JNIEnv
     }
     assertions.erase(found);
 #elif defined(__linux__)
-    std::lock_guard<std::mutex> guard(mutex);
-    auto found = assertions.find(handle);
-    if (found == assertions.end()) {
-        fail(env, "java/lang/IllegalArgumentException", "Unknown power assertion handle");
-        return;
+    int fdToClose = -1;
+    std::uint64_t slotToRelease = 0;
+    {
+        std::lock_guard<std::mutex> guard(mutex);
+        auto found = assertions.find(handle);
+        if (found == assertions.end()) {
+            fail(env, "java/lang/IllegalArgumentException", "Unknown power assertion handle");
+            return;
+        }
+        fdToClose = found->second.fd;
+        slotToRelease = found->second.leaseSlot;
+        assertions.erase(found);
     }
     // Linux consumes the descriptor even if close reports EINTR: never retry it.
-    close(found->second);
-    assertions.erase(found);
+    if (fdToClose >= 0)
+        close(fdToClose);
+    if (slotToRelease != 0)
+        shiraz::resources::ResourceLeaseClient::instance().release(slotToRelease);
 #else
     (void)handle;
     fail(env, "java/lang/UnsupportedOperationException",

@@ -128,6 +128,20 @@ public class ContentResolver {
   if(!"content".equals(uri.getScheme()))throw new FileNotFoundException("No content provider for "+uri);
   return localProvider(uri).openAssetFile(uri,mode,signal);
  }
+ public final AssetFileDescriptor openTypedAssetFileDescriptor(Uri uri,String mimeType,android.os.Bundle opts)throws FileNotFoundException{
+  return openTypedAssetFileDescriptor(uri,mimeType,opts,null);
+ }
+ public final AssetFileDescriptor openTypedAssetFileDescriptor(Uri uri,String mimeType,android.os.Bundle opts,android.os.CancellationSignal signal)throws FileNotFoundException{
+  if(uri==null)throw new NullPointerException("uri");if(mimeType==null)throw new NullPointerException("mimeType");
+  if(signal!=null)signal.throwIfCanceled();
+  if(!"content".equals(uri.getScheme()))throw new FileNotFoundException("No content provider for "+uri);
+  return localProvider(uri).openTypedAssetFile(uri,mimeType,opts,signal);
+ }
+ public String[] getStreamTypes(Uri url,String mimeTypeFilter){
+  if(url==null)throw new NullPointerException("url");if(mimeTypeFilter==null)throw new NullPointerException("mimeTypeFilter");
+  if(!"content".equals(url.getScheme()))return null;
+  try{return localProvider(url).getStreamTypes(url,mimeTypeFilter);}catch(FileNotFoundException missing){return null;}
+ }
  private static File localFile(Uri uri)throws FileNotFoundException{
   String authority=uri.getAuthority(),path=uri.getPath();
   if(authority!=null&&!authority.isEmpty()&&!"localhost".equals(authority))throw new FileNotFoundException("Remote file authority unavailable");

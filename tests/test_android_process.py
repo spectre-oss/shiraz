@@ -40,6 +40,19 @@ class AndroidProcessBridgeTests(unittest.TestCase):
         self.assertTrue(pointer)
         library.bionic_free(pointer)
 
+    def test_bionic_getprogname_uses_package_and_fallback(self):
+        library = ctypes.CDLL(str(LIBRARY))
+        getprogname = library.bionic_getprogname
+        getprogname.argtypes = ()
+        getprogname.restype = ctypes.c_char_p
+        with patch.dict(os.environ, {'SHIRAZ_PACKAGE': 'org.example.browser'}, clear=False):
+            self.assertEqual(getprogname(), b'org.example.browser')
+        env_without = {k: v for k, v in os.environ.items() if k != 'SHIRAZ_PACKAGE'}
+        with patch.dict(os.environ, env_without, clear=True):
+            fallback = getprogname()
+            self.assertIsInstance(fallback, bytes)
+            self.assertTrue(len(fallback) > 0)
+
 
 if __name__ == '__main__':
     unittest.main()

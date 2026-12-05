@@ -54,6 +54,14 @@ public class LayerDrawable extends Drawable implements Drawable.Callback {
     public int getIntrinsicWidth(){return intrinsic(true);}
     public int getIntrinsicHeight(){return intrinsic(false);}
     public void draw(Canvas canvas){for(Layer l:layers)if(l.child!=null)l.child.draw(canvas);}
+    @Override public void getOutline(Outline outline){
+        for(Layer l:layers)if(l.child!=null){
+            l.child.getOutline(outline);
+            if(!outline.isEmpty()&&outline.getAlpha()>0f)return;
+        }
+        outline.setRect(getBounds());
+        outline.setAlpha(0f);
+    }
     public void setAlpha(int value){if(value<0||value>255)throw new IllegalArgumentException("alpha");for(Layer l:layers)if(l.child!=null)l.child.setAlpha(value);invalidateSelf();}
     public int getAlpha(){for(Layer l:layers)if(l.child!=null)return l.child.getAlpha();return 255;}
     public void setColorFilter(ColorFilter value){ColorFilter.shirazValidate(value);filter=value;for(Layer l:layers)if(l.child!=null)l.child.setColorFilter(value);invalidateSelf();}

@@ -16,6 +16,9 @@ public class BoringLayout extends Layout implements TextUtils.EllipsizeCallback 
         return isBoring(text,paint,TextDirectionHeuristics.FIRSTSTRONG_LTR,reuse);
     }
     public static Metrics isBoring(CharSequence text, TextPaint paint, TextDirectionHeuristic direction, Metrics reuse) {
+        return isBoring(text, paint, direction, true, reuse);
+    }
+    public static Metrics isBoring(CharSequence text, TextPaint paint, TextDirectionHeuristic direction, boolean useFallbackLineSpacing, Metrics reuse) {
         if(text==null||paint==null)throw new NullPointerException();
         for(int i=0;i<text.length();i++) {
             char c=text.charAt(i);
@@ -40,6 +43,9 @@ public class BoringLayout extends Layout implements TextUtils.EllipsizeCallback 
         this(text,paint,width,alignment,mult,add,metrics,pad,null,width);
     }
     public BoringLayout(CharSequence text,TextPaint paint,int width,Alignment alignment,float mult,float add,Metrics metrics,boolean pad,TextUtils.TruncateAt ellipsize,int ellipsizedWidth) {
+        this(text,paint,width,alignment,mult,add,metrics,pad,ellipsize,ellipsizedWidth,false);
+    }
+    public BoringLayout(CharSequence text,TextPaint paint,int width,Alignment alignment,float mult,float add,Metrics metrics,boolean pad,TextUtils.TruncateAt ellipsize,int ellipsizedWidth,boolean useFallbackLineSpacing) {
         super(text,paint,width,alignment,mult,add);
         configure(text,paint,width,alignment,mult,add,metrics,pad,ellipsize,ellipsizedWidth);
     }

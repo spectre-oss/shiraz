@@ -125,7 +125,7 @@ public class Surface implements android.os.Parcelable {
  }
  public Canvas lockHardwareCanvas(){throw new UnsupportedOperationException("Hardware surface canvas requires EGL/native window support");}
  public synchronized void shirazDraw(Canvas canvas,int width,int height){if(proxy){target().shirazDraw(canvas,width,height);return;}
-  if(ShirazWindowDraw.MAC&&valid&&nativeWindow!=0&&width>0&&height>0&&ShirazWindowDraw.available()&&ShirazWindowDraw.draw(canvas,nativeWindow,width,height,format==PixelFormat.RGB_565||format==PixelFormat.RGBX_8888||format==PixelFormat.OPAQUE))return;
+  if(ShirazWindowDraw.ZERO_COPY_HOST&&valid&&nativeWindow!=0&&width>0&&height>0&&ShirazWindowDraw.available()&&ShirazWindowDraw.draw(canvas,nativeWindow,width,height,format==PixelFormat.RGB_565||format==PixelFormat.RGBX_8888||format==PixelFormat.OPAQUE))return;
   if(valid&&front!=null&&width>0&&height>0){publishWindow();canvas.drawBitmap(front,null,new Rect(0,0,width,height),null);}}
  private static native int nativeExportWindow(long window);
  private static native long nativeImportWindow(int descriptor);

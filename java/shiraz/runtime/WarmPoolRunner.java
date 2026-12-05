@@ -27,6 +27,7 @@ import java.util.Properties;
  */
 public final class WarmPoolRunner {
     private static native boolean signalReadyNative(int sockFd);
+    private static native void prewarmGraphicsNative();
     private static native String[] receiveAndPrepareNative(int sockFd) throws java.io.IOException;
 
     // Keep removed warm-pool dex Element strongly reachable so GC never finalizes
@@ -40,6 +41,10 @@ public final class WarmPoolRunner {
         String[] libs = {
             "shiraz-warm-pool",
             "shiraz-host",
+            "shiraz-gpu",
+            "shiraz-gles2",
+            "shiraz-gles1",
+            "shiraz-power",
             "shiraz-jni",
             "shiraz-resources",
             "shiraz-bitmap",
@@ -60,9 +65,27 @@ public final class WarmPoolRunner {
             }
         }
         try {
+            prewarmGraphicsNative();
+        } catch (Throwable ignored) {
+            // Optional graphics pre-dlopen; presentation will load on demand.
+        }
+        try {
             HostTlsProvider.install();
         } catch (Throwable ignored) {
             // ActivityRunner.main will install/report if TLS is required.
+        }
+        try {
+            android.content.res.Resources.getSystem();
+        } catch (Throwable ignored) {
+        }
+        try {
+            android.graphics.Paint p = new android.graphics.Paint();
+            p.setTypeface(android.graphics.Typeface.DEFAULT);
+            p.setTextSize(16f);
+            p.measureText("Ag");
+            p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            p.measureText("Ag");
+        } catch (Throwable ignored) {
         }
         String[] classes = {
             "shiraz.runtime.ActivityRunner",
@@ -70,13 +93,35 @@ public final class WarmPoolRunner {
             "shiraz.runtime.HostPackageManager",
             "shiraz.runtime.HostLayoutInflater",
             "shiraz.runtime.ServiceProcess",
+            "shiraz.runtime.HostKeyStoreProvider",
+            "shiraz.runtime.HostNetworkPolicy",
+            "shiraz.runtime.ProviderHost",
+            "shiraz.runtime.DrawableXml",
             "android.content.res.Resources",
+            "android.content.res.ColorStateList",
+            "android.content.res.TypedArray",
             "android.graphics.Bitmap",
+            "android.graphics.BitmapFactory",
             "android.graphics.Canvas",
+            "android.graphics.Matrix",
             "android.graphics.Paint",
+            "android.graphics.Path",
             "android.graphics.Typeface",
+            "android.graphics.drawable.GradientDrawable",
+            "android.graphics.drawable.VectorDrawable",
+            "android.os.AsyncTask",
+            "android.os.HandlerThread",
+            "android.view.LayoutInflater",
             "android.view.View",
             "android.view.ViewGroup",
+            "android.view.animation.AnimationUtils",
+            "android.widget.Button",
+            "android.widget.EditText",
+            "android.widget.FrameLayout",
+            "android.widget.ImageView",
+            "android.widget.LinearLayout",
+            "android.widget.RelativeLayout",
+            "android.widget.ScrollView",
             "android.widget.TextView",
             "android.database.sqlite.SQLiteDatabase",
         };

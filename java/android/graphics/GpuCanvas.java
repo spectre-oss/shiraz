@@ -5,7 +5,7 @@ import shiraz.runtime.NativeGpu;
  * Screen Canvas backed by Skia Ganesh. Ordinary bitmap Canvases remain CPU
  * addressable.
  */
-final class GpuCanvas extends Canvas {
+final class GpuCanvas extends android.view.DisplayListCanvas {
   private final long handle;
   private final float[] matrix = new float[9];
   // Canvas is thread-confined. Reuse JNI argument storage instead of allocating
@@ -274,15 +274,21 @@ final class GpuCanvas extends Canvas {
     }
   }
   private static Path outline(Outline o) {
+    if (o.isEmpty())
+      return new Path();
     if (o.shirazPath() != null)
       return o.shirazPath();
     Path p = new Path();
     Rect r = o.shirazBounds();
-    if (o.shirazIsOval())
+    if (o.shirazIsOval()) {
       p.addOval(new RectF(r), Path.Direction.CW);
-    else
-      p.addRoundRect(new RectF(r), o.getRadius(), o.getRadius(),
-                     Path.Direction.CW);
+    } else {
+      float radius = o.getRadius();
+      if (!Float.isFinite(radius) || radius <= 0f)
+        p.addRect(new RectF(r), Path.Direction.CW);
+      else
+        p.addRoundRect(new RectF(r), radius, radius, Path.Direction.CW);
+    }
     return p;
   }
   @Override
@@ -293,10 +299,24 @@ final class GpuCanvas extends Canvas {
   }
   @Override
   public void shirazDrawOutlineShadow(Outline o, float z, float opacity) {
-    if (z <= 0 || opacity <= 0 || o.isEmpty())
+    if (o == null)
+      throw new NullPointerException("outline");
+    if (!Float.isFinite(z) || z < 0 || z > 8192 || !Float.isFinite(opacity) ||
+        opacity < 0 || opacity > 1)
+      throw new IllegalArgumentException("Shadow geometry");
+    float oAlpha = o.getAlpha();
+    if (z == 0 || opacity == 0 || o.isEmpty() || !Float.isFinite(oAlpha) ||
+        oAlpha <= 0f)
+      return;
+    Path shadowPath = outline(o);
+    if (shadowPath.isEmpty() || !shadowPath.shirazIsFinite())
+      return;
+    float effective =
+        Math.max(0f, Math.min(1f, opacity * Math.min(1f, oAlpha)));
+    if (effective <= 0f)
       return;
     prepare(null);
-    NativeGpu.shadow(handle, outline(o).commands(), z, opacity * o.getAlpha());
+    NativeGpu.shadow(handle, shadowPath.commands(), z, effective);
   }
   // Android also shapes text and populates glyph caches on CPU. Preserve
   // Shiraz's HarfBuzz/font fallback behavior, upload a cached run once, then

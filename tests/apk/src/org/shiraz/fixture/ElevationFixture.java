@@ -21,6 +21,22 @@ public final class ElevationFixture {
    red.setOutlineProvider(new ViewOutlineProvider(){public void getOutline(View v,Outline o){o.setOval(0,0,v.getWidth(),v.getHeight());}});red.layout(1,1,21,11);root.draw(canvas);check(image.getPixel(24,6)!=Color.WHITE,"Oval casts shadow");
    root.setPadding(10,10,10,10);root.setClipToPadding(true);red.layout(10,30,30,50);root.draw(canvas);check(image.getPixel(8,40)==Color.WHITE,"Parent padding clips shadow");
    float old=red.getElevation();try{red.setElevation(Float.NaN);throw new AssertionError("NaN accepted");}catch(IllegalArgumentException expected){}check(red.getElevation()==old,"Invalid elevation leaves state intact");
+   FrameLayout cardRoot=new FrameLayout(context);cardRoot.setBackgroundColor(Color.WHITE);cardRoot.layout(0,0,120,120);
+   View card=new View(context);
+   android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+   bg.setColor(Color.WHITE);bg.setCornerRadius(10);bg.setStroke(2,0x33000000);bg.setTintList(android.content.res.ColorStateList.valueOf(0xff2196f3));
+   card.setBackground(bg);card.setElevation(8);cardRoot.addView(card);card.layout(40,40,80,80);
+   Bitmap cardImg=Bitmap.createBitmap(120,120,Bitmap.Config.ARGB_8888);
+   try{
+    Canvas cardCanvas=new Canvas(cardImg);cardRoot.draw(cardCanvas);
+    int leftShadow=cardImg.getPixel(36,60)&255,rightShadow=cardImg.getPixel(83,60)&255;
+    check(leftShadow<255&&Math.abs(leftShadow-rightShadow)<=1,"Tinted stroked GradientDrawable view casts symmetric shadow");
+    android.view.animation.AlphaAnimation fadeZero=new android.view.animation.AlphaAnimation(0f,0f);
+    fadeZero.setDuration(1000);fadeZero.setFillAfter(true);card.startAnimation(fadeZero);
+    cardRoot.draw(cardCanvas);
+    check(cardImg.getPixel(36,60)==Color.WHITE,"Legacy zero-alpha animation suppresses shadow");
+    card.clearAnimation();
+   }finally{cardImg.recycle();}
   }finally{image.recycle();}
   System.out.println("ELEVATION_SHADOW_Z_INPUT_OK");
  }

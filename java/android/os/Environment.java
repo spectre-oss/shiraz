@@ -30,6 +30,7 @@ public class Environment {
     }
     public static File getDownloadCacheDirectory(){return storage().cache();}
     public static File getDataDirectory(){return storage().data();}
+    public static File getStorageDirectory(){return storage().primaryPath(null);}
     public static File getExternalStorageDirectory() { return storage().primaryPath(null); }
     public static File getExternalStoragePublicDirectory(String type) { return storage().primaryPath(type); }
     public static String getExternalStorageState() { return state(storage()); }

@@ -7,8 +7,8 @@ import android.view.*;
 import java.util.ArrayList;
 /** Main-thread modal stack composed into the existing native application window. */
 public final class DialogOverlay {
- private static final class Entry {final Dialog dialog;final View view;final ViewGroup.LayoutParams params;final ViewTreeObserver observer=ViewTreeObserver.shirazCreateWindowObserver();boolean visible=true,entrancePending;float scale=1,alpha=1;android.animation.ValueAnimator entrance;View hiddenFocus;int left,top,width,height;Entry(Dialog d,View v,ViewGroup.LayoutParams p){dialog=d;view=v;params=p;entrancePending=d.shirazAnimateEntrance();}}
- private static boolean touchMode;
+ private static final class Entry {final Dialog dialog;final View view;final ViewGroup.LayoutParams params;final ViewTreeObserver observer=ViewTreeObserver.shirazCreateWindowObserver();boolean visible=true,entrancePending;float scale=1,alpha=1,translationY;android.animation.ValueAnimator entrance;View hiddenFocus;int left,top,width,height;Entry(Dialog d,View v,ViewGroup.LayoutParams p){dialog=d;view=v;params=p;entrancePending=d.shirazAnimateEntrance();}}
+ private static boolean touchMode,startingEntrance;
  private static final boolean TRACE_PREDRAW="1".equals(System.getenv("SHIRAZ_TRACE_PREDRAW"));
  private static int traceBudget=128;
  private static Entry[] prepared=new Entry[0];
@@ -18,23 +18,30 @@ public final class DialogOverlay {
  private static Entry find(Dialog dialog){for(Entry e:entries)if(e.dialog==dialog)return e;return null;}
  private static Entry top(){for(int i=entries.size()-1;i>=0;i--)if(entries.get(i).visible)return entries.get(i);return null;}
  public static void add(Dialog dialog,View view,ViewGroup.LayoutParams params){requireMain();if(clearing)throw new IllegalStateException("Dialog creation during host teardown");if(find(dialog)!=null)throw new IllegalStateException("Dialog already registered");if(entries.size()>=32)throw new IllegalStateException("Dialog window limit");Entry e=new Entry(dialog,view,params);entries.add(e);revision++;}
- // AOSP dialog_enter: centred 0.9 -> 1 scale, quintic deceleration (220ms),
- // and cubic-decelerated alpha (150ms). Start after layout, never during show().
- private static void stopEntrance(Entry e){if(e.entrance!=null){e.entrance.cancel();e.entrance=null;}e.entrancePending=false;e.scale=1;e.alpha=1;}
+ // AOSP dialog_enter: centred 0.9 -> 1 scale (or bottom-gravity upward slide),
+ // quintic deceleration (220ms) and cubic-decelerated alpha (150ms). Start after layout, never during show().
+ private static void stopEntrance(Entry e){if(e.entrance!=null){e.entrance.cancel();e.entrance=null;}e.entrancePending=false;e.scale=1;e.alpha=1;e.translationY=0;}
  private static void startEntrance(final Entry e){
   if(!e.entrancePending)return;e.entrancePending=false;
   if(!android.animation.ValueAnimator.areAnimatorsEnabled())return;
-  e.scale=.9f;e.alpha=0;
+  WindowManager.LayoutParams attrs=e.dialog.getWindow().getAttributes();
+  int absV=Gravity.getAbsoluteGravity(attrs.gravity,e.view.getLayoutDirection())&Gravity.VERTICAL_GRAVITY_MASK;
+  final boolean bottomSlide=absV==Gravity.BOTTOM;
+  float density=e.view.getResources()!=null&&e.view.getResources().getDisplayMetrics()!=null?e.view.getResources().getDisplayMetrics().density:1f;
+  final float travel=bottomSlide?Math.min(e.view.getHeight()*0.20f,96f*density):0f;
+  e.alpha=0;e.scale=bottomSlide?1f:.9f;e.translationY=travel;
   android.animation.ValueAnimator animator=android.animation.ValueAnimator.ofFloat(0,1);e.entrance=animator;
   animator.setDuration(220);animator.setInterpolator(null);
   animator.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener(){public void onAnimationUpdate(android.animation.ValueAnimator value){
-   float t=value.getAnimatedFraction(),scaleRemaining=1-t,alphaRemaining=1-Math.min(1,t*220f/150f);
-   e.scale=1-.1f*scaleRemaining*scaleRemaining*scaleRemaining*scaleRemaining*scaleRemaining;
-   e.alpha=1-alphaRemaining*alphaRemaining*alphaRemaining;revision++;
-  }});animator.start();
+   float t=value.getAnimatedFraction(),decelRemaining=1-t,quintic=1-decelRemaining*decelRemaining*decelRemaining*decelRemaining*decelRemaining;
+   float alphaRemaining=1-Math.min(1,t*220f/150f);
+   e.alpha=1-alphaRemaining*alphaRemaining*alphaRemaining;
+   if(bottomSlide){e.scale=1f;e.translationY=travel*(1-quintic);}else{e.scale=.9f+.1f*quintic;e.translationY=0f;}
+   if(!startingEntrance)revision++;
+  }});startingEntrance=true;try{animator.start();}finally{startingEntrance=false;}
  }
  private static MotionEvent localEvent(Entry e,MotionEvent incoming){
-  MotionEvent event=MotionEvent.obtain(incoming);event.offsetLocation(-e.left,-e.top);
+  MotionEvent event=MotionEvent.obtain(incoming);event.offsetLocation(-e.left,-(e.top+e.translationY));
   if(e.scale!=1)event.shirazScaleLocation(1/e.scale,e.view.getWidth()/2f,e.view.getHeight()/2f);
   return event;
  }
@@ -65,13 +72,13 @@ public final class DialogOverlay {
 
  public static void configurationChanged(android.content.res.Configuration configuration){requireMain();for(Entry e:entries.toArray(new Entry[entries.size()]))if(entries.contains(e)){e.view.dispatchConfigurationChanged(configuration);e.view.requestLayout();}}
  public static boolean prepare(int width,int height){requireMain();if(width<=0||height<=0||width>8192||height>8192||(long)width*height>16*1024*1024)throw new IllegalArgumentException("Dialog viewport");long before=revision;Entry[] snapshot=entries.toArray(new Entry[entries.size()]);boolean proceed=true;for(Entry e:snapshot)if(e.visible&&entries.contains(e)){long started=TRACE_PREDRAW?System.nanoTime():0;layout(e,width,height);if(TRACE_PREDRAW){long elapsed=System.nanoTime()-started;if(elapsed>=10000000&&traceBudget>0){traceBudget--;System.err.println("SHIRAZ_PREDRAW_DIALOG_LAYOUT class="+e.view.getClass().getName()+" elapsed_us="+elapsed/1000);}}if(!entries.contains(e))continue;startEntrance(e);if(e.observer.isAlive()&&e.observer.dispatchOnPreDraw()){e.view.invalidate();proceed=false;}}if(before!=revision)proceed=false;prepared=snapshot;return proceed;}
- public static void draw(Canvas canvas,int width,int height){requireMain();for(Entry e:prepared)if(e.visible&&entries.contains(e)){e.observer.dispatchOnDraw();if(!entries.contains(e)||!e.visible)continue;WindowManager.LayoutParams attributes=e.dialog.getWindow().getAttributes();if((attributes.flags&WindowManager.LayoutParams.FLAG_DIM_BEHIND)!=0)canvas.drawColor(Math.round(Math.max(0,Math.min(1,attributes.dimAmount))*e.alpha*255)<<24);int save=canvas.save();try{canvas.translate(e.left,e.top);if(e.scale!=1){canvas.translate(e.view.getWidth()/2f,e.view.getHeight()/2f);canvas.scale(e.scale,e.scale);canvas.translate(-e.view.getWidth()/2f,-e.view.getHeight()/2f);}if(e.alpha<1)canvas.saveLayerAlpha(new android.graphics.RectF(0,0,e.view.getWidth(),e.view.getHeight()),Math.round(e.alpha*255));canvas.clipRect(0,0,e.view.getWidth(),e.view.getHeight());e.view.shirazDrawWithAlpha(canvas);}finally{canvas.restoreToCount(save);}}}
+ public static void draw(Canvas canvas,int width,int height){requireMain();for(Entry e:prepared)if(e.visible&&entries.contains(e)){e.observer.dispatchOnDraw();if(!entries.contains(e)||!e.visible)continue;WindowManager.LayoutParams attributes=e.dialog.getWindow().getAttributes();if((attributes.flags&WindowManager.LayoutParams.FLAG_DIM_BEHIND)!=0)canvas.drawColor(Math.round(Math.max(0,Math.min(1,attributes.dimAmount))*e.alpha*255)<<24);int save=canvas.save();try{canvas.translate(e.left,e.top+e.translationY);if(e.scale!=1){canvas.translate(e.view.getWidth()/2f,e.view.getHeight()/2f);canvas.scale(e.scale,e.scale);canvas.translate(-e.view.getWidth()/2f,-e.view.getHeight()/2f);}if(e.alpha<1){float pad=e.view.getZ()>0?Math.max(32f,e.view.getZ()*3f):0f;canvas.saveLayerAlpha(new android.graphics.RectF(-pad,-pad,e.view.getWidth()+pad,e.view.getHeight()+pad),Math.round(e.alpha*255));}e.view.shirazDrawShadow(canvas);canvas.clipRect(0,0,e.view.getWidth(),e.view.getHeight());e.view.shirazDrawWithAlpha(canvas);}finally{canvas.restoreToCount(save);}}}
  public static boolean genericMotion(MotionEvent event){requireMain();Entry e=top();if(e==null)return false;MotionEvent local=localEvent(e,event);try{e.view.dispatchGenericMotionEvent(local);}finally{local.recycle();}return true;}
  public static boolean pointer(int action,float x,float y,int source,long time,int width,int height){MotionEvent event=MotionEvent.shirazObtain(action==MotionEvent.ACTION_DOWN?time:down,time,action,x,y,source);try{return pointer(event,width,height);}finally{event.recycle();}}
  public static boolean pointer(MotionEvent incoming,int width,int height){int action=incoming.getActionMasked();long time=incoming.getEventTime();requireMain();if(capture!=null&&capture!=top())abandon(capture);if(action==MotionEvent.ACTION_DOWN){capture=top();pointer=capture!=null;down=time;}boolean consumed=pointer||top()!=null;if(!consumed)return false;Entry e=capture;
   try{if(e!=null&&e.visible&&entries.contains(e)){layout(e,width,height);if(!entries.contains(e)||!e.visible)return true;MotionEvent event=localEvent(e,incoming);try{e.dialog.dispatchTouchEvent(event);}finally{event.recycle();}}}finally{if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){capture=null;pointer=false;}}return true;
  }
- public static android.view.PointerIcon pointerIcon(float x,float y){requireMain();Entry e=top();if(e==null)return null;float localX=(x-e.left-e.view.getWidth()/2f)/e.scale+e.view.getWidth()/2f,localY=(y-e.top-e.view.getHeight()/2f)/e.scale+e.view.getHeight()/2f;if(localX<0||localY<0||localX>=e.view.getWidth()||localY>=e.view.getHeight())return null;return e.view.shirazPointerIcon(localX,localY);}
+ public static android.view.PointerIcon pointerIcon(float x,float y){requireMain();Entry e=top();if(e==null)return null;float localX=(x-e.left-e.view.getWidth()/2f)/e.scale+e.view.getWidth()/2f,localY=(y-e.top-e.translationY-e.view.getHeight()/2f)/e.scale+e.view.getHeight()/2f;if(localX<0||localY<0||localX>=e.view.getWidth()||localY>=e.view.getHeight())return null;return e.view.shirazPointerIcon(localX,localY);}
  public static void touchMode(View activity,boolean value){requireMain();touchMode=value;if(activity!=null)activity.shirazSetTouchMode(value);for(Entry e:entries.toArray(new Entry[entries.size()]))if(entries.contains(e))e.view.shirazSetTouchMode(value);}
  public static void windowVisibility(View activity,boolean visible){requireMain();int value=visible?View.VISIBLE:View.GONE;if(activity!=null)activity.shirazSetWindowVisibility(value);for(Entry e:entries.toArray(new Entry[entries.size()]))if(entries.contains(e))e.view.shirazSetWindowVisibility(value);}
  public static void windowFocus(View activity,boolean focused){requireMain();Entry selected=top();if(activity!=null)activity.shirazSetWindowFocus(focused&&selected==null&&!android.widget.PopupWindow.shirazFocusable());for(Entry e:entries.toArray(new Entry[entries.size()]))if(entries.contains(e)){boolean next=focused&&e==top()&&!android.widget.PopupWindow.shirazFocusable(),gained=next&&!e.view.hasWindowFocus();e.view.shirazSetWindowFocus(next);if(gained)requestKeyboard(e);}}

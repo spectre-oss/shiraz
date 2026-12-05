@@ -64,6 +64,15 @@ void bionic_free(void* pointer) {
 #include <sys/stat.h>
 #include <unistd.h>
 #include "virtual_file_metadata.h"
+
+const char* bionic_getprogname(void) {
+    const char* package = getenv("SHIRAZ_PACKAGE");
+    if (package && package[0] != '\0')
+        return package;
+    if (program_invocation_short_name && program_invocation_short_name[0] != '\0')
+        return program_invocation_short_name;
+    return "shiraz";
+}
 static const char* virtual_android_path(const char* path) {
     const char* variable =
         path && !strcmp(path, "/sys/fs/selinux/enforce")   ? "SHIRAZ_GUEST_SELINUX_ENFORCE_FILE"

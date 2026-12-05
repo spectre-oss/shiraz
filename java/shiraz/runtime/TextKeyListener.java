@@ -51,7 +51,13 @@ public final class TextKeyListener implements android.text.method.KeyListener {
    case KeyEvent.KEYCODE_FORWARD_DEL:if(start==end&&end<text.length())end=Character.offsetByCodePoints(text,end,1);text.delete(start,end);Selection.setSelection(text,start);return true;
    case KeyEvent.KEYCODE_DPAD_LEFT:case KeyEvent.KEYCODE_DPAD_RIGHT:{boolean right=code==KeyEvent.KEYCODE_DPAD_RIGHT;int next;if(!event.isShiftPressed()&&start!=end)next=right?end:start;else next=right?(b<text.length()?Character.offsetByCodePoints(text,b,1):b):(b>0?Character.offsetByCodePoints(text,b,-1):b);if(event.isShiftPressed())Selection.extendSelection(text,next);else Selection.setSelection(text,next);return true;}
    case KeyEvent.KEYCODE_MOVE_HOME:case KeyEvent.KEYCODE_MOVE_END:{int next=code==KeyEvent.KEYCODE_MOVE_HOME?0:text.length();if(event.isShiftPressed())Selection.extendSelection(text,next);else Selection.setSelection(text,next);return true;}
-   case KeyEvent.KEYCODE_ENTER:if(view instanceof android.widget.TextView&&((android.widget.TextView)view).getMaxLines()==1)return false;replace(text,"\n");return true;
+   case KeyEvent.KEYCODE_ENTER:
+   case KeyEvent.KEYCODE_NUMPAD_ENTER:
+    if(view instanceof android.widget.TextView){
+     android.widget.TextView tv=(android.widget.TextView)view;
+     if(tv.getMaxLines()==1||(tv.getInputType()&InputType.TYPE_TEXT_FLAG_MULTI_LINE)==0)return false;
+    }
+    replace(text,"\n");return true;
    default:return false;
   }
  }

@@ -32,14 +32,14 @@ public final class InputMethodManager {
     public void updateCursorAnchorInfo(View view,CursorAnchorInfo info){}
     public void updateExtractedText(View view,int token,ExtractedText text){}
     public boolean shirazCommitText(String text){return served!=null&&served.isAttachedToWindow()&&served.hasFocus()&&connection!=null&&connection.commitText(text,1);}
-    public boolean shirazSetComposingText(String text,int start,int length){if(served==null||!served.isAttachedToWindow()||!served.hasFocus()||connection==null)return false;if(text==null||text.isEmpty())return connection.finishComposingText();return connection.setComposingText(text,1);}
+    public boolean shirazSetComposingText(String text,int start,int length){if(served==null||!served.isAttachedToWindow()||!served.hasFocus()||connection==null)return false;if(text==null||text.isEmpty()){connection.setComposingText("",1);return connection.finishComposingText();}return connection.setComposingText(text,1);}
     public static InputMethodManager shirazHardwareOnly() { return new InputMethodManager(); }
     public boolean showSoftInput(View view,int flags) { return showSoftInput(view,flags,null); }
     public boolean showSoftInput(View view,int flags,ResultReceiver receiver) {
         trace("show",view);
         if(keyboard==null||view==null||!view.isAttachedToWindow()||!view.hasFocus())return false;
         if(!keyboard.setVisible(true))return false;
-        if(served!=view)restartInput(view);
+        if(served!=view||connection==null)restartInput(view);
         boolean previous=shown;shown=true;forced|=(flags&SHOW_FORCED)!=0;explicit|=forced||(flags&SHOW_IMPLICIT)==0;
         if(receiver!=null)receiver.send(previous?RESULT_UNCHANGED_SHOWN:RESULT_SHOWN,null);
         return true;
@@ -60,4 +60,16 @@ public final class InputMethodManager {
     public boolean isActive() { return isAcceptingText(); }
     public boolean isActive(View view) { return view==served&&isAcceptingText(); }
     public boolean isFullscreenMode() { return false; }
+    public void dispatchKeyEventFromInputMethod(View targetView, android.view.KeyEvent event) {
+        if (event == null) return;
+        View target = targetView != null ? targetView : served;
+        if (target != null && target.isAttachedToWindow()) {
+            target.dispatchKeyEvent(event);
+        } else if (targetView != null) {
+            targetView.dispatchKeyEvent(event);
+        }
+    }
+    public void startStylusHandwriting(View view) {
+        if (view == null || !view.isAttachedToWindow()) return;
+    }
 }

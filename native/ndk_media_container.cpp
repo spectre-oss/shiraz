@@ -659,7 +659,7 @@ bool parseMp4Track(const ByteReader& reader, int64_t trakStart, int64_t trakEnd,
             SampleEntry entry;
             entry.offset = curOffset;
             entry.size = sz;
-            entry.flags = hasStss ? 0u : AMEDIAEXTRACTOR_SAMPLE_FLAG_SYNC;
+            entry.flags = hasStss ? 0u : static_cast<uint32_t>(AMEDIAEXTRACTOR_SAMPLE_FLAG_SYNC);
             samples.push_back(entry);
             curOffset += sz;
         }

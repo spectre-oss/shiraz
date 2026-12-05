@@ -131,33 +131,100 @@ public class TextView extends View {
         boolean active=value!=null||movement!=null;setFocusable(active);setClickable(active);setLongClickable(active);
     }
     @Override public boolean onCheckIsTextEditor(){return inputType!=InputType.TYPE_NULL;}
+    private int batchEditDepth;
+    public void beginBatchEdit(){batchEditDepth++;}
+    public void endBatchEdit(){if(batchEditDepth>0)batchEditDepth--;}
+    private final class ShirazEditableInputConnection extends android.view.inputmethod.BaseInputConnection {
+        ShirazEditableInputConnection(TextView view){super(view,true);}
+        @Override public Editable getEditable(){return TextView.this.getEditableText();}
+        @Override public boolean beginBatchEdit(){if(getEditable()==null)return false;TextView.this.beginBatchEdit();return true;}
+        @Override public boolean endBatchEdit(){if(getEditable()==null)return false;TextView.this.endBatchEdit();return true;}
+        @Override public boolean commitText(CharSequence newText,int newCursorPosition){
+            if(!isEnabled()||!shirazAcceptsTextInput())return false;
+            if(newText==null)newText="";
+            if(singleLine&&"\n".contentEquals(newText)){
+                if((imeOptions&android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION)==0&&editorActionListener!=null){
+                    onEditorAction(imeOptions&android.view.inputmethod.EditorInfo.IME_MASK_ACTION);
+                }
+                return true;
+            }
+            return super.commitText(newText,newCursorPosition);
+        }
+        @Override public boolean setComposingText(CharSequence newText,int newCursorPosition){
+            if(!isEnabled()||!shirazAcceptsTextInput())return false;
+            return super.setComposingText(newText==null?"":newText,newCursorPosition);
+        }
+        @Override public boolean deleteSurroundingText(int beforeLength,int afterLength){
+            if(!isEnabled()||!shirazAcceptsTextInput())return false;
+            return super.deleteSurroundingText(beforeLength,afterLength);
+        }
+        @Override public boolean deleteSurroundingTextInCodePoints(int beforeLength,int afterLength){
+            if(!isEnabled()||!shirazAcceptsTextInput())return false;
+            return super.deleteSurroundingTextInCodePoints(beforeLength,afterLength);
+        }
+        @Override public boolean finishComposingText(){
+            if(!isEnabled()||!shirazAcceptsTextInput())return false;
+            return super.finishComposingText();
+        }
+        @Override public boolean performEditorAction(int actionCode){
+            TextView.this.onEditorAction(actionCode);
+            return true;
+        }
+        @Override public boolean sendKeyEvent(android.view.KeyEvent event){
+            return event!=null&&isEnabled()&&dispatchKeyEvent(event);
+        }
+    }
+    @Override public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo outAttrs){
+        if(!onCheckIsTextEditor()||!isEnabled())return null;
+        if(!(text instanceof Editable))setText(text,BufferType.EDITABLE);
+        if(outAttrs!=null){
+            outAttrs.inputType=inputType;
+            outAttrs.imeOptions=imeOptions;
+            outAttrs.privateImeOptions=privateImeOptions;
+            outAttrs.actionLabel=imeActionLabel;
+            outAttrs.actionId=imeActionId;
+            outAttrs.hintText=hint;
+            outAttrs.hintLocales=imeHintLocales;
+            try{outAttrs.packageName=getContext()!=null?getContext().getPackageName():null;}catch(IllegalStateException unattached){outAttrs.packageName=null;}
+            outAttrs.initialSelStart=getSelectionStart();
+            outAttrs.initialSelEnd=getSelectionEnd();
+            outAttrs.initialCapsMode=0;
+            if((inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_CLASS_TEXT&&outAttrs.initialSelStart>=0){
+                int a=Math.min(outAttrs.initialSelStart,outAttrs.initialSelEnd);
+                int b=Math.max(outAttrs.initialSelStart,outAttrs.initialSelEnd);
+                if(a>=0&&b<=text.length())outAttrs.initialCapsMode=TextUtils.getCapsMode(text,a,inputType);
+            }
+        }
+        return new ShirazEditableInputConnection(this);
+    }
     private boolean editorEnterDown;
+    private static boolean isEnterKey(int code){return code==android.view.KeyEvent.KEYCODE_ENTER||code==android.view.KeyEvent.KEYCODE_NUMPAD_ENTER;}
     @Override public boolean onKeyMultiple(int code,int count,android.view.KeyEvent event){if(isEnabled()&&isFocused()&&keyListener!=null&&text instanceof Editable&&keyListener.onKeyOther(this,(Editable)text,event))return true;return super.onKeyMultiple(code,count,event);}
     @Override public boolean onKeyDown(int code,android.view.KeyEvent event){
         if(!isEnabled()||!isFocused()||keyListener==null||!(text instanceof Editable))return super.onKeyDown(code,event);
-        if(code==android.view.KeyEvent.KEYCODE_ENTER&&event.hasNoModifiers()){
+        if(isEnterKey(code)&&event.hasNoModifiers()){
             if(shirazEditorActionKey(event)){editorEnterDown=true;return true;}
             if((event.getFlags()&android.view.KeyEvent.FLAG_EDITOR_ACTION)!=0)return true;
         }
         return keyListener!=null&&text instanceof Editable&&keyListener.onKeyDown(this,(Editable)text,code,event)||super.onKeyDown(code,event);
     }
     @Override public boolean onKeyUp(int code,android.view.KeyEvent event){
-        if(code==android.view.KeyEvent.KEYCODE_ENTER&&editorEnterDown){editorEnterDown=false;if(isEnabled()&&isFocused()&&!event.isCanceled()&&event.hasNoModifiers()&&shirazEditorActionKey(event))return true;}
+        if(isEnterKey(code)&&editorEnterDown){editorEnterDown=false;if(isEnabled()&&isFocused()&&!event.isCanceled()&&event.hasNoModifiers()&&shirazEditorActionKey(event))return true;}
         if(isEnabled()&&isFocused()&&keyListener!=null&&text instanceof Editable&&keyListener.onKeyUp(this,(Editable)text,code,event))return true;return super.onKeyUp(code,event);
     }
 
-    private int imeOptions,imeActionId;private CharSequence imeActionLabel;private OnEditorActionListener editorActionListener;
+    private int imeOptions,imeActionId;private CharSequence imeActionLabel;private String privateImeOptions;private android.os.LocaleList imeHintLocales;private OnEditorActionListener editorActionListener;
     public interface OnEditorActionListener {boolean onEditorAction(TextView view,int actionId,android.view.KeyEvent event);}
     public int getInputType(){return inputType;}
     public void setRawInputType(int value){inputType=value;}
     public void setInputType(int value){
         int kind=value&InputType.TYPE_MASK_CLASS,variation=value&InputType.TYPE_MASK_VARIATION;
+        boolean masksText=kind==InputType.TYPE_CLASS_NUMBER ? variation==InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                : kind==InputType.TYPE_CLASS_TEXT&&(variation==InputType.TYPE_TEXT_VARIATION_PASSWORD||variation==InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD);
         // Android treats flag-only input types as text while retaining the caller's bits.
         if(kind==0&&value!=0)kind=InputType.TYPE_CLASS_TEXT;
         boolean numeric=kind==InputType.TYPE_CLASS_NUMBER,phone=kind==InputType.TYPE_CLASS_PHONE;
         if(value!=0&&!numeric&&!phone&&(kind!=InputType.TYPE_CLASS_TEXT||(variation&15)!=0||variation>0xe0||(value&~0xff0ff)!=0))throw new UnsupportedOperationException("Input type requires an unsupported key listener");
-        boolean masksText=numeric ? variation==InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                : kind==InputType.TYPE_CLASS_TEXT&&(variation==InputType.TYPE_TEXT_VARIATION_PASSWORD||variation==InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD);
         inputType=value;keyListener=value==0?null:phone?android.text.method.DialerKeyListener.getInstance():numeric?android.text.method.DigitsKeyListener.getInstance((value&InputType.TYPE_NUMBER_FLAG_SIGNED)!=0,(value&InputType.TYPE_NUMBER_FLAG_DECIMAL)!=0):new shiraz.runtime.TextKeyListener(value);if(text instanceof Editable)configureFilters((Editable)text);
         if(value!=0){if(!(text instanceof Editable))setText(text,BufferType.EDITABLE);setSingleLine(numeric||phone||(value&InputType.TYPE_TEXT_FLAG_MULTI_LINE)==0);}
         if(masksText)setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());else if(transformation instanceof android.text.method.PasswordTransformationMethod)setTransformationMethod(null);
@@ -165,10 +232,53 @@ public class TextView extends View {
     protected final boolean shirazAcceptsTextInput(){return keyListener!=null;}
     public int getImeOptions(){return imeOptions;}
     public void setImeOptions(int value){if((value&255)>7)throw new IllegalArgumentException("IME action");imeOptions=value;}
+    public void setPrivateImeOptions(String type){privateImeOptions=type;}
+    public String getPrivateImeOptions(){return privateImeOptions;}
+    public void setImeHintLocales(android.os.LocaleList hintLocales){imeHintLocales=hintLocales;}
+    public android.os.LocaleList getImeHintLocales(){return imeHintLocales;}
     public void setImeActionLabel(CharSequence label,int id){imeActionLabel=label;imeActionId=id;}
     public CharSequence getImeActionLabel(){return imeActionLabel;}public int getImeActionId(){return imeActionId;}
     public void setOnEditorActionListener(OnEditorActionListener listener){editorActionListener=listener;}
-    protected final boolean shirazEditorActionKey(android.view.KeyEvent event){return editorActionListener!=null&&editorActionListener.onEditorAction(this,android.view.inputmethod.EditorInfo.IME_NULL,event);}
+    protected final boolean shirazEditorActionKey(android.view.KeyEvent event){
+        if(editorActionListener==null)return false;
+        if(event!=null&&(imeOptions&android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION)!=0&&(event.getFlags()&android.view.KeyEvent.FLAG_EDITOR_ACTION)==0)return false;
+        return editorActionListener.onEditorAction(this,android.view.inputmethod.EditorInfo.IME_NULL,event);
+    }
+    public boolean onTextContextMenuItem(int id){
+        if(!(text instanceof Spannable))return false;
+        int start=getSelectionStart(),end=getSelectionEnd();
+        if(start<0||end<0){start=0;end=text.length();}
+        int min=Math.min(start,end),max=Math.max(start,end);
+        if(id==0x0102001f){Selection.setSelection((Spannable)text,0,text.length());return true;}
+        android.content.ClipboardManager cm=null;
+        if(getContext()!=null){
+            try{
+                Object svc=getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                if(svc instanceof android.content.ClipboardManager)cm=(android.content.ClipboardManager)svc;
+            }catch(IllegalStateException unattached){}
+        }
+        if(id==0x01020020){
+            if(!(text instanceof Editable)||!isEnabled()||!shirazAcceptsTextInput()||min>=max||cm==null)return false;
+            cm.setPrimaryClip(android.content.ClipData.newPlainText(null,text.subSequence(min,max)));
+            ((Editable)text).delete(min,max);Selection.setSelection((Editable)text,min);
+            return true;
+        }
+        if(id==0x01020021){
+            if(min>=max||cm==null)return false;
+            cm.setPrimaryClip(android.content.ClipData.newPlainText(null,text.subSequence(min,max)));
+            return true;
+        }
+        if(id==0x01020022||id==0x01020031){
+            if(!(text instanceof Editable)||!isEnabled()||!shirazAcceptsTextInput()||cm==null)return false;
+            CharSequence clip=cm.getText();
+            if(clip==null)return false;
+            String value=clip.toString();
+            ((Editable)text).replace(min,max,value);
+            Selection.setSelection((Editable)text,Math.min(((Editable)text).length(),min+value.length()));
+            return true;
+        }
+        return false;
+    }
     public void onEditorAction(int action){
         if(editorActionListener!=null&&editorActionListener.onEditorAction(this,action,null))return;
         if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE)return;
@@ -368,6 +478,37 @@ public class TextView extends View {
     public TextPaint getPaint(){return paint;}
     public String getFontFeatureSettings(){return paint.getFontFeatureSettings();}
     public void setFontFeatureSettings(String settings){paint.setFontFeatureSettings(settings);changed();}
+    public String getFontVariationSettings(){return paint.getFontVariationSettings();}
+    public boolean setFontVariationSettings(String fontVariationSettings){boolean ok=paint.setFontVariationSettings(fontVariationSettings);if(ok)changed();return ok;}
+    public java.util.Locale getTextLocale(){return paint.getTextLocale();}
+    public android.os.LocaleList getTextLocales(){return paint.getTextLocales();}
+    public void setTextLocale(java.util.Locale locale){paint.setTextLocale(locale);changed();}
+    public void setTextLocales(android.os.LocaleList locales){paint.setTextLocales(locales);changed();}
+    private CharSequence error;
+    public void setError(CharSequence error){this.error=error;invalidate();}
+    public CharSequence getError(){return error;}
+    private android.view.textclassifier.TextClassifier textClassifier;
+    public void setTextClassifier(android.view.textclassifier.TextClassifier textClassifier){this.textClassifier=textClassifier;}
+    public android.view.textclassifier.TextClassifier getTextClassifier(){return textClassifier!=null?textClassifier:android.view.textclassifier.TextClassifier.NO_OP;}
+    public TextDirectionHeuristic getTextDirectionHeuristic(){
+        boolean defaultIsRtl=getLayoutDirection()==LAYOUT_DIRECTION_RTL;
+        switch(getTextDirection()){
+            case TEXT_DIRECTION_ANY_RTL:return TextDirectionHeuristics.ANYRTL_LTR;
+            case TEXT_DIRECTION_LTR:return TextDirectionHeuristics.LTR;
+            case TEXT_DIRECTION_RTL:return TextDirectionHeuristics.RTL;
+            case TEXT_DIRECTION_LOCALE:return TextDirectionHeuristics.LOCALE;
+            case TEXT_DIRECTION_FIRST_STRONG_LTR:return TextDirectionHeuristics.FIRSTSTRONG_LTR;
+            case TEXT_DIRECTION_FIRST_STRONG_RTL:return TextDirectionHeuristics.FIRSTSTRONG_RTL;
+            case TEXT_DIRECTION_FIRST_STRONG:default:return defaultIsRtl?TextDirectionHeuristics.FIRSTSTRONG_RTL:TextDirectionHeuristics.FIRSTSTRONG_LTR;
+        }
+    }
+    public PrecomputedText.Params getTextMetricsParams(){
+        return new PrecomputedText.Params.Builder(new TextPaint(paint))
+                .setBreakStrategy(breakStrategy)
+                .setHyphenationFrequency(hyphenationFrequency)
+                .setTextDirection(getTextDirectionHeuristic())
+                .build();
+    }
     public int getPaintFlags(){return paint.getFlags();}
     public void setPaintFlags(int flags){if(flags!=paint.getFlags()){paint.setFlags(flags);changed();}}
     public float getTextSize(){return paint.getTextSize();}
@@ -418,13 +559,47 @@ public class TextView extends View {
     @Override public void setSelected(boolean selected){boolean old=isSelected();super.setSelected(selected);if(old!=selected&&ellipsize==TextUtils.TruncateAt.MARQUEE)changed();}
     public TextUtils.TruncateAt getEllipsize(){return ellipsize;}
     public void setEllipsize(TextUtils.TruncateAt where){ellipsize=where;changed();}
+    private boolean horizontallyScrolling;
+    public void setHorizontallyScrolling(boolean whether){if(horizontallyScrolling!=whether){horizontallyScrolling=whether;changed();}}
+    public final boolean isHorizontallyScrollable(){return horizontallyScrolling;}
     public void setSingleLine(){setSingleLine(true);}
-    public void setSingleLine(boolean value){if((inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_CLASS_TEXT)inputType=value?inputType&~InputType.TYPE_TEXT_FLAG_MULTI_LINE:inputType|InputType.TYPE_TEXT_FLAG_MULTI_LINE;singleLine=value;if(value)setLines(1);else setMaxLines(Integer.MAX_VALUE);changed();}
+    public void setSingleLine(boolean value){if((inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_CLASS_TEXT)inputType=value?inputType&~InputType.TYPE_TEXT_FLAG_MULTI_LINE:inputType|InputType.TYPE_TEXT_FLAG_MULTI_LINE;singleLine=value;horizontallyScrolling=value;if(value)setLines(1);else setMaxLines(Integer.MAX_VALUE);changed();}
     public android.text.method.TransformationMethod getTransformationMethod(){return transformation;}
     public final void setTransformationMethod(android.text.method.TransformationMethod value){transformation=value;if(value instanceof android.text.method.TransformationMethod2)((android.text.method.TransformationMethod2)value).setLengthChangesAllowed(!(text instanceof Editable));changed();}
     public void setAllCaps(boolean enabled){setTransformationMethod(enabled?new android.text.method.AllCapsTransformationMethod(getContext()):null);}
     public boolean isAllCaps(){return transformation instanceof android.text.method.AllCapsTransformationMethod;}
-    @Override protected void onFocusChanged(boolean focused,int direction,android.graphics.Rect previous){super.onFocusChanged(focused,direction,previous);if(ellipsize==TextUtils.TruncateAt.MARQUEE)changed();if(!focused)editorEnterDown=false;if(transformation!=null){transformation.onFocusChanged(this,text,focused,direction,previous);changed();}}
+    private android.view.inputmethod.InputMethodManager shirazImm(){
+        Context ctx=getContext();
+        if(ctx==null)return null;
+        try{
+            Object service=ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            return service instanceof android.view.inputmethod.InputMethodManager?(android.view.inputmethod.InputMethodManager)service:null;
+        }catch(IllegalStateException unattached){
+            return null;
+        }
+    }
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        if(hasFocus()&&onCheckIsTextEditor()&&isEnabled()){
+            android.view.inputmethod.InputMethodManager imm=shirazImm();
+            if(imm!=null)imm.restartInput(this);
+        }
+    }
+    @Override protected void onDetachedFromWindow(){
+        if(text instanceof Editable)android.view.inputmethod.BaseInputConnection.removeComposingSpans((Editable)text);
+        super.onDetachedFromWindow();
+    }
+    @Override protected void onFocusChanged(boolean focused,int direction,android.graphics.Rect previous){
+        super.onFocusChanged(focused,direction,previous);
+        if(ellipsize==TextUtils.TruncateAt.MARQUEE)changed();
+        if(!focused)editorEnterDown=false;
+        if(transformation!=null){transformation.onFocusChanged(this,text,focused,direction,previous);changed();}
+        android.view.inputmethod.InputMethodManager imm=shirazImm();
+        if(imm!=null){
+            if(focused&&isAttachedToWindow()&&onCheckIsTextEditor()&&isEnabled())imm.restartInput(this);
+            else if(!focused&&text instanceof Editable)android.view.inputmethod.BaseInputConnection.removeComposingSpans((Editable)text);
+        }
+    }
     private String transformedText(){return transformation==null?plain(text):plain(transformation.getTransformation(text,this));}
     private String displayed(){boolean showingHint=text.length()==0&&hint!=null;String value=showingHint?hint:transformedText();return singleLine?value.replace('\n',' ').replace('\r',' '):value;}
 
@@ -511,7 +686,7 @@ public class TextView extends View {
     private void paragraph(String value,int width){
         paragraphOrigin=renderOffset;paragraphBidi=new java.text.Bidi(value,java.text.Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT);
         int origin=renderOffset;
-        if(singleLine||ellipsize!=null&&maxLines==1||value.isEmpty()){append(value);return;}
+        if(horizontallyScrolling||singleLine||ellipsize!=null&&maxLines==1||value.isEmpty()){append(value);return;}
         if(breakStrategy!=0){optimalParagraph(value,width);return;}
         // Avoid building a glyph-cluster search tree for the common one-line case.
         if(advance(value,0,value.length(),origin)<=width){append(value);return;}
@@ -633,6 +808,36 @@ public class TextView extends View {
     private int verticalOffset(int height){int free=dimension((long)height-getCompoundPaddingTop()-getCompoundPaddingBottom()-contentHeight);switch(gravity&Gravity.VERTICAL_GRAVITY_MASK){case Gravity.BOTTOM:return Math.max(0,free);case Gravity.CENTER_VERTICAL:return Math.max(0,free/2);default:return 0;}}
     public int getLineCount(){return lines.size();}
     public int getLineHeight(){if(hasMetrics()){ensure(available(getWidth()));return lineStep;}Paint.FontMetricsInt m=paint.getFontMetricsInt();return Math.max(0,Math.round((m.descent-m.ascent)*spacingMult+spacingAdd));}
+    public void setLineHeight(int lineHeight){
+        if(lineHeight<0)throw new IllegalArgumentException("lineHeight must be >= 0");
+        int fontHeight=paint.getFontMetricsInt(null);
+        if(lineHeight!=fontHeight)setLineSpacing(lineHeight-fontHeight,1f);
+    }
+    public void setLineHeight(int unit,float lineHeight){
+        if(lineHeight<0)throw new IllegalArgumentException("lineHeight must be >= 0");
+        setLineHeight(Math.round(TypedValue.applyDimension(unit,lineHeight,getResources().getDisplayMetrics())));
+    }
+    public void setFirstBaselineToTopHeight(int firstBaselineToTopHeight){
+        if(firstBaselineToTopHeight<0)throw new IllegalArgumentException("firstBaselineToTopHeight must be >= 0");
+        Paint.FontMetricsInt fm=paint.getFontMetricsInt();
+        int fontMetricsTop=includePadding?fm.top:fm.ascent;
+        int extra=firstBaselineToTopHeight-(-fontMetricsTop);
+        if(extra>0)setPadding(getPaddingLeft(),extra,getPaddingRight(),getPaddingBottom());
+    }
+    public void setLastBaselineToBottomHeight(int lastBaselineToBottomHeight){
+        if(lastBaselineToBottomHeight<0)throw new IllegalArgumentException("lastBaselineToBottomHeight must be >= 0");
+        Paint.FontMetricsInt fm=paint.getFontMetricsInt();
+        int fontMetricsBottom=includePadding?fm.bottom:fm.descent;
+        int extra=lastBaselineToBottomHeight-fontMetricsBottom;
+        if(extra>0)setPadding(getPaddingLeft(),getPaddingTop(),getPaddingRight(),extra);
+    }
+    public int getLineBounds(int line,android.graphics.Rect bounds){
+        ensure(available(getWidth()));
+        int baseline=measuredLayout.getLineBounds(line,bounds);
+        int offsetY=getCompoundPaddingTop()+verticalOffset(getHeight());
+        if(bounds!=null)bounds.offset(getCompoundPaddingLeft(),offsetY);
+        return offsetY+baseline;
+    }
     @Override public int getBaseline(){ensure(available(getMeasuredWidth()));return getCompoundPaddingTop()+verticalOffset(getMeasuredHeight())+firstBaseline;}
     @Override protected void drawableStateChanged(){super.drawableStateChanged();if(cursorDrawable!=null&&cursorDrawable.isStateful())cursorDrawable.setState(getDrawableState());for(Drawable d:getCompoundDrawables())if(d!=null&&d.isStateful())d.setState(getDrawableState());applyCompoundTint();invalidate();}
     public Drawable getTextCursorDrawable(){if(cursorDrawable!=null)cursorDrawable.setCallback(this);return cursorDrawable;}

@@ -8,4 +8,5 @@ public interface IBinder {
  String getInterfaceDescriptor() throws RemoteException;boolean pingBinder();boolean isBinderAlive();IInterface queryLocalInterface(String descriptor);
  void dump(java.io.FileDescriptor descriptor,String[] args) throws RemoteException;void dumpAsync(java.io.FileDescriptor descriptor,String[] args) throws RemoteException;
  boolean transact(int code,Parcel data,Parcel reply,int flags) throws RemoteException;void linkToDeath(DeathRecipient recipient,int flags) throws RemoteException;boolean unlinkToDeath(DeathRecipient recipient,int flags);
+ static int getSuggestedMaxIpcSizeBytes(){return 65536;}
 }

@@ -57,9 +57,53 @@ public final class EditTextFixture {
   field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);check(field.getTransformationMethod() instanceof android.text.method.PasswordTransformationMethod&&field.getTransformationMethod().getTransformation(field.getText(),field).toString().equals("••••"),"password masks display without changing text");field.setInputType(InputType.TYPE_CLASS_TEXT);check(field.getTransformationMethod()==null,"normal type clears password mask");
   field.setInputType(InputType.TYPE_TEXT_VARIATION_PASSWORD);check(field.getInputType()==0x80&&field.getKeyListener()!=null&&field.getTransformationMethod()==null,"unclassified nonzero input retains raw type and text listener");
   field.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());field.setText("test");field.setSelection(4);field.requestFocus();check(field.dispatchKeyEvent(new KeyEvent(1,"x",0,0))&&field.getText().toString().equals("testx")&&field.getTransformationMethod().getTransformation(field.getText(),field).toString().equals("•••••"),"explicit password transform masks fallback text entry");
-  int type=field.getInputType();try{field.setInputType(InputType.TYPE_CLASS_PHONE);throw new AssertionError("unsupported phone listener accepted");}catch(UnsupportedOperationException expected){}check(field.getInputType()==type,"failed type change preserves state");
+  int type=field.getInputType();try{field.setInputType(InputType.TYPE_CLASS_DATETIME);throw new AssertionError("unsupported datetime listener accepted");}catch(UnsupportedOperationException expected){}check(field.getInputType()==type,"failed type change preserves state");
   field.setInputType(InputType.TYPE_NULL);String before=field.getText().toString();check(!field.onCheckIsTextEditor()&&!field.dispatchKeyEvent(new KeyEvent(1,"x",0,0))&&field.getText().toString().equals(before),"null type disables text entry");
   field.setInputType(InputType.TYPE_CLASS_TEXT);field.setRawInputType(InputType.TYPE_NULL);check(!field.onCheckIsTextEditor()&&field.dispatchKeyEvent(new KeyEvent(2,"x",0,0)),"raw input type changes metadata without removing key handling");
+  inputConnectionAndFenixChecks(context);
+ }
+ private static void inputConnectionAndFenixChecks(Context context){
+  TextView plain=new TextView(context);check(plain.onCreateInputConnection(new android.view.inputmethod.EditorInfo())==null,"plain TextView has no InputConnection");
+  EditText disabled=new EditText(context);disabled.setEnabled(false);check(disabled.onCreateInputConnection(new android.view.inputmethod.EditorInfo())==null,"disabled EditText has no InputConnection");
+  EditText ed=new EditText(context);ed.setText("hi");ed.setSelection(2);ed.setHint("Type");ed.setPrivateImeOptions("app.custom");
+  android.os.LocaleList hintLocales=android.os.LocaleList.forLanguageTags("en-US,de-DE");ed.setImeHintLocales(hintLocales);
+  ed.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND|android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION);
+  android.view.inputmethod.EditorInfo info=new android.view.inputmethod.EditorInfo();
+  android.view.inputmethod.InputConnection ic=ed.onCreateInputConnection(info);
+  check(ic!=null&&info.initialSelStart==2&&info.initialSelEnd==2&&"Type".contentEquals(info.hintText)&&"app.custom".equals(info.privateImeOptions)&&hintLocales.equals(info.hintLocales),"onCreateInputConnection populates EditorInfo");
+  check(ic.beginBatchEdit()&&ic.commitText("!",1)&&ic.endBatchEdit()&&"hi!".equals(ed.getText().toString()),"InputConnection commitText edits Editable");
+  check(ic.deleteSurroundingText(1,0)&&"hi".equals(ed.getText().toString()),"InputConnection deleteSurroundingText deletes before cursor");
+  final int[] actionCalls={0};
+  ed.setOnEditorActionListener(new TextView.OnEditorActionListener(){public boolean onEditorAction(TextView v,int action,KeyEvent event){actionCalls[0]+=action==android.view.inputmethod.EditorInfo.IME_ACTION_SEND?10:1;return true;}});
+  ed.requestFocus();
+  ed.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_ENTER));
+  ed.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_NUMPAD_ENTER));
+  check(actionCalls[0]==0&&"hi\n\n".equals(ed.getText().toString()),"IME_FLAG_NO_ENTER_ACTION multiline inserts newline on Enter and Numpad Enter");
+  check(ic.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)&&actionCalls[0]==10,"performEditorAction delivers explicit action");
+  EditText single=new EditText(context);single.setSingleLine(true);single.setMaxHeight(100);single.setText("one");single.setSelection(3);single.requestFocus();
+  single.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_ENTER));
+  single.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_NUMPAD_ENTER));
+  check("one".equals(single.getText().toString()),"single-line with maxHeight rejects Enter and Numpad Enter newlines");
+  single.beginBatchEdit();single.endBatchEdit();
+  single.setHorizontallyScrolling(true);check(single.isHorizontallyScrollable(),"horizontally scrollable toggle");
+  single.setError("bad");check("bad".contentEquals(single.getError()),"setError stores error");
+  single.setTextLocales(hintLocales);check(java.util.Locale.forLanguageTag("en-US").equals(single.getTextLocale()),"setTextLocales updates primary locale");
+  single.setFirstBaselineToTopHeight(40);single.setLastBaselineToBottomHeight(40);
+  single.setLineHeight(android.util.TypedValue.COMPLEX_UNIT_PX,28f);
+  check(single.getTextMetricsParams()!=null&&single.getTextDirectionHeuristic()!=null,"TextMetricsParams and TextDirectionHeuristic non-null");
+  single.setTextClassifier(android.view.textclassifier.TextClassifier.NO_OP);check(single.getTextClassifier()==android.view.textclassifier.TextClassifier.NO_OP,"TextClassifier roundtrip");
+  single.setFontVariationSettings(null);check(single.getFontVariationSettings()==null,"fontVariationSettings reset");
+  layout(single,120,60);Rect lineBounds=new Rect();int lineBaseline=single.getLineBounds(0,lineBounds);check(lineBaseline>0&&lineBounds.bottom>lineBounds.top,"getLineBounds populates rect and baseline");
+  final Object clipService=context.getSystemService(Context.CLIPBOARD_SERVICE);
+  if(clipService instanceof android.content.ClipboardManager){
+   android.content.ClipboardManager cm=(android.content.ClipboardManager)clipService;
+   EditText menuEd=new EditText(context);menuEd.setText("hello");menuEd.setSelection(0,5);
+   check(menuEd.onTextContextMenuItem(0x01020021)&&"hello".contentEquals(cm.getText()),"context menu copy");
+   check(menuEd.onTextContextMenuItem(0x01020020)&&menuEd.getText().length()==0,"context menu cut");
+   check(menuEd.onTextContextMenuItem(0x01020022)&&"hello".equals(menuEd.getText().toString()),"context menu paste");
+  }
+  EditText selEd=new EditText(context);selEd.setText("hello");selEd.setSelection(0,0);
+  check(selEd.onTextContextMenuItem(0x0102001f)&&selEd.getSelectionStart()==0&&selEd.getSelectionEnd()==5,"context menu selectAll");
  }
  public static void check(Context context){
   editorTypes(context);

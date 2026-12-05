@@ -109,6 +109,9 @@ public class PowerManager {
  public boolean isIgnoringBatteryOptimizations(String packageName){return true;}
  public boolean isPowerSaveMode(){return false;}
  public boolean isDeviceIdleMode(){return false;}
+ public boolean isDeviceLightIdleMode(){return false;}
+ public boolean isLowPowerStandbyEnabled(){return false;}
+ public float getThermalHeadroom(int forecastSeconds){return Float.NaN;}
  public boolean isInteractive(){return true;}
  public boolean isScreenOn(){return true;}
  public int getLocationPowerSaveMode(){return 0;}

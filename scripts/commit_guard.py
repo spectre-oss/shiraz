@@ -53,6 +53,16 @@ PUBLIC_DOCS = {
     'docs/experiments/arc/MINDUSTRY.md',
     'docs/experiments/sdl/README.md',
     'docs/experiments/sdl/SUPERTUX.md',
+    'docs/spec/README.md',
+    'docs/spec/apk-and-package-registry.md',
+    'docs/spec/runtime-launch-and-warm-pool.md',
+    'docs/spec/service-broker-and-background-ipc.md',
+    'docs/spec/security-and-sandboxing.md',
+    'docs/spec/native-graphics-and-media.md',
+    'docs/spec/native-ndk-and-guest-loaders.md',
+    'docs/spec/java-framework-and-runtime.md',
+    'docs/spec/companions-build-and-testing.md',
+    'docs/spec/rust-refactor-blueprint.md',
 }
 FORBIDDEN_SUFFIXES = {
     '.apk',

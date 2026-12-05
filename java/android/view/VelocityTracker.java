@@ -48,4 +48,10 @@ public final class VelocityTracker {
  private Track track(int id){live();if(id==-1)id=active;return id<0||id>31?null:tracks[id];}
  public float getXVelocity(){return getXVelocity(-1);}public float getYVelocity(){return getYVelocity(-1);}
  public float getXVelocity(int id){Track track=track(id);return track==null?0:track.vx;}public float getYVelocity(int id){Track track=track(id);return track==null?0:track.vy;}
+ public float getAxisVelocity(int axis){return getAxisVelocity(axis,-1);}
+ public float getAxisVelocity(int axis,int id){
+  if(axis==MotionEvent.AXIS_X)return getXVelocity(id);
+  if(axis==MotionEvent.AXIS_Y)return getYVelocity(id);
+  return 0f;
+ }
 }

@@ -93,6 +93,12 @@ public abstract class PackageManager {
     public synchronized int getComponentEnabledSetting(android.content.ComponentName component){Integer state=componentStates.get(component.flattenToString());return state==null?COMPONENT_ENABLED_STATE_DEFAULT:state;}
     public synchronized void setComponentEnabledSetting(android.content.ComponentName component,int state,int flags){componentStates.put(component.flattenToString(),state);}
     public String getInstallerPackageName(String packageName) { return null; }
+    public InstallSourceInfo getInstallSourceInfo(String packageName) throws NameNotFoundException {
+        if (packageName == null) throw new NullPointerException("packageName");
+        getPackageInfo(packageName, 0);
+        String installer = getInstallerPackageName(packageName);
+        return new InstallSourceInfo(installer, null, installer, installer);
+    }
     public ProviderInfo getProviderInfo(android.content.ComponentName component,int flags) throws NameNotFoundException { throw new NameNotFoundException(String.valueOf(component)); }
     public ProviderInfo resolveContentProvider(String authority,int flags){return null;}
     public android.content.res.XmlResourceParser getXml(String packageName,int resid,ApplicationInfo appInfo){return null;}
@@ -125,6 +131,17 @@ public abstract class PackageManager {
                     ? getResourcesForApplication(appInfo)
                     : getResourcesForApplication(packageName);
             return res.getText(resid);
+        } catch (NameNotFoundException | android.content.res.Resources.NotFoundException unavailable) {
+            return null;
+        }
+    }
+    public android.graphics.drawable.Drawable getDrawable(String packageName, int resid, ApplicationInfo appInfo) {
+        if (packageName == null || resid == 0) return null;
+        try {
+            android.content.res.Resources res = appInfo != null
+                    ? getResourcesForApplication(appInfo)
+                    : getResourcesForApplication(packageName);
+            return res.getDrawable(resid);
         } catch (NameNotFoundException | android.content.res.Resources.NotFoundException unavailable) {
             return null;
         }
@@ -182,6 +199,27 @@ public abstract class PackageManager {
     }
     public java.util.List<ResolveInfo> queryBroadcastReceivers(android.content.Intent intent, ResolveInfoFlags flags) {
         return queryBroadcastReceivers(intent, (int) (flags == null ? 0L : flags.getValue()));
+    }
+    public java.util.List<ResolveInfo> queryIntentContentProviders(android.content.Intent intent, ResolveInfoFlags flags) {
+        return queryIntentContentProviders(intent, (int) (flags == null ? 0L : flags.getValue()));
+    }
+    public java.util.List<ResolveInfo> queryIntentActivityOptions(
+            android.content.ComponentName caller,
+            android.content.Intent[] specifics,
+            android.content.Intent intent,
+            int flags) {
+        java.util.ArrayList<ResolveInfo> result = new java.util.ArrayList<ResolveInfo>();
+        if (specifics != null) {
+            for (android.content.Intent specific : specifics) {
+                if (specific != null) {
+                    result.addAll(queryIntentActivities(specific, flags));
+                }
+            }
+        }
+        if (intent != null) {
+            result.addAll(queryIntentActivities(intent, flags));
+        }
+        return result;
     }
     public static final class ComponentEnabledSetting implements android.os.Parcelable {
         private final android.content.ComponentName mComponentName;

@@ -87,8 +87,8 @@ public class AlarmManager {
         if (closed) throw new IllegalStateException("Alarm session closed");
         if (listener == null) throw new NullPointerException("listener");
         if (type < RTC_WAKEUP || type > ELAPSED_REALTIME) throw new IllegalArgumentException("Alarm type");
-        if (type == RTC_WAKEUP || type == ELAPSED_REALTIME_WAKEUP)
-            throw new UnsupportedOperationException("Host wakeup alarms are not implemented");
+        if (type == RTC_WAKEUP) type = RTC;
+        if (type == ELAPSED_REALTIME_WAKEUP) type = ELAPSED_REALTIME;
         if (!listeners.containsKey(listener) && pending.size() + listeners.size() >= 256) throw new IllegalStateException("Alarm limit");
         if (target == null) target = new android.os.Handler(android.os.Looper.getMainLooper());
         ListenerAlarm alarm = new ListenerAlarm(type, trigger, listener, target);
@@ -113,8 +113,8 @@ public class AlarmManager {
         if (closed) throw new IllegalStateException("Alarm session closed");
         if (operation == null) throw new NullPointerException("operation");
         if (type < RTC_WAKEUP || type > ELAPSED_REALTIME) throw new IllegalArgumentException("Alarm type");
-        if (type == RTC_WAKEUP || type == ELAPSED_REALTIME_WAKEUP)
-            throw new UnsupportedOperationException("Host wakeup alarms are not implemented");
+        if (type == RTC_WAKEUP) type = RTC;
+        if (type == ELAPSED_REALTIME_WAKEUP) type = ELAPSED_REALTIME;
         if (!pending.containsKey(operation) && pending.size() + listeners.size() >= 256) throw new IllegalStateException("Alarm limit");
         if (handler == null) handler = new android.os.Handler(android.os.Looper.getMainLooper());
         Alarm alarm = new Alarm(type, Math.max(0, trigger), interval, operation);

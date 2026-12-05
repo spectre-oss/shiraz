@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Desktop NDK sensor enumeration: no sensor backend is currently connected.
 // Empty queues never synthesize hardware readings or successful registrations.
+#if defined(__linux__)
+#include "backends/common/resource_lease.hpp"
+#endif
 #include <cerrno>
 #include <cstddef>
 #include <new>
@@ -61,7 +64,16 @@ extern "C" ssize_t ASensorEventQueue_getEvents(ASensorEventQueue* queue, ASensor
                                                size_t count) {
     return !queue || (!events && count) ? -EINVAL : 0;
 }
-extern "C" int ASensorEventQueue_enableSensor(ASensorEventQueue*, const ASensor*) {
+extern "C" int ASensorEventQueue_enableSensor(ASensorEventQueue* queue, const ASensor* sensor) {
+#if defined(__linux__)
+    if (queue && sensor) {
+        // Sensor backend (iio-sensor-proxy) hook point: no physical sensors connected.
+        (void)shiraz::resources::defaultBackendName();
+    }
+#else
+    (void)queue;
+    (void)sensor;
+#endif
     return -ENODEV;
 }
 extern "C" int ASensorEventQueue_disableSensor(ASensorEventQueue*, const ASensor*) {

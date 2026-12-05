@@ -25,5 +25,15 @@ public class SparseArray<E> implements Cloneable {
     public void removeAtRange(int at,int count){if(at<0||at>size||count<0)throw new IndexOutOfBoundsException();int end=(int)Math.min(size,(long)at+count),n=end-at;System.arraycopy(keys,end,keys,at,size-end);System.arraycopy(values,end,values,at,size-end);Arrays.fill(values,size-n,size,null);size-=n;}
     public void clear(){Arrays.fill(values,0,size,null);size=0;}
     public SparseArray<E> clone(){SparseArray<E> result=new SparseArray<E>(size);result.keys=Arrays.copyOf(keys,size);result.values=Arrays.copyOf(values,size);result.size=size;return result;}
+    public boolean contentEquals(SparseArray<?> other){
+        if(other==null||size!=other.size)return false;
+        for(int i=0;i<size;i++)if(keys[i]!=other.keys[i]||!java.util.Objects.equals(values[i],other.values[i]))return false;
+        return true;
+    }
+    public int contentHashCode(){
+        int hash=17;
+        for(int i=0;i<size;i++)hash=hash*31+keys[i]*31+java.util.Objects.hashCode(values[i]);
+        return hash;
+    }
     public String toString(){StringBuilder out=new StringBuilder("{");for(int i=0;i<size;i++){if(i>0)out.append(", ");out.append(keys[i]).append('=').append(values[i]==this?"(this Map)":values[i]);}return out.append('}').toString();}
 }

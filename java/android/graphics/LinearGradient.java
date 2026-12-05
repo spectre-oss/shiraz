@@ -4,6 +4,15 @@ package android.graphics;
 public final class LinearGradient extends Shader {
  final float[] points,positions;final int[] colors;final TileMode tile;
  public LinearGradient(float x0,float y0,float x1,float y1,int color0,int color1,TileMode tile){this(x0,y0,x1,y1,new int[]{color0,color1},null,tile);}
+ public LinearGradient(float x0,float y0,float x1,float y1,long[] colors,float[] positions,TileMode tile){
+  this(x0,y0,x1,y1,toArgbArray(colors),positions,tile);
+ }
+ private static int[] toArgbArray(long[] colors){
+  if(colors==null)throw new NullPointerException("colors");
+  int[] out=new int[colors.length];
+  for(int i=0;i<colors.length;i++)out[i]=(int)(colors[i]>>>32);
+  return out;
+ }
  public LinearGradient(float x0,float y0,float x1,float y1,int[] colors,float[] positions,TileMode tile){
   if(colors==null||tile==null)throw new NullPointerException("colors/tile");
   if(colors.length<2||colors.length>256||positions!=null&&positions.length!=colors.length)throw new IllegalArgumentException("Gradient stop count");

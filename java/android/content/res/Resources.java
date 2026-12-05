@@ -721,6 +721,18 @@ public class Resources {
         public NotFoundException(String message) { super(message); }
         public NotFoundException(String message, Exception cause) { super(message, cause); }
     }
+    public void parseBundleExtra(String tagName, android.util.AttributeSet attrs, android.os.Bundle outBundle)
+            throws org.xmlpull.v1.XmlPullParserException {
+        if (attrs == null || outBundle == null) return;
+        String name = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "name");
+        if (name == null) name = attrs.getAttributeValue(null, "name");
+        if (name == null) throw new org.xmlpull.v1.XmlPullParserException("<" + tagName + "> requires an android:name attribute");
+        String value = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "value");
+        if (value == null) value = attrs.getAttributeValue(null, "value");
+        if (value != null) {
+            outBundle.putString(name, value);
+        }
+    }
     private static String coerce(int type, int data) { return shirazCoerce(type, data); }
     public static String shirazCoerce(int type, int data) {
         if (type == 1) return "@" + data;

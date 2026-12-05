@@ -670,6 +670,14 @@ public class Notification implements Parcelable {
                 return this;
             }
 
+            public Builder setEmphasisHint(int emphasisHint) {
+                return this;
+            }
+
+            public Builder setStyleHint(int styleHint) {
+                return this;
+            }
+
             public Action build() {
                 if (remoteInputs != null) {
                     List<RemoteInput> dataOnly = new ArrayList<RemoteInput>();
@@ -1042,6 +1050,10 @@ public class Notification implements Parcelable {
         public Builder setSettingsText(CharSequence text) {
             n.settingsText = text;
             return text("android.settingsText", text);
+        }
+
+        public Builder setShortCriticalText(String text) {
+            return this;
         }
 
         public Builder setRemoteInputHistory(CharSequence[] text) {

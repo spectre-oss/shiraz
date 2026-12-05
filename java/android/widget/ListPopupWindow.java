@@ -177,6 +177,7 @@ public class ListPopupWindow {
 
     public void setEpicenterBounds(Rect bounds) {
         mEpicenterBounds = bounds != null ? new Rect(bounds) : null;
+        mPopup.setEpicenterBounds(mEpicenterBounds);
     }
 
     public Rect getEpicenterBounds() {

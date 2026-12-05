@@ -350,6 +350,46 @@ public final class StrictMode {
                 return this;
             }
 
+            public Builder detectActivityLeaks() {
+                mask |= 1 << 1;
+                return this;
+            }
+
+            public Builder detectContentUriWithoutPermission() {
+                mask |= 1 << 2;
+                return this;
+            }
+
+            public Builder detectFileUriExposure() {
+                mask |= 1 << 3;
+                return this;
+            }
+
+            public Builder detectLeakedRegistrationObjects() {
+                mask |= 1 << 4;
+                return this;
+            }
+
+            public Builder detectLeakedSqlLiteObjects() {
+                mask |= 1 << 5;
+                return this;
+            }
+
+            public Builder detectNonSdkApiUsage() {
+                mask |= 1 << 6;
+                return this;
+            }
+
+            public Builder detectUnsafeIntentLaunch() {
+                mask |= 1 << 7;
+                return this;
+            }
+
+            public Builder permitUnsafeIntentLaunch() {
+                mask &= ~(1 << 7);
+                return this;
+            }
+
             public Builder detectAll() {
                 throw new UnsupportedOperationException(
                         "VM detectAll needs Android instance, SQLite, registration, URI and cleartext-network hooks; only CloseGuard leak detection is implemented");

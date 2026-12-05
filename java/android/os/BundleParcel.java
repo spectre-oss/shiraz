@@ -41,6 +41,16 @@ final class BundleParcel {
   else if(v instanceof double[]){p.writeInt(18);p.writeDoubleArray((double[])v);}
   else if(v instanceof Parcelable){p.writeInt(19);p.writeParcelable((Parcelable)v,flags);}
   else if(v instanceof CharSequence){p.writeInt(20);p.writeString(v.toString());}
+  else if(v instanceof android.util.Size){p.writeInt(24);p.writeInt(((android.util.Size)v).getWidth());p.writeInt(((android.util.Size)v).getHeight());}
+  else if(v instanceof android.util.SizeF){p.writeInt(25);p.writeFloat(((android.util.SizeF)v).getWidth());p.writeFloat(((android.util.SizeF)v).getHeight());}
+  else if(v instanceof android.util.SparseArray){
+   android.util.SparseArray<?> sa=(android.util.SparseArray<?>)v;
+   if(b.active.put(v,Boolean.TRUE)!=null)throw new IllegalArgumentException("Cyclic Bundle SparseArray");
+   if(++b.depth>64){b.depth--;b.active.remove(v);throw new IllegalArgumentException("Bundle collection depth");}
+   try{p.writeInt(26);int count=sa.size();if(count>65536)throw new IllegalArgumentException("Bundle collection limit");p.writeInt(count);
+    for(int i=0;i<count;i++){p.writeInt(sa.keyAt(i));writeValue(p,sa.valueAt(i),flags,b);}
+   }finally{b.depth--;b.active.remove(v);}
+  }
   else if(v instanceof ArrayList||v instanceof Parcelable[]||v instanceof CharSequence[]){
    if(b.active.put(v,Boolean.TRUE)!=null)throw new IllegalArgumentException("Cyclic Bundle collection");
    if(++b.depth>64){b.depth--;b.active.remove(v);throw new IllegalArgumentException("Bundle collection depth");}
@@ -58,6 +68,12 @@ final class BundleParcel {
   case 21:case 22:case 23:{if(++b.depth>64){b.depth--;throw new IllegalArgumentException("Bundle collection depth");}
    try{int count=count(p);if(type==21){ArrayList<Object> result=new ArrayList<Object>(count);for(int i=0;i<count;i++)result.add(readValue(p,loader,b));return result;}
     Object[] result=type==22?new Parcelable[count]:new CharSequence[count];for(int i=0;i<count;i++)result[i]=readValue(p,loader,b);return result;
+   }finally{b.depth--;}}
+  case 24:return new android.util.Size(p.readInt(),p.readInt());
+  case 25:return new android.util.SizeF(p.readFloat(),p.readFloat());
+  case 26:{if(++b.depth>64){b.depth--;throw new IllegalArgumentException("Bundle collection depth");}
+   try{int count=count(p);android.util.SparseArray<Object> result=new android.util.SparseArray<Object>(count);
+    for(int i=0;i<count;i++)result.append(p.readInt(),readValue(p,loader,b));return result;
    }finally{b.depth--;}}
   default:throw new IllegalArgumentException("Unknown Bundle value type");
  }}

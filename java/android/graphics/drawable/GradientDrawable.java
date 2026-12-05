@@ -86,7 +86,35 @@ public class GradientDrawable extends Drawable {
  private int color(ColorStateList list){return list==null?0:list.getColorForState(getState(),list.getDefaultColor());}
  private ColorFilter effect(){return filter!=null?filter:tint==null||tintMode==null?null:new PorterDuffColorFilter(color(tint),tintMode);}
  public int getOpacity(){if(alpha==0)return PixelFormat.TRANSPARENT;if(alpha!=255||filter!=null||tint!=null||shape!=RECTANGLE||radius!=0||radii!=null||strokeWidth>0&&((color(stroke)>>>24)!=255||dashWidth>0))return PixelFormat.TRANSLUCENT;if(colors!=null){for(int c:colors)if((c>>>24)!=255)return PixelFormat.TRANSLUCENT;return PixelFormat.OPAQUE;}return (color(fill)>>>24)==255?PixelFormat.OPAQUE:PixelFormat.TRANSLUCENT;}
- public void getOutline(Outline out){Rect b=getBounds();if(shape==OVAL)out.setOval(b);else if(shape==RECTANGLE&&radii==null)out.setRoundRect(b,radius);else{out.setEmpty();return;}float opacity=alpha/255f;if(colors==null)opacity*=(color(fill)>>>24)/255f;else for(int c:colors)if((c>>>24)!=255)opacity=0;if(filter!=null||tint!=null||strokeWidth>0&&(color(stroke)>>>24)!=255)opacity=0;out.setAlpha(opacity);}
+ private static boolean uniformRadii(float[] values){float first=values[0];for(int i=1;i<values.length;i++)if(values[i]!=first)return false;return true;}
+ private Path outlineRoundRectPath(float rw,float rh){
+  Path path=new Path();float[] q=radii.clone();float scale=1;float[] sums={q[0]+q[2],q[6]+q[4],q[1]+q[7],q[3]+q[5]};
+  for(int i=0;i<4;i++)if(sums[i]>0)scale=Math.min(scale,(i<2?rw:rh)/sums[i]);
+  for(int i=0;i<8;i++)q[i]*=scale;float k=.55228475f;
+  path.moveTo(q[0],0);path.lineTo(rw-q[2],0);path.cubicTo(rw-q[2]+k*q[2],0,rw,q[3]-k*q[3],rw,q[3]);
+  path.lineTo(rw,rh-q[5]);path.cubicTo(rw,rh-q[5]+k*q[5],rw-q[4]+k*q[4],rh,rw-q[4],rh);
+  path.lineTo(q[6],rh);path.cubicTo(q[6]-k*q[6],rh,0,rh-q[7]+k*q[7],0,rh-q[7]);
+  path.lineTo(0,q[1]);path.cubicTo(0,q[1]-k*q[1],q[0]-k*q[0],0,q[0],0);path.close();return path;
+ }
+ public void getOutline(Outline out){
+  Rect b=getBounds();
+  if(b.isEmpty()){out.setEmpty();return;}
+  if(shape==OVAL)out.setOval(b);
+  else if(shape==RECTANGLE){
+   if(radii==null)out.setRoundRect(b,radius);
+   else if(uniformRadii(radii))out.setRoundRect(b,radii[0]);
+   else{Path p=outlineRoundRectPath(b.width(),b.height());p.offset(b.left,b.top);out.setPath(p);}
+  }else{out.setEmpty();return;}
+  float opacity=alpha/255f;
+  if(opacity>0f){
+   ColorFilter cf=effect();
+   try{
+    if(colors==null){int fillColor=color(fill);if(cf!=null)fillColor=ColorFilter.shirazApply(cf,fillColor);opacity*=(fillColor>>>24)/255f;}
+    else{int minAlpha=255;for(int c:colors){int filtered=cf!=null?ColorFilter.shirazApply(cf,c):c;int a=filtered>>>24;if(a<minAlpha)minAlpha=a;}opacity*=minAlpha/255f;}
+   }catch(UnsupportedOperationException ignored){opacity=0f;}
+  }
+  out.setAlpha(Math.max(0f,Math.min(1f,opacity)));
+ }
  private Path path(float w,float h){Path path=new Path();float inset=strokeWidth/2f,l=inset,t=inset,r=Math.max(l,w-inset),b=Math.max(t,h-inset);if(shape==RING)return ring(r-l,w/2f,h/2f);if(shape==LINE){path.moveTo(0,h/2);path.lineTo(w,h/2);return path;}if(shape==OVAL){path.addOval(l,t,r,b,Path.Direction.CW);return path;}if(radii==null){float corner=Math.min(radius,Math.min(r-l,b-t)/2);path.addRoundRect(l,t,r,b,corner,corner,Path.Direction.CW);return path;}
   float[] q=radii.clone();float scale=1;float rw=r-l,rh=b-t;float[] sums={q[0]+q[2],q[6]+q[4],q[1]+q[7],q[3]+q[5]};for(int i=0;i<4;i++)if(sums[i]>0)scale=Math.min(scale,(i<2?rw:rh)/sums[i]);for(int i=0;i<8;i++)q[i]*=scale;float k=.55228475f;
   path.moveTo(l+q[0],t);path.lineTo(r-q[2],t);path.cubicTo(r-q[2]+k*q[2],t,r,t+q[3]-k*q[3],r,t+q[3]);path.lineTo(r,b-q[5]);path.cubicTo(r,b-q[5]+k*q[5],r-q[4]+k*q[4],b,r-q[4],b);path.lineTo(l+q[6],b);path.cubicTo(l+q[6]-k*q[6],b,l,b-q[7]+k*q[7],l,b-q[7]);path.lineTo(l,t+q[1]);path.cubicTo(l,t+q[1]-k*q[1],l+q[0]-k*q[0],t,l+q[0],t);path.close();return path;

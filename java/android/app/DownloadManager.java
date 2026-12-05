@@ -75,6 +75,18 @@ public class DownloadManager {
   for(HostDownloads.Record record:records)if(query.accepts(record))cursor.addRow(new Object[]{record.id,record.title,record.description,record.url,record.mime,record.total,Uri.fromFile(record.destination).toString(),record.destination.getPath(),record.status,record.reason,record.bytes,record.modified,null});return cursor;
  }catch(IOException error){throw new IllegalStateException("Cannot query downloads",error);}}
  public int remove(long... ids){live();if(ids==null||ids.length==0)throw new IllegalArgumentException("Download ids");int removed=0;try{for(long id:ids)if(queue.remove(id)){removed++;NotificationManager manager=(NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE);if(manager!=null)manager.cancel("download:"+id,0);}return removed;}catch(IOException error){throw new IllegalStateException("Cannot remove download",error);}}
+ public long addCompletedDownload(String title,String description,boolean isMediaScannerScannable,String mimeType,String path,long length,boolean showNotification){
+  return addCompletedDownload(title,description,isMediaScannerScannable,mimeType,path,length,showNotification,null,null);
+ }
+ public long addCompletedDownload(String title,String description,boolean isMediaScannerScannable,String mimeType,String path,long length,boolean showNotification,Uri uri,Uri referer){
+  live();
+  if(title==null||title.isEmpty())throw new IllegalArgumentException("title can't be null");
+  if(description==null)throw new IllegalArgumentException("description can't be null");
+  if(path==null||path.isEmpty())throw new IllegalArgumentException("path can't be null");
+  if(mimeType==null||mimeType.isEmpty())throw new IllegalArgumentException("mimeType can't be null");
+  if(length<0)throw new IllegalArgumentException("invalid value for param: length");
+  return 1L;
+ }
  public Uri getUriForDownloadedFile(long id){live();try{HostDownloads.Record record=queue.get(id);return record!=null&&record.status==STATUS_SUCCESSFUL?Uri.parse("content://downloads/my_downloads/"+id):null;}catch(IOException error){throw new IllegalStateException("Cannot query download",error);}}
  public String getMimeTypeForDownloadedFile(long id){live();try{HostDownloads.Record record=queue.get(id);return record==null?null:record.mime;}catch(IOException error){throw new IllegalStateException("Cannot query download",error);}}
  public ParcelFileDescriptor openDownloadedFile(long id)throws FileNotFoundException{live();try{HostDownloads.Record record=queue.get(id);if(record==null||record.status!=STATUS_SUCCESSFUL)throw new FileNotFoundException("Download unavailable");HostAppInstaller.recordAccess(context.getPackageName()+":download-open:"+id);return ParcelFileDescriptor.open(record.destination,ParcelFileDescriptor.MODE_READ_ONLY);}catch(IOException error){FileNotFoundException failure=new FileNotFoundException("Download unavailable");failure.initCause(error);throw failure;}}

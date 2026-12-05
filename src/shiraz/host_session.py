@@ -228,6 +228,7 @@ class HostSession:
                 requester=requester,
                 component=component,
                 launch_channel=launch_channel,
+                _resolved=(identity, apk, report),
             )
 
     def _start(
@@ -238,6 +239,7 @@ class HostSession:
         requester=None,
         component=None,
         launch_channel=None,
+        _resolved=None,
     ):
         """Trusted host API: launch only the exact enrolled content, never a caller-selected classpath."""
         settings = normalize_settings(settings)
@@ -263,8 +265,15 @@ class HostSession:
             identity = self.registry.identity(package)
             if expected_sha256 is not None and identity['sha256'] != expected_sha256:
                 raise FormatError('Registered launch identity changed')
-            apk = self.registry.launch_apk(package, identity['sha256'])
-            report = inspect_apk(apk)
+            if (
+                _resolved is not None
+                and _resolved[0]['sha256'] == identity['sha256']
+                and _resolved[0]['uid'] == identity['uid']
+            ):
+                apk, report = _resolved[1], _resolved[2]
+            else:
+                apk = self.registry.launch_apk(package, identity['sha256'])
+                report = inspect_apk(apk)
             if (
                 report['apk_sha256'] != identity['sha256']
                 or component is None
@@ -355,7 +364,7 @@ class HostSession:
                     direct_control = None
                     if direct_launch:
                         from .runtime import prepare_direct_activity
-                        from .warm_pool import DirectProcessControl
+                        from .warm_pool import DirectProcessControl, boost_process_big_cores
 
                         env['SHIRAZ_GUEST_LOADER'] = '1' if settings.get('native_code') else '0'
                         (
@@ -380,6 +389,8 @@ class HostSession:
                             log_level=settings.get('log_level', 'INFO'),
                             device_profile=settings.get('device_profile'),
                             environ=env,
+                            package_registry=self.registry,
+                            identity=identity,
                         )
                         lease.enter_context(session_ctx)
                         run_stdout = run_work / 'stdout.log'
@@ -438,6 +449,7 @@ class HostSession:
                                     pass_fds=(channel.fileno(),),
                                     start_new_session=True,
                                 )
+                                boost_process_big_cores(process.pid)
                         direct_control = DirectProcessControl(process.pid)
                     else:
                         command = [

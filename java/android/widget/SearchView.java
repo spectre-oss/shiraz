@@ -21,8 +21,27 @@ public class SearchView extends LinearLayout {
     private OnCloseListener closeListener;
     private OnSuggestionListener suggestionListener;
     private CursorAdapter suggestionsAdapter;
-    private boolean iconified,submitEnabled;
+    private boolean iconified,submitEnabled,showImePending;
     private CharSequence hint;
+    private android.view.inputmethod.InputMethodManager shirazImm(){
+        Context ctx=getContext();
+        if(ctx==null)return null;
+        try{
+            Object service=ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            return service instanceof android.view.inputmethod.InputMethodManager?(android.view.inputmethod.InputMethodManager)service:null;
+        }catch(IllegalStateException unattached){
+            return null;
+        }
+    }
+    private final Runnable showImeRunnable=new Runnable(){
+        public void run(){
+            showImePending=false;
+            if(!iconified&&query.isAttachedToWindow()&&query.hasFocus()&&query.getShowSoftInputOnFocus()){
+                android.view.inputmethod.InputMethodManager imm=shirazImm();
+                if(imm!=null)imm.showSoftInput(query,0);
+            }
+        }
+    };
 
     public SearchView(Context context){this(context,null);}
     public SearchView(Context context,AttributeSet attrs){this(context,attrs,0);}
@@ -60,7 +79,47 @@ public class SearchView extends LinearLayout {
     public void setInputType(int value){query.setInputType(value);}
     public void setSubmitButtonEnabled(boolean value){submitEnabled=value;}
     public boolean isSubmitButtonEnabled(){return submitEnabled;}
-    public void setIconified(boolean value){if(value&&!iconified&&closeListener!=null&&closeListener.onClose())return;iconified=value;}
+    private void shirazRequestShowIme(){
+        if(iconified||!query.getShowSoftInputOnFocus())return;
+        if(query.isAttachedToWindow()){
+            if(query.hasFocus()){
+                android.view.inputmethod.InputMethodManager imm=shirazImm();
+                if(imm!=null)imm.showSoftInput(query,0);
+            }
+        }else if(!showImePending){
+            showImePending=true;
+            query.post(showImeRunnable);
+        }
+    }
+    private void shirazHideIme(){
+        showImePending=false;
+        query.removeCallbacks(showImeRunnable);
+        if(query.isAttachedToWindow()){
+            android.view.inputmethod.InputMethodManager imm=shirazImm();
+            if(imm!=null)imm.hideSoftInputFromWindow(query.getWindowToken(),0);
+        }
+    }
+    @Override public boolean onCheckIsTextEditor(){return !iconified&&query.onCheckIsTextEditor();}
+    @Override public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo outAttrs){return iconified?null:query.onCreateInputConnection(outAttrs);}
+    @Override public boolean requestFocus(int direction,android.graphics.Rect previouslyFocusedRect){
+        if(getVisibility()!=VISIBLE||!isEnabled()||getDescendantFocusability()==FOCUS_BLOCK_DESCENDANTS)return false;
+        if(iconified)return super.requestFocus(direction,previouslyFocusedRect);
+        boolean focused=query.requestFocus(direction,previouslyFocusedRect);
+        if(focused)shirazRequestShowIme();
+        return focused;
+    }
+    @Override public void clearFocus(){query.clearFocus();super.clearFocus();}
+    public void setIconified(boolean value){
+        if(value){
+            if(!iconified&&closeListener!=null&&closeListener.onClose())return;
+            iconified=true;
+            shirazHideIme();
+            clearFocus();
+        }else{
+            iconified=false;
+            if(query.requestFocus())shirazRequestShowIme();
+        }
+    }
     public boolean isIconified(){return iconified;}
     public void setIconifiedByDefault(boolean value){iconified=value;}
     public void setMaxWidth(int value){}

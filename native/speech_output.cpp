@@ -3,6 +3,7 @@
 #ifdef __APPLE__
 #include <AudioToolbox/AudioToolbox.h>
 #else
+#include "backends/common/resource_lease.hpp"
 #include <alsa/asoundlib.h>
 #endif
 #include <atomic>
@@ -270,6 +271,20 @@ extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativeSpeech_play(JNIEnv* 
         const char* device = std::getenv("SHIRAZ_AUDIO_DEVICE");
         if (!device || !*device)
             device = "default";
+        std::weak_ptr<Playback> weakP = p;
+        const std::uint64_t leaseSlot = shiraz::resources::ResourceLeaseClient::instance().acquire(
+            "speech", shiraz::resources::defaultBackendName(), std::string("alsa:") + device,
+            "NativeSpeech", [weakP]() {
+                if (auto live = weakP.lock())
+                    cancel(live);
+            });
+        struct LeaseGuard {
+            std::uint64_t slot;
+            ~LeaseGuard() {
+                if (slot != 0)
+                    shiraz::resources::ResourceLeaseClient::instance().release(slot);
+            }
+        } leaseGuard{leaseSlot};
         if (snd_pcm_open(&pcm.value, device, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) < 0)
             return -1;
         if (snd_pcm_set_params(pcm.value, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 1,

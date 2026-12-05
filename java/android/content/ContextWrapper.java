@@ -30,6 +30,18 @@ public class ContextWrapper extends Context {
     }
     @Override public void startActivity(Intent intent){requireBase().startActivity(intent);}
     @Override public void startActivity(Intent intent,android.os.Bundle options){requireBase().startActivity(intent,options);}
+    @Override public void startActivities(Intent[] intents){requireBase().startActivities(intents);}
+    @Override public void startActivities(Intent[] intents,android.os.Bundle options){requireBase().startActivities(intents,options);}
+    @Override public AttributionSource getAttributionSource(){return requireBase().getAttributionSource();}
+    @Override public int getDeviceId(){return requireBase().getDeviceId();}
+    @Override public void registerDeviceIdChangeListener(java.util.concurrent.Executor executor,java.util.function.IntConsumer listener){requireBase().registerDeviceIdChangeListener(executor,listener);}
+    @Override public void unregisterDeviceIdChangeListener(java.util.function.IntConsumer listener){requireBase().unregisterDeviceIdChangeListener(listener);}
+    @Override public Context createDeviceContext(int deviceId){return requireBase().createDeviceContext(deviceId);}
+    @Override public android.view.Display getDisplay(){return requireBase().getDisplay();}
+    @Override public Context createDisplayContext(android.view.Display display){return requireBase().createDisplayContext(display);}
+    @Override public Context createWindowContext(int type,android.os.Bundle options){return requireBase().createWindowContext(type,options);}
+    @Override public Context createWindowContext(android.view.Display display,int type,android.os.Bundle options){return requireBase().createWindowContext(display,type,options);}
+    @Override public boolean isUiContext(){return base!=null&&base.isUiContext();}
     @Override protected shiraz.runtime.ActivityLaunchQueue shirazActivityLaunches(){return requireBase().shirazActivityLaunches();}
     @Override protected shiraz.runtime.HostServices shirazServices(){return requireBase().shirazServices();}
     @Override protected shiraz.runtime.HostBroadcasts shirazBroadcasts() { return requireBase().shirazBroadcasts(); }

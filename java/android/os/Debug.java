@@ -43,6 +43,8 @@ public final class Debug {
   if(parent!=null&&!parent.isDirectory()&&!parent.mkdirs())throw new java.io.IOException("hprof parent");
   if(!file.exists()&&!file.createNewFile())throw new java.io.IOException("hprof create");
  }
+ public static void startMethodTracingSampling(String tracePath,int bufferSize,int intervalUs){}
+ public static void stopMethodTracing(){}
  public static void getMemoryInfo(MemoryInfo memoryInfo){
   if(memoryInfo==null)throw new NullPointerException("memoryInfo");
   Runtime runtime=Runtime.getRuntime();

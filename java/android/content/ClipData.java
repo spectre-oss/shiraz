@@ -13,6 +13,18 @@ public class ClipData implements Parcelable {
  public static ClipData newHtmlText(CharSequence label,CharSequence text,String html){return new ClipData(label,new String[]{ClipDescription.MIMETYPE_TEXT_HTML,ClipDescription.MIMETYPE_TEXT_PLAIN},new Item(text,html));}
  public static ClipData newIntent(CharSequence label,Intent intent){return new ClipData(label,new String[]{ClipDescription.MIMETYPE_TEXT_INTENT},new Item(intent));}
  public static ClipData newRawUri(CharSequence label,Uri uri){return new ClipData(label,new String[]{ClipDescription.MIMETYPE_TEXT_URILIST},new Item(uri));}
+ public static ClipData newUri(ContentResolver resolver,CharSequence label,Uri uri){
+  if(uri==null)throw new NullPointerException("uri");
+  ArrayList<String> mimeTypes=new ArrayList<String>();
+  if(resolver!=null&&ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())){
+   String[] streamTypes=resolver.getStreamTypes(uri,"*/*");
+   if(streamTypes!=null)for(String t:streamTypes)if(t!=null&&!mimeTypes.contains(t))mimeTypes.add(t);
+   String type=resolver.getType(uri);
+   if(type!=null&&!mimeTypes.contains(type))mimeTypes.add(type);
+  }
+  mimeTypes.add(ClipDescription.MIMETYPE_TEXT_URILIST);
+  return new ClipData(label,mimeTypes.toArray(new String[mimeTypes.size()]),new Item(uri));
+ }
  public ClipDescription getDescription(){return description;}public android.graphics.Bitmap getIcon(){return null;}
  public int getItemCount(){return items.size();}public Item getItemAt(int index){return items.get(index);}
  public void addItem(Item item){if(item==null)throw new NullPointerException("item");if(items.size()>=4096)throw new IllegalArgumentException("Clip item limit");items.add(item);}
@@ -24,6 +36,7 @@ public class ClipData implements Parcelable {
   Item(CharSequence text,String html,Intent intent,IntentSender intentSender,Uri uri){if(html!=null&&text==null)throw new IllegalArgumentException("HTML requires plain text");this.text=text;this.html=html;this.intent=intent;this.intentSender=intentSender;this.uri=uri;}
   public CharSequence getText(){return text;}public String getHtmlText(){return html;}public Intent getIntent(){return intent;}public IntentSender getIntentSender(){return intentSender;}public Uri getUri(){return uri;}
   public CharSequence coerceToText(Context context){if(text!=null)return text;if(uri!=null||intent!=null)throw new UnsupportedOperationException("URI/Intent text coercion");return "";}
+  public CharSequence coerceToStyledText(Context context){if(text!=null)return text;return coerceToText(context);}
   public static final class Builder {
    private CharSequence mText;private String mHtmlText;private Intent mIntent;private IntentSender mIntentSender;private Uri mUri;
    public Builder(){}

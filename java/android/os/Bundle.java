@@ -31,14 +31,68 @@ public final class Bundle extends BaseBundle implements Parcelable, Cloneable {
     public <T> T getParcelable(String key, Class<T> type) { return value(key, java.util.Objects.requireNonNull(type), null); }
     public void putParcelableArray(String key, Parcelable[] item) { values.put(key, item); }
     public Parcelable[] getParcelableArray(String key) { return value(key, Parcelable[].class, null); }
+    @SuppressWarnings("unchecked")
+    public <T> T[] getParcelableArray(String key, Class<T> clazz) {
+        java.util.Objects.requireNonNull(clazz, "clazz");
+        Object item = values.get(key);
+        if (item == null) return null;
+        if (clazz.isArray()) return null;
+        if (clazz.isInstance(item)) return null;
+        if (!(item instanceof Object[])) {
+            android.util.Log.w("Bundle", "Value has unexpected type; returning the requested default");
+            return null;
+        }
+        Object[] src = (Object[]) item;
+        T[] out = (T[]) java.lang.reflect.Array.newInstance(clazz, src.length);
+        for (int i = 0; i < src.length; i++) {
+            if (src[i] != null && !clazz.isInstance(src[i])) {
+                android.util.Log.w("Bundle", "Array element has unexpected type; returning the requested default");
+                return null;
+            }
+            out[i] = clazz.cast(src[i]);
+        }
+        return out;
+    }
     public void putStringArrayList(String key, ArrayList<String> item) { values.put(key, item); }
     public ArrayList<String> getStringArrayList(String key) { return (ArrayList<String>)value(key, ArrayList.class, null); }
     public void putIntegerArrayList(String key, ArrayList<Integer> item) { values.put(key, item); }
     public ArrayList<Integer> getIntegerArrayList(String key) { return (ArrayList<Integer>)value(key, ArrayList.class, null); }
     public void putParcelableArrayList(String key, ArrayList<? extends Parcelable> item) { values.put(key, item); }
     public <T extends Parcelable> ArrayList<T> getParcelableArrayList(String key) { return (ArrayList<T>)value(key, ArrayList.class, null); }
+    @SuppressWarnings("unchecked")
+    public <T> ArrayList<T> getParcelableArrayList(String key, Class<? extends T> clazz) {
+        java.util.Objects.requireNonNull(clazz, "clazz");
+        ArrayList<?> list = value(key, ArrayList.class, null);
+        if (list == null) return null;
+        for (int i = 0; i < list.size(); i++) {
+            Object item = list.get(i);
+            if (item != null && !clazz.isInstance(item)) {
+                android.util.Log.w("Bundle", "ArrayList element has unexpected type; returning the requested default");
+                return null;
+            }
+        }
+        return (ArrayList<T>) list;
+    }
     public void putSparseParcelableArray(String key,android.util.SparseArray<? extends Parcelable> value){values.put(key,value);}
     @SuppressWarnings("unchecked") public <T extends Parcelable> android.util.SparseArray<T> getSparseParcelableArray(String key){return (android.util.SparseArray<T>)value(key,android.util.SparseArray.class,null);}
+    @SuppressWarnings("unchecked")
+    public <T> android.util.SparseArray<T> getSparseParcelableArray(String key, Class<? extends T> clazz) {
+        java.util.Objects.requireNonNull(clazz, "clazz");
+        android.util.SparseArray<?> sa = value(key, android.util.SparseArray.class, null);
+        if (sa == null) return null;
+        for (int i = 0; i < sa.size(); i++) {
+            Object item = sa.valueAt(i);
+            if (item != null && !clazz.isInstance(item)) {
+                android.util.Log.w("Bundle", "SparseArray element has unexpected type; returning the requested default");
+                return null;
+            }
+        }
+        return (android.util.SparseArray<T>) sa;
+    }
+    public void putSize(String key, android.util.Size value) { values.put(key, value); }
+    public android.util.Size getSize(String key) { return value(key, android.util.Size.class, null); }
+    public void putSizeF(String key, android.util.SizeF value) { values.put(key, value); }
+    public android.util.SizeF getSizeF(String key) { return value(key, android.util.SizeF.class, null); }
     private int broadcastBytes;
     private static final class BroadcastBudget {
         int bytes, items;
@@ -87,6 +141,19 @@ public final class Bundle extends BaseBundle implements Parcelable, Cloneable {
                 budget.add((long)((ArrayList<?>)value).size() * 8); ArrayList<Object> result = new ArrayList<Object>();
                 for (Object item : (ArrayList<?>)value) result.add(broadcastValue(item, active, budget, depth + 1)); return result;
             }
+            if (value instanceof android.util.Size || value instanceof android.util.SizeF) {
+                budget.add(16);
+                return value;
+            }
+            if (value instanceof android.util.SparseArray) {
+                android.util.SparseArray<?> sa = (android.util.SparseArray<?>) value;
+                budget.add((long) sa.size() * 12);
+                android.util.SparseArray<Object> result = new android.util.SparseArray<Object>(sa.size());
+                for (int i = 0; i < sa.size(); i++) {
+                    result.append(sa.keyAt(i), broadcastValue(sa.valueAt(i), active, budget, depth + 1));
+                }
+                return result;
+            }
             if (value instanceof IBinder || value instanceof Parcelable || value instanceof Serializable) {
                 budget.add(64);
                 return value;
@@ -107,6 +174,12 @@ public final class Bundle extends BaseBundle implements Parcelable, Cloneable {
     }
     public boolean hasFileDescriptors() { return (describeContents() & Parcelable.CONTENTS_FILE_DESCRIPTOR) != 0; }
     @Override public void writeToParcel(Parcel out, int flags) { BundleParcel.write(out,this,flags); }
+    public void readFromParcel(Parcel parcel) {
+        java.util.Objects.requireNonNull(parcel, "parcel");
+        Bundle decoded = BundleParcel.read(parcel, loader);
+        values.clear();
+        values.putAll(decoded.values);
+    }
     public static final Parcelable.Creator<Bundle> CREATOR = new Parcelable.Creator<Bundle>() {
         public Bundle createFromParcel(Parcel source) { return BundleParcel.read(source,Bundle.class.getClassLoader()); }
         public Bundle[] newArray(int size) { return new Bundle[size]; }

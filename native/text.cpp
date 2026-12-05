@@ -42,6 +42,22 @@ std::shared_ptr<std::vector<FT_Byte>> memoryFontBytes(int id) {
     if (id < 1 || id > static_cast<int>(memoryFonts.size()) || !memoryFonts[id - 1]) throw std::invalid_argument("Unknown memory font");
     return memoryFonts[id - 1];
 }
+std::mutex fontconfigMutex;
+FcConfig* sharedFontConfig(const std::string& fontDirectory) {
+    static std::string cachedDir;
+    static FcConfig* cachedConfig = nullptr;
+    if (cachedConfig && cachedDir == fontDirectory) return cachedConfig;
+    FcConfig* next = FcInitLoadConfigAndFonts();
+    if (!next) throw std::bad_alloc();
+    if (!FcConfigAppFontAddDir(next, reinterpret_cast<const FcChar8*>(fontDirectory.c_str()))) {
+        FcConfigDestroy(next);
+        throw std::runtime_error("Cannot load private fallback fonts");
+    }
+    if (cachedConfig) FcConfigDestroy(cachedConfig);
+    cachedConfig = next;
+    cachedDir = fontDirectory;
+    return cachedConfig;
+}
 struct Font {
     std::string filename;int requestedStyle;
     std::shared_ptr<std::vector<FT_Byte>> owned;
@@ -87,29 +103,32 @@ struct Font {
             }
             return;
         }
-        std::unique_ptr<FcConfig, decltype(&FcConfigDestroy)> config(FcInitLoadConfigAndFonts(), FcConfigDestroy);
-        std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> pattern(FcPatternCreate(), FcPatternDestroy);
-        if (!config || !pattern) throw std::bad_alloc();
         const char* fontDirectory = std::getenv("SHIRAZ_FONT_DIR");
         if (!fontDirectory || !*fontDirectory) fontDirectory = SHIRAZ_FONT_DIR;
-        if (!FcConfigAppFontAddDir(config.get(), reinterpret_cast<const FcChar8*>(fontDirectory))) throw std::runtime_error("Cannot load private fallback fonts");
-        if (!coverage.empty()) {
-            std::unique_ptr<FcCharSet, decltype(&FcCharSetDestroy)> chars(FcCharSetCreate(), FcCharSetDestroy);
-            if (!chars) throw std::bad_alloc();
-            for (auto cp : coverage) FcCharSetAddChar(chars.get(), cp);
-            if (!FcPatternAddCharSet(pattern.get(), FC_CHARSET, chars.get())) throw std::bad_alloc();
+        int index = 0;
+        {
+            std::lock_guard<std::mutex> fcLock(fontconfigMutex);
+            FcConfig* config = sharedFontConfig(fontDirectory);
+            std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> pattern(FcPatternCreate(), FcPatternDestroy);
+            if (!pattern) throw std::bad_alloc();
+            if (!coverage.empty()) {
+                std::unique_ptr<FcCharSet, decltype(&FcCharSetDestroy)> chars(FcCharSetCreate(), FcCharSetDestroy);
+                if (!chars) throw std::bad_alloc();
+                for (auto cp : coverage) FcCharSetAddChar(chars.get(), cp);
+                if (!FcPatternAddCharSet(pattern.get(), FC_CHARSET, chars.get())) throw std::bad_alloc();
+            }
+            if (!FcPatternAddString(pattern.get(), FC_FAMILY, reinterpret_cast<const FcChar8*>(family.c_str()))
+                    || !FcPatternAddInteger(pattern.get(), FC_WEIGHT, style & 1 ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR)
+                    || !FcPatternAddInteger(pattern.get(), FC_SLANT, style & 2 ? FC_SLANT_ITALIC : FC_SLANT_ROMAN)) throw std::bad_alloc();
+            if (!FcConfigSubstitute(config, pattern.get(), FcMatchPattern)) throw std::runtime_error("Cannot configure font request");
+            FcDefaultSubstitute(pattern.get());
+            FcResult result;
+            std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> match(FcFontMatch(config, pattern.get(), &result), FcPatternDestroy);
+            FcChar8* path = nullptr;
+            if (!match || FcPatternGetString(match.get(), FC_FILE, 0, &path) != FcResultMatch) throw std::runtime_error("No matching font available");
+            FcPatternGetInteger(match.get(), FC_INDEX, 0, &index);
+            filename = reinterpret_cast<const char*>(path);
         }
-        if (!FcPatternAddString(pattern.get(), FC_FAMILY, reinterpret_cast<const FcChar8*>(family.c_str()))
-                || !FcPatternAddInteger(pattern.get(), FC_WEIGHT, style & 1 ? FC_WEIGHT_BOLD : FC_WEIGHT_REGULAR)
-                || !FcPatternAddInteger(pattern.get(), FC_SLANT, style & 2 ? FC_SLANT_ITALIC : FC_SLANT_ROMAN)) throw std::bad_alloc();
-        if (!FcConfigSubstitute(config.get(), pattern.get(), FcMatchPattern)) throw std::runtime_error("Cannot configure font request");
-        FcDefaultSubstitute(pattern.get());
-        FcResult result;
-        std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)> match(FcFontMatch(config.get(), pattern.get(), &result), FcPatternDestroy);
-        FcChar8* path = nullptr; int index = 0;
-        if (!match || FcPatternGetString(match.get(), FC_FILE, 0, &path) != FcResultMatch) throw std::runtime_error("No matching font available");
-        FcPatternGetInteger(match.get(), FC_INDEX, 0, &index);
-        filename = reinterpret_cast<const char*>(path);
         if (FT_Init_FreeType(&library)) throw std::runtime_error("Cannot initialize FreeType");
         if (FT_New_Face(library, filename.c_str(), index, &face)) {
             FT_Done_FreeType(library); library = nullptr; throw std::runtime_error("Cannot open matched font");

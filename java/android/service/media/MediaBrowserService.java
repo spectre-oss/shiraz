@@ -24,6 +24,9 @@ public abstract class MediaBrowserService extends Service {
  public void notifyChildrenChanged(String parentId){}
  public void notifyChildrenChanged(String parentId,Bundle options){notifyChildrenChanged(parentId);}
  public Bundle getBrowserRootHints(){return null;}
+ public final android.media.session.MediaSessionManager.RemoteUserInfo getCurrentBrowserInfo(){
+  return new android.media.session.MediaSessionManager.RemoteUserInfo(getPackageName(),android.os.Process.myPid(),android.os.Process.myUid());
+ }
  public static final class BrowserBinder extends Binder {
   private final MediaBrowserService service;
   BrowserBinder(MediaBrowserService service){this.service=service;}

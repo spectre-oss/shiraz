@@ -152,6 +152,9 @@ public class ActivityOptions {
         return mShareIdentity;
     }
 
+    public void setAllowPassThroughOnTouchOutside(boolean allowed) {
+    }
+
     public int getSplashScreenStyle() {
         return mSplashScreenStyle;
     }

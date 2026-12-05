@@ -40,6 +40,7 @@ typedef void* EGLNativeWindowType;
 #include <dlfcn.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <jni.h>
 #include <mutex>
 #include <unordered_map>
@@ -243,7 +244,36 @@ Egl* egl() {
     EGLint count = 0;
     if (!query(8, devices, &count) || count < 1)
         return nullptr;
-    state.display = platform(EGL_PLATFORM_DEVICE_EXT, devices[count - 1], nullptr);
+    // Pick a hardware render-node device, never the Mesa software (llvmpipe) device: Mesa lists
+    // the software device last, so blindly taking devices[count - 1] silently put every app GL
+    // context (e.g. OsmAnd's map, GLSurfaceView apps) on the CPU rasteriser on phones.
+    // SHIRAZ_EGL_DEVICE=<index> overrides the choice.
+    EGLint pick = count - 1;
+    if (const char* forced = std::getenv("SHIRAZ_EGL_DEVICE")) {
+        const long index = std::strtol(forced, nullptr, 10);
+        if (index >= 0 && index < count)
+            pick = EGLint(index);
+    } else if (auto deviceString = reinterpret_cast<const char* (*)(EGLDeviceEXT, EGLint)>(
+                   state.proc("eglQueryDeviceStringEXT"))) {
+        constexpr EGLint kExtensions = 0x3055;
+        constexpr EGLint kDrmRenderNode = 0x3377;
+        EGLint hardware = -1, nonSoftware = -1;
+        for (EGLint i = 0; i < count; ++i) {
+            const char* extensions = deviceString(devices[i], kExtensions);
+            const bool software = extensions && std::strstr(extensions, "EGL_MESA_device_software");
+            if (software)
+                continue;
+            if (nonSoftware < 0)
+                nonSoftware = i;
+            const char* node = extensions && std::strstr(extensions, "EGL_EXT_device_drm_render_node")
+                                   ? deviceString(devices[i], kDrmRenderNode)
+                                   : nullptr;
+            if (node && *node && hardware < 0)
+                hardware = i;
+        }
+        pick = hardware >= 0 ? hardware : nonSoftware >= 0 ? nonSoftware : pick;
+    }
+    state.display = platform(EGL_PLATFORM_DEVICE_EXT, devices[pick], nullptr);
 #endif
     if (!state.initialize(state.display, nullptr, nullptr))
         return nullptr;

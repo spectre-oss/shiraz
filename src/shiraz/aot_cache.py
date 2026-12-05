@@ -19,10 +19,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from .nix_env import ensure_nix_runtime_env
 from .platform_paths import cache_home
 from .runtime import BUNDLED_FONTS, HOST, JARS, ROOT
 
 _ISA_MAP = {'x86_64': 'x86_64', 'aarch64': 'arm64', 'arm64': 'arm64'}
+_READY_CACHE: Dict[Tuple[object, ...], bool] = {}
 
 
 def art_isa() -> str:
@@ -101,6 +103,14 @@ def _expected_boot_files(boot_dir: Path, isa: str) -> List[Path]:
     return out
 
 
+def _stat_sig(path: Path) -> Optional[Tuple[int, int]]:
+    try:
+        st = path.stat()
+        return (st.st_size, st.st_mtime_ns)
+    except OSError:
+        return None
+
+
 def boot_image_ready(
     cache_root: Optional[Path] = None,
     *,
@@ -111,16 +121,27 @@ def boot_image_ready(
         cache = Path(cache_root) if cache_root is not None else aot_cache_root()
         boot_dir = cache / 'boot'
         marker = boot_dir / 'fingerprint.json'
-        if not marker.is_file():
+        marker_sig = _stat_sig(marker)
+        if marker_sig is None:
             return False
+        compiler_sig = _stat_sig(host / 'bin/dex2oat')
+        boot_art_sig = _stat_sig(boot_dir / isa / 'boot.art')
+        cache_key = ('boot', str(cache), str(host), isa, marker_sig, compiler_sig, boot_art_sig)
+        cached = _READY_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
         stored = json.loads(marker.read_text(encoding='utf-8'))
         if stored != _boot_fingerprint(host, isa):
+            _READY_CACHE[cache_key] = False
             return False
         for path in _expected_boot_files(boot_dir, isa):
             if not path.is_file() or path.stat().st_size == 0:
+                _READY_CACHE[cache_key] = False
                 return False
             if path.suffix == '.oat' and not _verify_elf(path):
+                _READY_CACHE[cache_key] = False
                 return False
+        _READY_CACHE[cache_key] = True
         return True
     except (OSError, ValueError, RuntimeError):
         return False
@@ -139,22 +160,112 @@ def framework_aot_ready(
         cache = Path(cache_root) if cache_root is not None else aot_cache_root()
         stage = cache / 'stage'
         marker = stage / 'framework.fingerprint.json'
-        if not marker.is_file():
+        odex = stage / 'oat' / isa / 'shiraz-framework.odex'
+        vdex = stage / 'oat' / isa / 'shiraz-framework.vdex'
+        fw_jar = root / 'build/shiraz-framework.jar'
+        marker_sig = _stat_sig(marker)
+        odex_sig = _stat_sig(odex)
+        vdex_sig = _stat_sig(vdex)
+        fw_sig = _stat_sig(fw_jar)
+        if marker_sig is None or odex_sig is None or vdex_sig is None or fw_sig is None:
             return False
+        cache_key = (
+            'fw',
+            str(cache),
+            str(root),
+            str(host),
+            isa,
+            marker_sig,
+            odex_sig,
+            vdex_sig,
+            fw_sig,
+        )
+        cached = _READY_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
         boot_fp = _boot_fingerprint(host, isa)
         stored = json.loads(marker.read_text(encoding='utf-8'))
         if stored != _framework_fingerprint(root, boot_fp):
+            _READY_CACHE[cache_key] = False
             return False
         fw_link = stage / 'shiraz-framework.jar'
-        odex = stage / 'oat' / isa / 'shiraz-framework.odex'
-        vdex = stage / 'oat' / isa / 'shiraz-framework.vdex'
-        return (
+        ok = (
             fw_link.exists()
-            and fw_link.resolve() == (root / 'build/shiraz-framework.jar').resolve()
+            and fw_link.resolve() == fw_jar.resolve()
             and _verify_elf(odex)
-            and vdex.is_file()
-            and vdex.stat().st_size > 0
+            and vdex_sig[0] > 0
         )
+        _READY_CACHE[cache_key] = ok
+        return ok
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def warm_pool_aot_ready(
+    cache_root: Optional[Path] = None,
+    *,
+    root: Path = ROOT,
+    host: Path = HOST,
+) -> bool:
+    try:
+        wp_jar = root / 'build/shiraz-warm-pool.jar'
+        wp_sig = _stat_sig(wp_jar)
+        if wp_sig is None:
+            return False
+        if not framework_aot_ready(cache_root, root=root, host=host):
+            return False
+        isa = art_isa()
+        cache = Path(cache_root) if cache_root is not None else aot_cache_root()
+        stage = cache / 'stage'
+        marker = stage / 'warm-pool.fingerprint.json'
+        fw_marker = stage / 'framework.fingerprint.json'
+        odex = stage / 'oat' / isa / 'shiraz-warm-pool.odex'
+        vdex = stage / 'oat' / isa / 'shiraz-warm-pool.vdex'
+        marker_sig = _stat_sig(marker)
+        fw_marker_sig = _stat_sig(fw_marker)
+        odex_sig = _stat_sig(odex)
+        vdex_sig = _stat_sig(vdex)
+        if (
+            marker_sig is None
+            or fw_marker_sig is None
+            or odex_sig is None
+            or vdex_sig is None
+        ):
+            return False
+        cache_key = (
+            'wp',
+            str(cache),
+            str(root),
+            isa,
+            marker_sig,
+            fw_marker_sig,
+            odex_sig,
+            vdex_sig,
+            wp_sig,
+        )
+        cached = _READY_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        fw_fp = json.loads(fw_marker.read_text(encoding='utf-8'))
+        expected_fw_hash = hashlib.sha256(
+            json.dumps(fw_fp, sort_keys=True).encode('utf-8')
+        ).hexdigest()
+        stored = json.loads(marker.read_text(encoding='utf-8'))
+        if (
+            stored.get('warm_pool_sha256') != _sha256_file(wp_jar)
+            or stored.get('framework_hash') != expected_fw_hash
+        ):
+            _READY_CACHE[cache_key] = False
+            return False
+        wp_link = stage / 'shiraz-warm-pool.jar'
+        ok = (
+            wp_link.exists()
+            and wp_link.resolve() == wp_jar.resolve()
+            and _verify_elf(odex)
+            and vdex_sig[0] > 0
+        )
+        _READY_CACHE[cache_key] = ok
+        return ok
     except (OSError, ValueError, RuntimeError):
         return False
 
@@ -165,17 +276,45 @@ def app_aot_ready(
     *,
     root: Path = ROOT,
     host: Path = HOST,
+    _framework_ready: Optional[bool] = None,
 ) -> bool:
     try:
-        if not framework_aot_ready(cache_root, root=root, host=host):
+        if _framework_ready is False or (
+            _framework_ready is None and not framework_aot_ready(cache_root, root=root, host=host)
+        ):
             return False
         isa = art_isa()
         cache = Path(cache_root) if cache_root is not None else aot_cache_root()
         stage = cache / 'stage'
         marker = stage / f'{apk_sha256}.fingerprint.json'
-        if not marker.is_file():
+        fw_marker = stage / 'framework.fingerprint.json'
+        odex = stage / 'oat' / isa / f'{apk_sha256}.odex'
+        vdex = stage / 'oat' / isa / f'{apk_sha256}.vdex'
+        marker_sig = _stat_sig(marker)
+        fw_marker_sig = _stat_sig(fw_marker)
+        odex_sig = _stat_sig(odex)
+        vdex_sig = _stat_sig(vdex)
+        if (
+            marker_sig is None
+            or fw_marker_sig is None
+            or odex_sig is None
+            or vdex_sig is None
+        ):
             return False
-        fw_fp = json.loads((stage / 'framework.fingerprint.json').read_text(encoding='utf-8'))
+        cache_key = (
+            'app',
+            str(cache),
+            isa,
+            apk_sha256,
+            marker_sig,
+            fw_marker_sig,
+            odex_sig,
+            vdex_sig,
+        )
+        cached = _READY_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        fw_fp = json.loads(fw_marker.read_text(encoding='utf-8'))
         stored = json.loads(marker.read_text(encoding='utf-8'))
         expected_fw_hash = hashlib.sha256(
             json.dumps(fw_fp, sort_keys=True).encode('utf-8')
@@ -184,13 +323,12 @@ def app_aot_ready(
             stored.get('apk_sha256') != apk_sha256
             or stored.get('framework_hash') != expected_fw_hash
         ):
+            _READY_CACHE[cache_key] = False
             return False
-        odex = stage / 'oat' / isa / f'{apk_sha256}.odex'
-        vdex = stage / 'oat' / isa / f'{apk_sha256}.vdex'
         apk_link = stage / f'{apk_sha256}.apk'
-        return (
-            apk_link.exists() and _verify_elf(odex) and vdex.is_file() and vdex.stat().st_size > 0
-        )
+        ok = apk_link.exists() and _verify_elf(odex) and vdex_sig[0] > 0
+        _READY_CACHE[cache_key] = ok
+        return ok
     except (OSError, ValueError, RuntimeError):
         return False
 
@@ -207,13 +345,15 @@ def _aot_lock(cache: Path):
 def _dex2oat_env(work: Path, host: Path, root: Path, physical_boot: str) -> Dict[str, str]:
     for name in ('android-data/dalvik-cache', 'cache', 'tmp'):
         (work / name).mkdir(parents=True, exist_ok=True)
-    local_lib_dir = os.environ.get('SHIRAZ_LOCAL_LIB_DIR', '').strip() or str(root / '.local/lib')
+    base_env = dict(os.environ)
+    ensure_nix_runtime_env(base_env, root=root)
+    local_lib_dir = base_env.get('SHIRAZ_LOCAL_LIB_DIR', '').strip() or str(root / '.local/lib')
     lib_dirs = [str(host / 'lib64'), local_lib_dir, str(root / 'build')]
-    existing = os.environ.get('LD_LIBRARY_PATH')
+    existing = base_env.get('LD_LIBRARY_PATH')
     if existing:
         lib_dirs.append(existing)
     return dict(
-        os.environ,
+        base_env,
         ANDROID_ROOT=str(host),
         ANDROID_DATA=str(work / 'android-data'),
         XDG_CACHE_HOME=str(work / 'cache'),
@@ -236,7 +376,7 @@ def _atomic_write_json(path: Path, data: object) -> None:
 
 
 def _common_dex2oat_flags(host: Path, isa: str) -> List[str]:
-    return [
+    flags = [
         str(host / 'bin/dex2oat'),
         '--runtime-arg',
         '-Xms64m',
@@ -247,6 +387,9 @@ def _common_dex2oat_flags(host: Path, isa: str) -> List[str]:
         '--no-generate-debug-info',
         '--generate-mini-debug-info',
     ]
+    if isa == 'arm64':
+        flags.append('--instruction-set-features=-a53,-crc,-lse,-fp16,-dotprod')
+    return flags
 
 
 def _wrap_dex2oat(cmd: List[str], env: Dict[str, str]) -> Tuple[List[str], Dict[str, str]]:
@@ -370,6 +513,89 @@ def ensure_boot_and_framework_aot(
             'framework_ready': True,
             'boot_compiled': boot_compiled,
             'framework_compiled': framework_compiled,
+        }
+
+
+def ensure_warm_pool_aot(
+    cache_root: Optional[Path] = None,
+    *,
+    root: Path = ROOT,
+    host: Path = HOST,
+    timeout: int = 300,
+) -> Dict[str, object]:
+    """Compile `shiraz-warm-pool.jar` so standby ART never invokes `dex2oat` on startup."""
+    wp_jar = root / 'build/shiraz-warm-pool.jar'
+    if not wp_jar.is_file():
+        return {'compiled': False, 'ready': False}
+    isa = art_isa()
+    cache = Path(cache_root) if cache_root is not None else aot_cache_root()
+    ensure_boot_and_framework_aot(cache, root=root, host=host, timeout=timeout)
+    if warm_pool_aot_ready(cache, root=root, host=host):
+        return {
+            'compiled': False,
+            'ready': True,
+            'odex': str(cache / 'stage' / 'oat' / isa / 'shiraz-warm-pool.odex'),
+        }
+
+    physical = ':'.join(str(host / 'framework' / name) for name in JARS)
+    locations = ['/shiraz/boot/' + name for name in JARS]
+    with _aot_lock(cache):
+        if warm_pool_aot_ready(cache, root=root, host=host):
+            return {
+                'compiled': False,
+                'ready': True,
+                'odex': str(cache / 'stage' / 'oat' / isa / 'shiraz-warm-pool.odex'),
+            }
+        boot_dir = cache / 'boot'
+        stage = cache / 'stage'
+        oat_dir = stage / 'oat' / isa
+        oat_dir.mkdir(parents=True, exist_ok=True)
+        work = cache / 'work'
+        wp_link = stage / 'shiraz-warm-pool.jar'
+        _atomic_symlink(wp_link, wp_jar)
+        odex_path = oat_dir / 'shiraz-warm-pool.odex'
+        env = _dex2oat_env(work, host, root, physical)
+        cmd, run_env = _wrap_dex2oat(
+            _common_dex2oat_flags(host, isa)
+            + [
+                '--runtime-arg',
+                '-Xbootclasspath:' + physical,
+                '--runtime-arg',
+                '-Xbootclasspath-locations:' + ':'.join(locations),
+                '--boot-image=' + str(boot_dir / 'boot.art'),
+                '--dex-file=' + str(wp_link),
+                '--dex-location=shiraz-warm-pool.jar',
+                '--oat-file=' + str(odex_path),
+                '--compiler-filter=speed',
+                '--host',
+                '--class-loader-context=PCL[shiraz-framework.jar]',
+                '--classpath-dir=' + str(stage),
+            ],
+            env,
+        )
+        log_path = work / 'warm-pool.log'
+        with log_path.open('w', encoding='utf-8') as log:
+            res = subprocess.run(
+                cmd, env=run_env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout
+            )
+        if res.returncode != 0 or not _verify_elf(odex_path):
+            odex_path.unlink(missing_ok=True)
+            (oat_dir / 'shiraz-warm-pool.vdex').unlink(missing_ok=True)
+            raise RuntimeError(f'Warm-pool AOT compilation failed; inspect {log_path}')
+        fw_fp = json.loads((stage / 'framework.fingerprint.json').read_text(encoding='utf-8'))
+        fw_hash = hashlib.sha256(json.dumps(fw_fp, sort_keys=True).encode('utf-8')).hexdigest()
+        _atomic_write_json(
+            stage / 'warm-pool.fingerprint.json',
+            {
+                'version': 1,
+                'warm_pool_sha256': _sha256_file(wp_jar),
+                'framework_hash': fw_hash,
+            },
+        )
+        return {
+            'compiled': True,
+            'ready': True,
+            'odex': str(odex_path),
         }
 
 
@@ -499,15 +725,15 @@ def collect_warm_files(
         )
 
     # 2. Shiraz native JNI + Skia + graphics/audio/notification libraries
+    #    (include symlinks because packaged mobile installs link build/libshiraz-*.so -> .local/lib/)
     build_dir = root / 'build'
     if build_dir.is_dir():
-        candidates.extend(
-            sorted(p for p in build_dir.glob('*.so*') if p.is_file() and not p.is_symlink())
-        )
+        candidates.extend(sorted(p for p in build_dir.glob('*.so*') if p.is_file()))
 
-    # 3. Boot jars, framework jar & resources
+    # 3. Boot jars, framework jar, warm-pool jar & resources
     candidates.extend(host / 'framework' / name for name in JARS)
     candidates.append(root / 'build/shiraz-framework.jar')
+    candidates.append(root / 'build/shiraz-warm-pool.jar')
     candidates.append(root / 'build/framework-res/framework-res.apk')
 
     # 4. Precompiled AOT boot images, framework odex, and installed app odex files
@@ -540,11 +766,23 @@ def collect_warm_files(
                     sorted(p for p in app_lib.glob('*.so*') if p.is_file() and not p.is_symlink())
                 )
 
+    # 6.5. Hardware EGL / Mesa Gallium driver on NixOS/SpectreOS (avoids ~59 MiB cold
+    #      driver faults during SDL_CreateWindow + eglInitialize on first launch)
+    software_gl = os.environ.get('LIBGL_ALWAYS_SOFTWARE') == '1'
+    gl_driver_dir = Path('/run/opengl-driver/lib')
+    if not software_gl and gl_driver_dir.is_dir():
+        for name in ('libEGL_mesa.so.0', 'dri/libdril_dri.so'):
+            p = gl_driver_dir / name
+            if p.is_file():
+                candidates.append(p)
+        for p in sorted(gl_driver_dir.glob('libgallium*.so*')):
+            if p.is_file():
+                candidates.append(p)
+
     # 7. Remaining bundled host runtime shared libraries (skip unused software-GL giants
     #    like libLLVM / swrast_dri / libz3 unless software rendering is explicitly forced,
     #    so they never crowd out app odex, fonts, or native app_lib/*.so from the RAM budget).
     local_lib = root / '.local/lib'
-    software_gl = os.environ.get('LIBGL_ALWAYS_SOFTWARE') == '1'
     if local_lib.is_dir():
         for p in sorted(local_lib.glob('*.so*')):
             if not p.is_file() or p.is_symlink():

@@ -26,11 +26,48 @@ from .apk import FormatError, inspect_apk
 from .architecture import native_abi, supports_native_abis
 from .host_layout import darwin_socket_directory, host_out_dir
 from .native_payload import extract_native
+from .nix_env import ensure_nix_runtime_env
+
+_VERSION_CACHE: dict[Path, str] = {}
+_PIPEWIRE_ALSA_CACHE: dict[tuple[str, Path], str] = {}
+
+
+def _read_version(root: Path) -> str:
+    cached = _VERSION_CACHE.get(root)
+    if cached is None:
+        cached = (root / 'VERSION').read_text(encoding='ascii').strip()
+        _VERSION_CACHE[root] = cached
+    return cached
+
+
+def _detect_pipewire_alsa(xdg_rt: str, root: Path) -> str:
+    if not xdg_rt:
+        return ''
+    key = (xdg_rt, root)
+    cached = _PIPEWIRE_ALSA_CACHE.get(key)
+    if cached is not None:
+        return cached
+    result = ''
+    try:
+        if (Path(xdg_rt) / 'pipewire-0').is_socket():
+            for plugin_dir in (
+                Path('/usr/lib/x86_64-linux-gnu/alsa-lib'),
+                Path('/usr/lib64/alsa-lib'),
+                Path('/usr/lib/alsa-lib'),
+                root / '.local/lib/alsa-lib',
+            ):
+                if (plugin_dir / 'libasound_module_pcm_pipewire.so').is_file():
+                    result = 'pipewire'
+                    break
+    except OSError:
+        result = ''
+    _PIPEWIRE_ALSA_CACHE[key] = result
+    return result
 
 
 def native_build_environment(profile_values):
     """Publish the same honest default build identity as android.os.Build."""
-    version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
+    version = _read_version(ROOT)
     defaults = dict(
         model='Shiraz Linux',
         manufacturer='Shiraz',
@@ -1107,6 +1144,9 @@ def launch_command(
     elif service_fd is not None or service_shared:
         raise FormatError('Service descriptor requires a service process')
     darwin = system == 'Darwin'
+    if not darwin:
+        environ = dict(environ)
+        ensure_nix_runtime_env(environ, root=root)
     boot = ':'.join(str(host / 'framework' / name) for name in (DARWIN_JARS if darwin else JARS))
     if darwin:
         env = {
@@ -1248,17 +1288,9 @@ def launch_command(
     env.setdefault('SHIRAZ_ANDROID_FONT_DIR', str(root / '.local/share/shiraz/fonts'))
     # Auto-select PipeWire ALSA output when running in a modern PipeWire session
     if not env.get('SHIRAZ_AUDIO_DEVICE'):
-        xdg_rt = env.get('XDG_RUNTIME_DIR', '')
-        if xdg_rt and (Path(xdg_rt) / 'pipewire-0').is_socket():
-            for plugin_dir in (
-                Path('/usr/lib/x86_64-linux-gnu/alsa-lib'),
-                Path('/usr/lib64/alsa-lib'),
-                Path('/usr/lib/alsa-lib'),
-                root / '.local/lib/alsa-lib',
-            ):
-                if (plugin_dir / 'libasound_module_pcm_pipewire.so').is_file():
-                    env['SHIRAZ_AUDIO_DEVICE'] = 'pipewire'
-                    break
+        detected_audio = _detect_pipewire_alsa(env.get('XDG_RUNTIME_DIR', ''), root)
+        if detected_audio:
+            env['SHIRAZ_AUDIO_DEVICE'] = detected_audio
     env['LD_PRELOAD'] = ':'.join(map(str, platform_libraries)) + (
         ':' + env['LD_PRELOAD'] if env.get('LD_PRELOAD') else ''
     )
@@ -1275,10 +1307,22 @@ def launch_command(
             ]
     gc_args = []
     if environ.get('SHIRAZ_FAST_GC') == '1':
-        heap_mb = environ.get('SHIRAZ_ART_HEAP_MB', '512')
-        if heap_mb.isdigit() and 128 <= int(heap_mb) <= 1024:
-            gc_args.append('-Xmx' + heap_mb + 'm')
-        gc_args.extend(['-Xgc:CMS', '-XX:BackgroundGC=CMS', '-XX:DisableHSpaceCompactForOOM'])
+        heap_mb_raw = environ.get('SHIRAZ_ART_HEAP_MB', '512')
+        heap_mb = int(heap_mb_raw) if heap_mb_raw.isdigit() and 128 <= int(heap_mb_raw) <= 1024 else 512
+        init_mb_raw = environ.get('SHIRAZ_ART_INIT_HEAP_MB', '96')
+        init_mb = int(init_mb_raw) if init_mb_raw.isdigit() else 96
+        init_mb = max(16, min(heap_mb, init_mb))
+        gc_args.extend(
+            [
+                f'-Xms{init_mb}m',
+                f'-Xmx{heap_mb}m',
+                '-XX:HeapMinFree=16m',
+                '-XX:HeapMaxFree=64m',
+                '-Xgc:CMS',
+                '-XX:BackgroundGC=CMS',
+                '-XX:DisableHSpaceCompactForOOM',
+            ]
+        )
     check_jni_args = [] if environ.get('SHIRAZ_CHECK_JNI') == '0' else ['-Xcheck:jni']
     trace_aot_args = ['-verbose:oat'] if environ.get('SHIRAZ_TRACE_AOT') == '1' else []
     command = [
@@ -1525,6 +1569,8 @@ def prepare_direct_activity(
     log_level='INFO',
     device_profile=None,
     environ=None,
+    package_registry=None,
+    identity=None,
 ):
     """Prepare a direct or warm-pool ART activity launch without spawning app_worker.
 
@@ -1534,7 +1580,8 @@ def prepare_direct_activity(
     from .manifest_flags import normalize
     from .package_registry import PackageRegistry
 
-    env_in = os.environ if environ is None else environ
+    env_in = dict(os.environ if environ is None else environ)
+    ensure_nix_runtime_env(env_in, root=ROOT)
     if log_level not in ('VERBOSE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'ASSERT', 'SILENT'):
         raise FormatError('Invalid Android log level')
     if (
@@ -1569,7 +1616,8 @@ def prepare_direct_activity(
     if not all(NAME.fullmatch(name) for name in (package, app, activity)):
         raise FormatError('Invalid package or component class name')
 
-    package_registry = PackageRegistry(registry)
+    if package_registry is None:
+        package_registry = PackageRegistry(registry)
     apk = package_registry.launch_apk(package, report['apk_sha256'])
     if not supports_native_abis(report['native_abis']):
         raise FormatError(
@@ -1658,11 +1706,27 @@ def prepare_direct_activity(
                     cache_marker.write_text(expected_stamp + '\n', encoding='ascii')
         app_lib.mkdir(parents=True, exist_ok=True)
         metadata = work / 'application.properties'
-        facts = application_metadata(manifest, apk, data)
-        facts['nativeLibraryDir'] = str(app_lib)
-        facts['runtime.library.apacheHttpLegacy'] = 'true' if has_legacy_http else 'false'
-        facts.update(timestamps)
-        metadata.write_text(properties_text(facts), encoding='utf-8')
+        meta_stamp = work / '.application.properties.stamp'
+        expected_meta_stamp = (
+            f"{_read_version(ROOT)}:{report['apk_sha256']}:{apk}:{data}:{app_lib}:"
+            f"{int(has_legacy_http)}:{timestamps['firstInstallTime']}:{timestamps['lastUpdateTime']}"
+        )
+        reuse_meta = (
+            metadata.is_file()
+            and not metadata.is_symlink()
+            and meta_stamp.is_file()
+            and meta_stamp.read_text(encoding='utf-8', errors='ignore').strip()
+            == expected_meta_stamp
+        )
+        if not reuse_meta:
+            facts = application_metadata(manifest, apk, data)
+            facts['nativeLibraryDir'] = str(app_lib)
+            facts['runtime.library.apacheHttpLegacy'] = 'true' if has_legacy_http else 'false'
+            facts.update(timestamps)
+            tmp_meta = metadata.with_suffix('.properties.tmp')
+            tmp_meta.write_text(properties_text(facts), encoding='utf-8')
+            os.replace(tmp_meta, metadata)
+            meta_stamp.write_text(expected_meta_stamp + '\n', encoding='utf-8')
         profile_values = validate_device_profile(device_profile) if device_profile else {}
         command, env = launch_command(
             system,
@@ -1688,13 +1752,18 @@ def prepare_direct_activity(
             device_profile=device_profile,
             profile_values=profile_values,
             digitalis=None,
-            version=(ROOT / 'VERSION').read_text(encoding='ascii').strip(),
+            version=_read_version(ROOT),
             gles=False,
             guest_bridge=None,
             activity_process=activity_process,
         )
         env['SHIRAZ_BROKER_FD'] = str(broker_channel.fileno())
-        env['SHIRAZ_PACKAGE_UID'] = str(package_registry.identity(package)['uid'])
+        uid_value = (
+            identity['uid']
+            if identity is not None and 'uid' in identity
+            else package_registry.identity(package)['uid']
+        )
+        env['SHIRAZ_PACKAGE_UID'] = str(uid_value)
         prop_pairs = [
             ('java.io.tmpdir', str(work / 'tmp')),
             ('user.home', str(work / 'home')),

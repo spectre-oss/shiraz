@@ -77,6 +77,23 @@ public final class AnimatorSet extends Animator {
  @Override public void resume(){thread();if(!paused)return;super.resume();if(delayAnimator!=null)delayAnimator.resume();for(Animator child:children)if(child.isPaused())child.resume();if(started&&running&&!paused)drain(generation);}
  public void cancel(){thread();if(!started||terminating)return;terminating=true;int token=generation;try{if(!event(2,token))return;detach();for(Animator child:children){if(token!=generation)return;if(child.isStarted())child.cancel();}if(token==generation){cleanup();event(1,++generation);}}catch(RuntimeException|Error failure){if(token==generation)abort();throw failure;}finally{if(token==generation||!started)terminating=false;}}
  public void end(){thread();if(terminating)return;if(!started)start();if(!started)return;terminating=true;int token=generation;try{detach();for(Group group:groups)for(Animator child:group.items){if(token!=generation)return;if(!group.completed.contains(child))child.end();}cleanup();event(1,++generation);}catch(RuntimeException|Error failure){if(token==generation)abort();throw failure;}finally{if(token==generation||!started)terminating=false;}}
+ public void reverse(){
+  thread();
+  if(started){cancel();}
+  for(int i=children.size()-1;i>=0;i--){
+   Animator child=children.get(i);
+   if(child instanceof ValueAnimator)((ValueAnimator)child).reverse();
+   else if(child instanceof AnimatorSet)((AnimatorSet)child).reverse();
+  }
+ }
+ public void setCurrentPlayTime(long playTime){
+  thread();
+  if(playTime<0)throw new IllegalArgumentException("playTime must be non-negative");
+  for(Animator child:children){
+   if(child instanceof ValueAnimator)((ValueAnimator)child).setCurrentPlayTime(playTime);
+   else if(child instanceof AnimatorSet)((AnimatorSet)child).setCurrentPlayTime(playTime);
+  }
+ }
  private static long sum(long a,long b){if(a<0||b<0)return DURATION_INFINITE;return a>Long.MAX_VALUE-b?Long.MAX_VALUE:a+b;}
  public long getTotalDuration(){
   IdentityHashMap<Animator,Long> ends=new IdentityHashMap<Animator,Long>();long maximum=0;

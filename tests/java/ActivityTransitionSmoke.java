@@ -9,6 +9,7 @@ public final class ActivityTransitionSmoke {
   try{
    frame.eraseColor(Color.RED);motion.start(frame,context,null,false,false);check(motion.isRunning(),"Default opening transition loaded");
    frame.eraseColor(Color.BLUE);check(motion.compose(frame,1000),"Opening first frame");check((frame.getPixel(50,50)&0xff)==0,"Incoming page starts transparent");
+   frame.eraseColor(Color.BLUE);check(motion.compose(frame,1050),"Opening early frame");int early=frame.getPixel(50,50);check((early&255)>0&&((early>>>16)&255)>0,"Incoming page blends immediately without 50ms startOffset");
    frame.eraseColor(Color.BLUE);check(motion.compose(frame,1100),"Opening intermediate frame");int middle=frame.getPixel(50,50);check((middle&255)>0&&((middle>>>16)&255)>0,"Pages blend during enter");
    frame.eraseColor(Color.BLUE);check(!motion.compose(frame,1500)&&frame.getPixel(50,50)==Color.BLUE&&!motion.isRunning(),"Opening completes without altering incoming page");
    frame.eraseColor(Color.RED);motion.start(frame,context,null,true,false);frame.eraseColor(Color.BLUE);motion.compose(frame,2000);check(frame.getPixel(50,50)==Color.RED,"Closing page stays above revealed page");frame.eraseColor(Color.BLUE);check(!motion.compose(frame,2500)&&frame.getPixel(50,50)==Color.BLUE,"Back completes");

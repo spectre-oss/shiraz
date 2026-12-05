@@ -358,10 +358,13 @@ bool gpu_present(int w, int h, const uint32_t* pixels, int sw, int sh) {
     auto& output = engine.presentation;
     output->getCanvas()->clear(SK_ColorBLACK);
     auto viewport = fit(image->width(), image->height(), w, h);
-    output->getCanvas()->drawImageRect(image,
-                                       SkRect::MakeXYWH(int(viewport.x), int(viewport.y),
-                                                        int(viewport.width), int(viewport.height)),
-                                       SkSamplingOptions(SkFilterMode::kLinear));
+    const bool nativeOneToOne =
+        int(viewport.width) == image->width() && int(viewport.height) == image->height();
+    output->getCanvas()->drawImageRect(
+        image,
+        SkRect::MakeXYWH(int(viewport.x), int(viewport.y), int(viewport.width),
+                         int(viewport.height)),
+        SkSamplingOptions(nativeOneToOne ? SkFilterMode::kNearest : SkFilterMode::kLinear));
     engine.context->flushAndSubmit();
 #if defined(__APPLE__) || defined(__linux__)
     shiraz_zero_copy::present();
@@ -419,7 +422,7 @@ int w = s->width(), height = s->height();
 if (!array || e->GetArrayLength(array) != w * height)
     throw std::invalid_argument("GPU read size");
 std::vector<jint> data(w* height);
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__linux__)
 shiraz_zero_copy::countRead("gpu-read", uint64_t(w) * height * 4);
 #endif
 if (!s->readPixels(SkImageInfo::Make(w, height, kBGRA_8888_SkColorType, kUnpremul_SkAlphaType),
@@ -715,10 +718,20 @@ CATCH
 JNI(shadow)
 void JNICALL Java_shiraz_runtime_NativeGpu_shadow(JNIEnv* e, jclass, jlong h, jfloatArray commands,
                                                   jfloat z, jfloat opacity){
-    TRY{auto p = path(floats(e, commands), 0);
-SkShadowUtils::DrawShadow(surface(h).target->getCanvas(), p, {0, 0, z}, {0, -450, 600}, 800,
-                          SkColorSetARGB(int(255 * .16f * opacity), 0, 0, 0),
-                          SkColorSetARGB(int(255 * .24f * opacity), 0, 0, 0), 0);
+    TRY{if (!std::isfinite(z) || !std::isfinite(opacity) || z <= 0.f || opacity <= 0.f){return;
+}
+auto p = path(floats(e, commands), 0);
+if (p.isEmpty()) {
+    return;
+}
+const float clampedZ = std::min(z, 8192.f);
+const float clampedOpacity = std::max(0.f, std::min(1.f, opacity));
+const SkColor ambient = SkColorSetARGB(int(std::lround(255.f * .16f * clampedOpacity)), 0, 0, 0);
+const SkColor spot = SkColorSetARGB(int(std::lround(255.f * .24f * clampedOpacity)), 0, 0, 0);
+SkShadowUtils::DrawShadow(surface(h).target->getCanvas(), p, {0, 0, clampedZ}, {0.f, -300.f, 600.f},
+                          800.f / 600.f, ambient, spot,
+                          SkShadowFlags::kDirectionalLight_ShadowFlag |
+                              SkShadowFlags::kTransparentOccluder_ShadowFlag);
 }
 CATCH
 }

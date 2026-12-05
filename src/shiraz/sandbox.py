@@ -101,6 +101,10 @@ def build_linux_landlock_policy(policy: SandboxPolicy) -> Dict[str, Any]:
         '/dev',
         *policy.read_only_paths,
     ]
+    if Path('/nix/store').is_dir():
+        for nix_ro in ('/nix/store', '/run/opengl-driver', '/run/current-system'):
+            if Path(nix_ro).exists():
+                read_only.append(nix_ro)
     read_write = [
         policy.data_dir,
         policy.cache_dir,

@@ -194,6 +194,8 @@ build/test-ndk-vulkan: tests/ndk_vulkan.cpp build/libvulkan.so build/libandroid.
 
 .PHONY: ndk-build ndk-test macos-ndk-build macos-ndk-test ndk-audit
 
+build: build/libmediandk.so build/libsync.so build/liblog.so
+
 ndk-build: $(NDK_LINUX_LIBS)
 
 ndk-test: build/test-ndk-standalone build/test-ndk-core-app build/test-ndk-graphics-system build/test-ndk-mediandk build/test-ndk-aaudio build/test-ndk-log-icu build/test-ndk-midi-camera-xa build/test-ndk-binder-nnapi build/test-ndk-vulkan

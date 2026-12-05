@@ -9,12 +9,22 @@ public final class BackEvent {
     private final float mTouchY;
     private final float mProgress;
     private final int mSwipeEdge;
+    private final long mFrameTimeMillis;
 
     public BackEvent(float touchX, float touchY, float progress, int swipeEdge) {
+        this(touchX, touchY, progress, swipeEdge, 0L);
+    }
+
+    public BackEvent(float touchX, float touchY, float progress, int swipeEdge, long frameTimeMillis) {
         mTouchX = touchX;
         mTouchY = touchY;
         mProgress = progress;
         mSwipeEdge = swipeEdge;
+        mFrameTimeMillis = frameTimeMillis;
+    }
+
+    public long getFrameTimeMillis() {
+        return mFrameTimeMillis;
     }
 
     public float getProgress() {

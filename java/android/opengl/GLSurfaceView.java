@@ -165,6 +165,17 @@ public class GLSurfaceView extends SurfaceView implements SurfaceHolder.Callback
         synchronized (lock) { failure = threadFailure; threadFailure = null; }
         if (failure != null) throw new RuntimeException("GL thread failed", failure);
     }
+    private static volatile boolean refreshRateNativeMissing;
+    private static float displayRefreshHz() {
+        if (refreshRateNativeMissing) return 60.0f;
+        try {
+            float hz = shiraz.runtime.NativeSurface.refreshRate();
+            return (hz >= 24.0f && hz <= 480.0f) ? hz : 60.0f;
+        } catch (LinkageError missing) {
+            refreshRateNativeMissing = true;
+            return 60.0f;
+        }
+    }
     private void run() throws InterruptedException {
         EGL10 egl = (EGL10) EGLContext.getEGL();
         EGLDisplay display = egl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);
@@ -186,6 +197,7 @@ public class GLSurfaceView extends SurfaceView implements SurfaceHolder.Callback
         Renderer current = renderer;
         current.onSurfaceCreated(gl10, config);
         int appliedWidth = 0, appliedHeight = 0;
+        long nextFrameNs = 0;
         try {
             while (true) {
                 Runnable event = null;
@@ -196,21 +208,43 @@ public class GLSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                         if (exit) return;
                         if (!events.isEmpty()) { event = events.remove(0); break; }
                         if (!paused && width > 0 && (appliedWidth != width || appliedHeight != height || dirty || renderMode == RENDERMODE_CONTINUOUSLY)) {
+                            if (renderMode == RENDERMODE_CONTINUOUSLY && !dirty && appliedWidth == width && appliedHeight == height && nextFrameNs != 0) {
+                                long remNs = nextFrameNs - System.nanoTime();
+                                if (remNs > 0) {
+                                    long remMs = remNs / 1000000L;
+                                    int remSubNs = (int) (remNs % 1000000L);
+                                    lock.wait(remMs, remSubNs);
+                                    continue;
+                                }
+                            }
                             draw = true; dirty = false; break;
                         }
-                        lock.wait(renderMode == RENDERMODE_CONTINUOUSLY && !paused ? 16 : 0);
+                        nextFrameNs = 0;
+                        lock.wait();
                     }
                     w = width; h = height;
                 }
                 if (event != null) { event.run(); continue; }
                 if (!draw) continue;
+                long frameStartNs = System.nanoTime();
                 if (w != appliedWidth || h != appliedHeight) {
                     appliedWidth = w; appliedHeight = h;
                     current.onSurfaceChanged(gl10, w, h);
                 }
                 current.onDrawFrame(gl10);
                 egl.eglSwapBuffers(display, surface);
-                if (renderMode == RENDERMODE_CONTINUOUSLY) Thread.sleep(16);
+                if (renderMode == RENDERMODE_CONTINUOUSLY) {
+                    long periodNs = Math.round(1_000_000_000.0 / displayRefreshHz());
+                    long nowNs = System.nanoTime();
+                    if (nextFrameNs == 0) {
+                        nextFrameNs = frameStartNs + periodNs;
+                    } else {
+                        nextFrameNs += periodNs;
+                        if (nextFrameNs < nowNs - periodNs) nextFrameNs = nowNs + periodNs;
+                    }
+                } else {
+                    nextFrameNs = 0;
+                }
             }
         } finally {
             egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);

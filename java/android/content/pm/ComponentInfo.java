@@ -7,5 +7,6 @@ public class ComponentInfo extends PackageItemInfo {
  public int descriptionRes;
  public boolean enabled=true,exported,directBootAware;
  public boolean isEnabled(){return enabled&&applicationInfo!=null&&applicationInfo.enabled;}
+ public final int getIconResource(){return icon!=0?icon:(applicationInfo!=null?applicationInfo.icon:0);}
  @Override protected ApplicationInfo getApplicationInfo(){return applicationInfo;}
 }

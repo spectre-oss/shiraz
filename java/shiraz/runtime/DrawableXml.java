@@ -12,6 +12,9 @@ public final class DrawableXml {
     public static Drawable inflate(Resources r,Resources.Theme theme,byte[] xml){
         BinaryXml.Node root=BinaryXml.parse(xml);
         if(root.name.equals("vector"))return VectorDrawable.shirazInflate(r,theme,xml);
+        return inflateNode(r,theme,root);
+    }
+    public static Drawable inflateNode(Resources r,Resources.Theme theme,BinaryXml.Node root){
         DrawableXml loader=new DrawableXml(r,theme);Drawable d=loader.node(root,0);d.setChangingConfigurations(d.getChangingConfigurations()|loader.flags);return d;
     }
     private void attrs(BinaryXml.Node node,String allowed){java.util.Set<String> names=XmlAttributeNames.compile(allowed);for(BinaryXml.Attribute a:node.attributes)if(!BinaryXml.ANDROID.equals(a.namespace)||!names.contains(a.name))throw new UnsupportedOperationException("Drawable XML attribute "+a.name);}

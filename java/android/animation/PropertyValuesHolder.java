@@ -26,6 +26,24 @@ public class PropertyValuesHolder implements Cloneable {
  public static PropertyValuesHolder ofObject(String name,TypeEvaluator evaluator,Object... values){PropertyValuesHolder h=new PropertyValuesHolder(name);h.setObjectValues(values);h.setEvaluator(evaluator);return h;}
  public static <V> PropertyValuesHolder ofObject(Property property,TypeEvaluator<V> evaluator,V... values){PropertyValuesHolder h=new PropertyValuesHolder(property);h.setObjectValues((Object[])values);h.setEvaluator(evaluator);return h;}
  public static <T,V> PropertyValuesHolder ofObject(Property<?,V> property,TypeConverter<T,V> converter,TypeEvaluator<T> evaluator,T... values){PropertyValuesHolder h=new PropertyValuesHolder(property);h.setConverter(converter);h.setObjectValues((Object[])values);h.setEvaluator(evaluator);return h;}
+ public static <V> PropertyValuesHolder ofObject(Property<?,V> property,TypeConverter<android.graphics.PointF,V> converter,android.graphics.Path path){
+  if(path==null)throw new NullPointerException("path");
+  final android.graphics.PathMeasure measure=new android.graphics.PathMeasure(path,false);
+  final float length=measure.getLength();
+  final int samples=16;
+  android.graphics.PointF[] points=new android.graphics.PointF[samples+1];
+  float[] pos=new float[2];
+  for(int i=0;i<=samples;i++){
+   measure.getPosTan(length*i/samples,pos,null);
+   points[i]=new android.graphics.PointF(pos[0],pos[1]);
+  }
+  TypeEvaluator<android.graphics.PointF> eval=new TypeEvaluator<android.graphics.PointF>(){
+   public android.graphics.PointF evaluate(float fraction,android.graphics.PointF a,android.graphics.PointF b){
+    return new android.graphics.PointF(a.x+(b.x-a.x)*fraction,a.y+(b.y-a.y)*fraction);
+   }
+  };
+  PropertyValuesHolder h=new PropertyValuesHolder(property);h.setConverter(converter);h.setObjectValues((Object[])points);h.setEvaluator(eval);return h;
+ }
  public static PropertyValuesHolder ofKeyframe(String name,Keyframe... values){PropertyValuesHolder h=new PropertyValuesHolder(name);h.setKeyframes(values);return h;}
  public static PropertyValuesHolder ofKeyframe(Property property,Keyframe... values){PropertyValuesHolder h=new PropertyValuesHolder(property);h.setKeyframes(values);return h;}
  /** Holder for an animator's existing value array; single-value arrays keep their target start slot. */

@@ -55,6 +55,10 @@ public final class TextAttribute implements Parcelable {
         return mExtras;
     }
 
+    public boolean isTextSuggestionSelected() {
+        return false;
+    }
+
     @Override
     public int describeContents() {
         return 0;

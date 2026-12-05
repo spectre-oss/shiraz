@@ -68,8 +68,16 @@ public class BaseInputConnection implements InputConnection {
     }
 
     public BaseInputConnection(View targetView, boolean fullEditor) {
-        mIMM = (InputMethodManager)targetView.getContext().getSystemService(
-                Context.INPUT_METHOD_SERVICE);
+        Context context = targetView == null ? null : targetView.getContext();
+        InputMethodManager imm = null;
+        if (context != null) {
+            try {
+                Object service = context.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (service instanceof InputMethodManager) imm = (InputMethodManager) service;
+            } catch (IllegalStateException ignored) {
+            }
+        }
+        mIMM = imm;
         mTargetView = targetView;
         mDummyMode = !fullEditor;
     }

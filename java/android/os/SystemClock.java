@@ -8,6 +8,7 @@ public final class SystemClock {
     public static native long elapsedRealtimeNanos();
     public static long currentThreadTimeMillis() { return threadCpuNanos() / 1000000; }
     private static native long threadCpuNanos();
+    public static boolean setCurrentTimeMillis(long millis) { return false; }
     public static void sleep(long millis) {
         if (millis <= 0) return;
         long start = uptimeMillis(), remaining = millis;

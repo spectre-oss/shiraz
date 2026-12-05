@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "backends/common/resource_lease.hpp"
 #include <jni.h>
 #include <alsa/asoundlib.h>
 #include <neaacdec.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -19,11 +21,19 @@ struct Playback {
     unsigned char channels = 0;
     uint64_t written = 0;
     bool closed = false;
+    std::uint64_t leaseSlot = 0;
+    std::shared_ptr<std::atomic<bool>> revoked;
     ~Playback() {
         if (decoder)
             NeAACDecClose(decoder);
-        if (pcm)
+        if (pcm) {
+            snd_pcm_drop(pcm);
             snd_pcm_close(pcm);
+        }
+        if (leaseSlot != 0) {
+            shiraz::resources::ResourceLeaseClient::instance().release(leaseSlot);
+            leaseSlot = 0;
+        }
     }
 };
 std::mutex registryMutex;
@@ -139,6 +149,21 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativePlayback_trackOpen(
                                         SND_PCM_ACCESS_RW_INTERLEAVED, channels, rate, 1, 100000);
         if (result < 0)
             throw std::runtime_error(snd_strerror(result));
+        std::weak_ptr<Playback> weakP = p;
+        p->leaseSlot = shiraz::resources::ResourceLeaseClient::instance().acquire(
+            "audio_output", shiraz::resources::defaultBackendName(), std::string("alsa:") + device,
+            "AudioTrack",
+            [weakP]() {
+                if (auto live = weakP.lock()) {
+                    if (live->revoked)
+                        live->revoked->store(true, std::memory_order_release);
+                    std::lock_guard<std::mutex> lock(live->mutex);
+                    live->closed = true;
+                    if (live->pcm)
+                        snd_pcm_drop(live->pcm);
+                }
+            },
+            &p->revoked);
         return add(p);
     });
 }
@@ -152,6 +177,8 @@ extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativePlayback_write(JNIEn
             jlong(offset) + length > env->GetArrayLength(pcm))
             throw std::invalid_argument("PCM write bounds");
         auto p = get(id);
+        if (p->revoked && p->revoked->load(std::memory_order_acquire))
+            return -3;
         std::lock_guard<std::mutex> lock(p->mutex);
         if (p->closed || !p->pcm)
             throw std::runtime_error("Track closed");
@@ -165,6 +192,8 @@ extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativePlayback_write(JNIEn
             sample = static_cast<int16_t>(sample * gain);
         snd_pcm_sframes_t n = 0;
         for (int attempt = 0; attempt < (blocking ? 50 : 1); ++attempt) {
+            if (p->revoked && p->revoked->load(std::memory_order_acquire))
+                return -3;
             n = snd_pcm_writei(p->pcm, samples.data(), samples.size() / p->channels);
             if (n == -EAGAIN) {
                 if (blocking)
@@ -202,6 +231,8 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativePlayback_control(JNI
                                                                              jint action) {
     checked(env, [&]() {
         auto p = get(id);
+        if (p->revoked && p->revoked->load(std::memory_order_acquire))
+            return -3;
         std::lock_guard<std::mutex> lock(p->mutex);
         if (p->closed || !p->pcm)
             throw std::runtime_error("Track closed");
@@ -209,15 +240,19 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativePlayback_control(JNI
             snd_pcm_drop(p->pcm);
             snd_pcm_prepare(p->pcm);
             p->written = 0;
+            shiraz::resources::ResourceLeaseClient::instance().updateState(p->leaseSlot, "idle");
         } else if (action == 1) {
             snd_pcm_pause(p->pcm, 1);
+            shiraz::resources::ResourceLeaseClient::instance().updateState(p->leaseSlot, "idle");
         } else if (action == 2) {
             snd_pcm_pause(p->pcm, 0);
+            shiraz::resources::ResourceLeaseClient::instance().updateState(p->leaseSlot, "in_use");
         } else if (action == 3 && p->written > 0 &&
                    snd_pcm_state(p->pcm) == SND_PCM_STATE_PREPARED) {
             int result = snd_pcm_start(p->pcm);
             if (result < 0)
                 throw std::runtime_error(snd_strerror(result));
+            shiraz::resources::ResourceLeaseClient::instance().updateState(p->leaseSlot, "in_use");
         }
         return 0;
     });
@@ -234,10 +269,17 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativePlayback_close(JNIEn
             p = it->second;
             registry.erase(it);
         }
-        std::lock_guard<std::mutex> lock(p->mutex);
-        p->closed = true;
-        if (p->pcm)
-            snd_pcm_drop(p->pcm);
+        std::uint64_t slot = 0;
+        {
+            std::lock_guard<std::mutex> lock(p->mutex);
+            p->closed = true;
+            if (p->pcm)
+                snd_pcm_drop(p->pcm);
+            slot = p->leaseSlot;
+            p->leaseSlot = 0;
+        }
+        if (slot != 0)
+            shiraz::resources::ResourceLeaseClient::instance().release(slot);
         return 0;
     });
 }

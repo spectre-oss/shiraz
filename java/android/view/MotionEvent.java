@@ -8,6 +8,7 @@ public final class MotionEvent extends InputEvent {
     public static final int ACTION_MASK = 255, ACTION_POINTER_INDEX_MASK = 0xff00, ACTION_POINTER_INDEX_SHIFT = 8;
     public static final int FLAG_WINDOW_IS_OBSCURED = 0x1, FLAG_WINDOW_IS_PARTIALLY_OBSCURED = 0x2, FLAG_IS_GENERATED_GESTURE = 0x8, FLAG_NO_FOCUS_CHANGE = 0x1000;
     public static final int BUTTON_PRIMARY = 1, TOOL_TYPE_UNKNOWN = 0, TOOL_TYPE_FINGER = 1, TOOL_TYPE_MOUSE = 3;
+    public static final int CLASSIFICATION_NONE = 0, CLASSIFICATION_AMBIGUOUS_GESTURE = 1, CLASSIFICATION_DEEP_PRESS = 2, CLASSIFICATION_TWO_FINGER_SWIPE = 3, CLASSIFICATION_MULTI_FINGER_SWIPE = 4;
     public static final int AXIS_X=0;
     public static final int AXIS_Y=1;
     public static final int AXIS_PRESSURE=2;
@@ -61,7 +62,7 @@ public final class MotionEvent extends InputEvent {
         try{return Integer.parseInt(name);}catch(NumberFormatException error){return -1;}
     }
     public float getAxisValue(int axis){return getAxisValue(axis,0);}
-    public float getAxisValue(int axis,int pointer){index(pointer);return axis==0?coords[pointer].x:axis==1?coords[pointer].y:axis==9?coords[pointer].vscroll:axis==10?coords[pointer].hscroll:0;}
+    public float getAxisValue(int axis,int pointer){index(pointer);return coords[pointer].getAxisValue(axis);}
     public static MotionEvent shirazScroll(long time,float x,float y,float horizontal,float vertical){MotionEvent e=shirazObtain(time,time,ACTION_SCROLL,x,y,0x2002);e.buttons=0;e.coords[0].pressure=0;e.coords[0].hscroll=horizontal;e.coords[0].vscroll=vertical;return e;}
     public static String actionToString(int action){
         int kind=action&ACTION_MASK;
@@ -84,11 +85,14 @@ public final class MotionEvent extends InputEvent {
         return out.append(", buttonState=").append(buttonStateToString(buttons)).append(", metaState=").append(KeyEvent.metaStateToString(meta)).append(", flags=0x").append(Integer.toHexString(flags)).append(", edgeFlags=0x").append(Integer.toHexString(edge)).append(", pointerCount=").append(coords.length).append(", historySize=").append(getHistorySize()).append(", eventTime=").append(time).append(", downTime=").append(down).append(", deviceId=").append(device).append(", source=0x").append(Integer.toHexString(source)).append(" }").toString();
     }
     private long down, time;
-    private int action, meta, device, edge, source, buttons, flags, actionButton;
+    private int action, meta, device, edge, source, buttons, flags, actionButton, classification;
     private float precisionX, precisionY;
     private PointerProperties[] properties;
     private PointerCoords[] coords;
     private float[] rawX,rawY;
+    private long[] historyTimes;
+    private PointerCoords[][] historyCoords;
+    private int historySize;
     public static final class PointerProperties {
         public int id=-1,toolType;
         public PointerProperties(){} public PointerProperties(PointerProperties other){copyFrom(other);}
@@ -97,9 +101,46 @@ public final class MotionEvent extends InputEvent {
     public static final class PointerCoords {
         public float hscroll,vscroll;
         public float x,y,pressure,size,touchMajor,touchMinor,toolMajor,toolMinor,orientation;
+        private float[] extraAxes;
         public PointerCoords(){} public PointerCoords(PointerCoords other){copyFrom(other);}
-        public void clear(){hscroll=vscroll=x=y=pressure=size=touchMajor=touchMinor=toolMajor=toolMinor=orientation=0;}
-        public void copyFrom(PointerCoords other){hscroll=other.hscroll;vscroll=other.vscroll;x=other.x;y=other.y;pressure=other.pressure;size=other.size;touchMajor=other.touchMajor;touchMinor=other.touchMinor;toolMajor=other.toolMajor;toolMinor=other.toolMinor;orientation=other.orientation;}
+        public void clear(){hscroll=vscroll=x=y=pressure=size=touchMajor=touchMinor=toolMajor=toolMinor=orientation=0;if(extraAxes!=null)java.util.Arrays.fill(extraAxes,0f);}
+        public void copyFrom(PointerCoords other){hscroll=other.hscroll;vscroll=other.vscroll;x=other.x;y=other.y;pressure=other.pressure;size=other.size;touchMajor=other.touchMajor;touchMinor=other.touchMinor;toolMajor=other.toolMajor;toolMinor=other.toolMinor;orientation=other.orientation;extraAxes=other.extraAxes==null?null:other.extraAxes.clone();}
+        public float getAxisValue(int axis){
+            switch(axis){
+                case AXIS_X:return x;
+                case AXIS_Y:return y;
+                case AXIS_PRESSURE:return pressure;
+                case AXIS_SIZE:return size;
+                case AXIS_TOUCH_MAJOR:return touchMajor;
+                case AXIS_TOUCH_MINOR:return touchMinor;
+                case AXIS_TOOL_MAJOR:return toolMajor;
+                case AXIS_TOOL_MINOR:return toolMinor;
+                case AXIS_ORIENTATION:return orientation;
+                case AXIS_VSCROLL:return vscroll;
+                case AXIS_HSCROLL:return hscroll;
+                default:return (extraAxes!=null&&axis>=0&&axis<extraAxes.length)?extraAxes[axis]:0f;
+            }
+        }
+        public void setAxisValue(int axis,float value){
+            switch(axis){
+                case AXIS_X:x=value;return;
+                case AXIS_Y:y=value;return;
+                case AXIS_PRESSURE:pressure=value;return;
+                case AXIS_SIZE:size=value;return;
+                case AXIS_TOUCH_MAJOR:touchMajor=value;return;
+                case AXIS_TOUCH_MINOR:touchMinor=value;return;
+                case AXIS_TOOL_MAJOR:toolMajor=value;return;
+                case AXIS_TOOL_MINOR:toolMinor=value;return;
+                case AXIS_ORIENTATION:orientation=value;return;
+                case AXIS_VSCROLL:vscroll=value;return;
+                case AXIS_HSCROLL:hscroll=value;return;
+                default:
+                    if(axis<0||axis>=256)throw new IllegalArgumentException("Axis out of range: "+axis);
+                    if(extraAxes==null)extraAxes=new float[Math.max(48,axis+1)];
+                    else if(axis>=extraAxes.length)extraAxes=java.util.Arrays.copyOf(extraAxes,axis+1);
+                    extraAxes[axis]=value;
+            }
+        }
     }
     private boolean recycled;
     private MotionEvent() { }
@@ -119,7 +160,14 @@ public final class MotionEvent extends InputEvent {
         for(int i=0;i<count;i++){PointerProperties prop=properties[i];PointerCoords coord=coords[i];if(prop==null||coord==null||prop.id<0||prop.id>31||(ids&(1<<prop.id))!=0||!Float.isFinite(coord.x)||!Float.isFinite(coord.y))throw new IllegalArgumentException("Invalid pointer identity/coordinate");ids|=1<<prop.id;event.properties[i]=new PointerProperties(prop);event.coords[i]=new PointerCoords(coord);event.rawX[i]=coord.x;event.rawY[i]=coord.y;}
         return event;
     }
-    public static MotionEvent obtain(MotionEvent source){source.live();MotionEvent event=obtain(source.down,source.time,source.action,source.coords.length,source.properties,source.coords,source.meta,source.buttons,source.precisionX,source.precisionY,source.device,source.edge,source.source,source.flags);event.actionButton=source.actionButton;event.rawX=source.rawX.clone();event.rawY=source.rawY.clone();return event;}
+    public static MotionEvent obtain(long down,long time,int action,int count,PointerProperties[] properties,PointerCoords[] coords,int meta,int buttons,float px,float py,int device,int edge,int source,int displayId,int flags,int classification){
+        MotionEvent event=obtain(down,time,action,count,properties,coords,meta,buttons,px,py,device,edge,source,flags);
+        event.classification=classification;
+        return event;
+    }
+    public static MotionEvent obtain(MotionEvent source){source.live();MotionEvent event=obtain(source.down,source.time,source.action,source.coords.length,source.properties,source.coords,source.meta,source.buttons,source.precisionX,source.precisionY,source.device,source.edge,source.source,source.flags);event.actionButton=source.actionButton;event.classification=source.classification;event.rawX=source.rawX.clone();event.rawY=source.rawY.clone();
+        if(source.historySize>0){event.historySize=source.historySize;event.historyTimes=java.util.Arrays.copyOf(source.historyTimes,source.historySize);event.historyCoords=new PointerCoords[source.historySize][];for(int h=0;h<source.historySize;h++){event.historyCoords[h]=new PointerCoords[source.coords.length];for(int p=0;p<source.coords.length;p++)event.historyCoords[h][p]=new PointerCoords(source.historyCoords[h][p]);}}
+        return event;}
     public int getPointerIdBits(){live();int bits=0;for(PointerProperties prop:properties)bits|=1<<prop.id;return bits;}
     public MotionEvent split(int bits){
         live();bits&=getPointerIdBits();int count=Integer.bitCount(bits);if(count==0)throw new IllegalArgumentException("Empty pointer subset");
@@ -162,6 +210,9 @@ public final class MotionEvent extends InputEvent {
     public float getY(int index) { index(index); return coords[index].y; }
     public float getRawX() { live(); return rawX[0]; }
     public float getRawY() { live(); return rawY[0]; }
+    public float getRawX(int pointerIndex) { index(pointerIndex); return rawX[pointerIndex]; }
+    public float getRawY(int pointerIndex) { index(pointerIndex); return rawY[pointerIndex]; }
+    public int getClassification() { live(); return classification; }
     public float getPressure() { live(); return coords[0].pressure; }
     public float getPressure(int index) { index(index); return coords[index].pressure; }
     public float getSize() { live(); return coords[0].size; }
@@ -186,7 +237,58 @@ public final class MotionEvent extends InputEvent {
     public float getYPrecision() { live(); return precisionY; }
     public int getEdgeFlags() { live(); return edge; }
     public void setEdgeFlags(int value) { live(); edge = value; }
-    public int getHistorySize() { live(); return 0; }
+    public int getHistorySize() { live(); return historySize; }
+    private void checkHistory(int pos) { if (pos < 0 || pos >= historySize) throw new IllegalArgumentException("History position out of range: " + pos); }
+    public long getHistoricalEventTime(int pos) { live(); checkHistory(pos); return historyTimes[pos]; }
+    public float getHistoricalX(int pointerIndex, int pos) { index(pointerIndex); checkHistory(pos); return historyCoords[pos][pointerIndex].x; }
+    public float getHistoricalY(int pointerIndex, int pos) { index(pointerIndex); checkHistory(pos); return historyCoords[pos][pointerIndex].y; }
+    public float getHistoricalAxisValue(int axis, int pointerIndex, int pos) { index(pointerIndex); checkHistory(pos); return historyCoords[pos][pointerIndex].getAxisValue(axis); }
+    public void getHistoricalPointerCoords(int pointerIndex, int pos, PointerCoords outPointerCoords) {
+        index(pointerIndex); checkHistory(pos);
+        if (outPointerCoords == null) throw new NullPointerException("outPointerCoords");
+        outPointerCoords.copyFrom(historyCoords[pos][pointerIndex]);
+    }
+    public void addBatch(long eventTime, PointerCoords[] pointerCoords, int metaState) {
+        live();
+        if (pointerCoords == null || pointerCoords.length < coords.length) throw new IllegalArgumentException("pointerCoords");
+        if (historyTimes == null) {
+            historyTimes = new long[4];
+            historyCoords = new PointerCoords[4][];
+        } else if (historySize == historyTimes.length) {
+            historyTimes = java.util.Arrays.copyOf(historyTimes, historySize * 2);
+            historyCoords = java.util.Arrays.copyOf(historyCoords, historySize * 2);
+        }
+        historyTimes[historySize] = time;
+        historyCoords[historySize] = new PointerCoords[coords.length];
+        for (int i = 0; i < coords.length; i++) historyCoords[historySize][i] = new PointerCoords(coords[i]);
+        historySize++;
+        time = eventTime;
+        meta = metaState;
+        for (int i = 0; i < coords.length; i++) {
+            float dx = rawX[i] - coords[i].x;
+            float dy = rawY[i] - coords[i].y;
+            coords[i].copyFrom(pointerCoords[i]);
+            rawX[i] = coords[i].x + dx;
+            rawY[i] = coords[i].y + dy;
+        }
+    }
+    public void transform(android.graphics.Matrix matrix) {
+        live();
+        if (matrix == null) throw new IllegalArgumentException("matrix must not be null");
+        float[] pts = new float[2];
+        for (PointerCoords point : coords) {
+            pts[0] = point.x; pts[1] = point.y;
+            matrix.mapPoints(pts);
+            point.x = pts[0]; point.y = pts[1];
+        }
+        for (int h = 0; h < historySize; h++) {
+            for (PointerCoords point : historyCoords[h]) {
+                pts[0] = point.x; pts[1] = point.y;
+                matrix.mapPoints(pts);
+                point.x = pts[0]; point.y = pts[1];
+            }
+        }
+    }
     public void offsetLocation(float dx,float dy){live();if(!Float.isFinite(dx)||!Float.isFinite(dy))throw new IllegalArgumentException("Pointer offset");for(PointerCoords point:coords)if(!Float.isFinite(point.x+dx)||!Float.isFinite(point.y+dy))throw new IllegalArgumentException("Pointer overflow");for(PointerCoords point:coords){point.x+=dx;point.y+=dy;}}
     /** Host window-animation mapping; raw screen coordinates remain unchanged. */
     public void shirazScaleLocation(float scale,float pivotX,float pivotY){live();if(!Float.isFinite(scale)||scale<=0||!Float.isFinite(pivotX)||!Float.isFinite(pivotY))throw new IllegalArgumentException("Pointer scale");for(PointerCoords point:coords)if(!Float.isFinite(pivotX+(point.x-pivotX)*scale)||!Float.isFinite(pivotY+(point.y-pivotY)*scale))throw new IllegalArgumentException("Pointer overflow");for(PointerCoords point:coords){point.x=pivotX+(point.x-pivotX)*scale;point.y=pivotY+(point.y-pivotY)*scale;}}

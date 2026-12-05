@@ -4,7 +4,7 @@ package android.os;
 /** Nominal API-27 compatibility profile, not a claim of complete Android API coverage. */
 public final class Build {
     public static final String UNKNOWN = "unknown";
-    public static final String MODEL = shiraz.runtime.DeviceProfile.get("build.model", "Shiraz Linux"), MANUFACTURER = shiraz.runtime.DeviceProfile.get("build.manufacturer", "Shiraz"), BRAND = shiraz.runtime.DeviceProfile.get("build.brand", "Shiraz");
+    public static final String MODEL = shiraz.runtime.DeviceProfile.get("build.model", "Shiraz Linux Runtime"), MANUFACTURER = shiraz.runtime.DeviceProfile.get("build.manufacturer", "Shiraz"), BRAND = shiraz.runtime.DeviceProfile.get("build.brand", "Shiraz");
     public static final String DEVICE = shiraz.runtime.DeviceProfile.get("build.device", "linux"), PRODUCT = shiraz.runtime.DeviceProfile.get("build.product", "shiraz"), HARDWARE = shiraz.runtime.DeviceProfile.get("build.hardware", System.getProperty("os.arch", "unknown"));
     public static final String BOARD = shiraz.runtime.DeviceProfile.get("build.board", "linux"), BOOTLOADER = shiraz.runtime.DeviceProfile.get("build.bootloader", UNKNOWN), RADIO = UNKNOWN, SERIAL = shiraz.runtime.DeviceProfile.get("build.serial", UNKNOWN);
     /** No radio firmware is exposed by the desktop runtime. */
@@ -30,7 +30,7 @@ public final class Build {
         public static final String SDK = Integer.toString(SDK_INT);
         public static final String RELEASE = shiraz.runtime.DeviceProfile.get("build.release", "8.1"), CODENAME = "REL", SECURITY_PATCH = shiraz.runtime.DeviceProfile.get("build.securityPatch", UNKNOWN), BASE_OS = "";
         public static final int PREVIEW_SDK_INT = 0;
-        private static int profileApi() { return 27; }
+        private static int profileApi() { return 28; }
         private VERSION() { }
     }
     public static final class VERSION_CODES {

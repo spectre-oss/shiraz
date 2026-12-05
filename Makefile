@@ -19,13 +19,27 @@ commit:
 	python3 scripts/commit.py
 
 all: build
-build: build/libshiraz-host.so build/libshiraz-warm-pool.so build/shiraz-preview build/libandroid.so build/libandroid.so.0 build/libnativewindow.so build/libEGL.so.1 build/libvulkan.so build/libshiraz-jni.so build/shiraz-framework.jar
+build: build/libshiraz-host.so build/libshiraz-warm-pool.so build/shiraz-preview build/libandroid.so build/libandroid.so.0 build/libnativewindow.so build/libEGL.so.1 build/libEGL.so build/libGLESv3.so build/libvulkan.so build/libshiraz-jni.so build/shiraz-framework.jar
 build/libandroid.so.0: build/libandroid.so
 	ln -sfn libandroid.so $@
 build/libnativewindow.so: build/libandroid.so
 	ln -sfn libandroid.so $@
 build/libEGL.so.1: build/libEGL_shim.so
 	ln -sfn libEGL_shim.so $@
+build/libEGL.so: build/libEGL_shim.so
+	ln -sfn libEGL_shim.so $@
+build/libGLESv3.so:
+	@mkdir -p build
+	@target=""; \
+	for d in .local/lib .local/lib-nix "$$(pkg-config --variable=libdir glesv2 2>/dev/null)" /usr/lib /usr/lib64 /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu; do \
+		if [ -n "$$d" ] && [ -e "$$d/libGLESv2.so.2" ]; then target="$$(cd "$$d" && pwd)/libGLESv2.so.2"; break; fi; \
+	done; \
+	if [ -z "$$target" ]; then \
+		p="$$($(CXX) -print-file-name=libGLESv2.so.2 2>/dev/null)"; \
+		if [ -n "$$p" ] && [ "$$p" != "libGLESv2.so.2" ] && [ -e "$$p" ]; then target="$$p"; fi; \
+	fi; \
+	test -n "$$target" && test -e "$$target" || { echo 'libGLESv2.so.2 not found for build/libGLESv3.so'; exit 1; }; \
+	ln -sfn "$$target" $@
 build/version.hpp: VERSION
 	@mkdir -p build
 	@python3 -c 'from pathlib import Path; import json; v=Path("VERSION").read_text().strip(); Path("build/version.hpp").write_text("#define SHIRAZ_VERSION " + json.dumps(v) + "\n")'
@@ -47,9 +61,9 @@ build/test-linux-zero-copy: tests/native/linux_zero_copy.cpp build/libandroid.so
 .PHONY: linux-zero-copy-smoke
 linux-zero-copy-smoke: build/test-linux-zero-copy
 	SHIRAZ_EGL_ZERO_COPY=require ./build/test-linux-zero-copy
-build/libandroid.so: native/native_window.cpp native/linux/window_queue.inc include/shiraz/linux/window_queue.h include/shiraz/window_queue_common.hpp include/shiraz/vsync_phase.hpp native/shared_frame.cpp native/from_surface.cpp native/surface_texture.cpp native/shared_memory.cpp native/hardware_buffer.cpp native/sync_fence.cpp native/image_reader.cpp native/media_crypto.cpp native/media_ndk.cpp native/system_fonts.cpp native/looper.cpp native/choreographer.cpp native/sensors.cpp native/trace.cpp native/ndk_configuration.cpp native/ndk_input.cpp native/ndk_native_activity.cpp native/ndk_assets.cpp native/ndk_surface_control.cpp native/ndk_imagedecoder.cpp native/ndk_system_services.cpp include/shiraz/shared_frame.hpp include/shiraz/native_window.h include/shiraz/hardware_buffer.h include/shiraz/window_frames.hpp include/shiraz/image_reader.h include/shiraz/media_crypto.h include/shiraz/ndk/configuration.h include/shiraz/ndk/input.h include/shiraz/ndk/native_activity.h include/shiraz/ndk/asset_manager.h include/shiraz/ndk/surface_control.h include/shiraz/ndk/imagedecoder.h include/shiraz/ndk/system_services.h
+build/libandroid.so: native/native_window.cpp native/linux/window_queue.inc include/shiraz/linux/window_queue.h include/shiraz/window_queue_common.hpp include/shiraz/vsync_phase.hpp native/shared_frame.cpp native/from_surface.cpp native/surface_texture.cpp native/shared_memory.cpp native/hardware_buffer.cpp native/sync_fence.cpp native/image_reader.cpp native/media_crypto.cpp native/media_ndk.cpp native/system_fonts.cpp native/looper.cpp native/choreographer.cpp native/sensors.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp native/trace.cpp native/ndk_configuration.cpp native/ndk_input.cpp native/ndk_native_activity.cpp native/ndk_assets.cpp native/ndk_surface_control.cpp native/ndk_imagedecoder.cpp native/ndk_system_services.cpp include/shiraz/shared_frame.hpp include/shiraz/native_window.h include/shiraz/hardware_buffer.h include/shiraz/window_frames.hpp include/shiraz/image_reader.h include/shiraz/media_crypto.h include/shiraz/ndk/configuration.h include/shiraz/ndk/input.h include/shiraz/ndk/native_activity.h include/shiraz/ndk/asset_manager.h include/shiraz/ndk/surface_control.h include/shiraz/ndk/imagedecoder.h include/shiraz/ndk/system_services.h
 	@mkdir -p build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(IMAGE_CFLAGS) -fPIC -shared -Wl,-z,defs native/native_window.cpp native/shared_frame.cpp native/from_surface.cpp native/surface_texture.cpp native/shared_memory.cpp native/hardware_buffer.cpp native/sync_fence.cpp native/image_reader.cpp native/media_crypto.cpp native/media_ndk.cpp native/system_fonts.cpp native/looper.cpp native/choreographer.cpp native/sensors.cpp native/trace.cpp native/ndk_configuration.cpp native/ndk_input.cpp native/ndk_native_activity.cpp native/ndk_assets.cpp native/ndk_surface_control.cpp native/ndk_imagedecoder.cpp native/ndk_system_services.cpp -o $@ -pthread -ldl -lgbm -lGLESv2 $(IMAGE_LIBS) $(shell pkg-config --cflags --libs fontconfig)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(IMAGE_CFLAGS) -fPIC -shared -Wl,-z,defs native/native_window.cpp native/shared_frame.cpp native/from_surface.cpp native/surface_texture.cpp native/shared_memory.cpp native/hardware_buffer.cpp native/sync_fence.cpp native/image_reader.cpp native/media_crypto.cpp native/media_ndk.cpp native/system_fonts.cpp native/looper.cpp native/choreographer.cpp native/sensors.cpp native/backends/common/resource_lease.cpp native/trace.cpp native/ndk_configuration.cpp native/ndk_input.cpp native/ndk_native_activity.cpp native/ndk_assets.cpp native/ndk_surface_control.cpp native/ndk_imagedecoder.cpp native/ndk_system_services.cpp -o $@ -pthread -ldl -lgbm -lGLESv2 $(IMAGE_LIBS) $(shell pkg-config --cflags --libs fontconfig)
 
 build/test-surface-lifetime: tests/native/surface_lifetime.cpp native/from_surface.cpp native/native_window.cpp native/shared_frame.cpp include/shiraz/native_window.h include/shiraz/shared_frame.hpp include/shiraz/window_frames.hpp
 	@mkdir -p build
@@ -310,16 +324,16 @@ audio-mpeg-smoke: build/test-audio
 
 AUDIO_OUTPUT_CFLAGS = $(shell pkg-config --cflags alsa sndfile 2>/dev/null)
 AUDIO_OUTPUT_LIBS = $(shell pkg-config --libs alsa sndfile 2>/dev/null)
-build/libshiraz-audio.so: native/audio.cpp native/audio_output.cpp native/audio_jni.cpp include/shiraz/audio.hpp include/shiraz/audio_output.hpp
+build/libshiraz-audio.so: native/audio.cpp native/audio_output.cpp native/audio_jni.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp include/shiraz/audio.hpp include/shiraz/audio_output.hpp
 	@pkg-config --exists alsa sndfile || { echo 'Audio requires ALSA and libsndfile development files.'; exit 1; }
 	@mkdir -p build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(AUDIO_OUTPUT_CFLAGS) -fPIC -shared -Wl,-z,defs native/audio.cpp native/audio_output.cpp native/audio_jni.cpp -o $@ $(AUDIO_OUTPUT_LIBS) -pthread
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(AUDIO_OUTPUT_CFLAGS) -fPIC -shared -Wl,-z,defs native/audio.cpp native/audio_output.cpp native/audio_jni.cpp native/backends/common/resource_lease.cpp -o $@ $(AUDIO_OUTPUT_LIBS) -pthread
 build: build/libshiraz-audio.so
 
 .PHONY: audio-output-smoke
-build/test-audio-output: tests/audio_output.cpp native/audio.cpp native/audio_output.cpp include/shiraz/audio.hpp include/shiraz/audio_output.hpp
+build/test-audio-output: tests/audio_output.cpp native/audio.cpp native/audio_output.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp include/shiraz/audio.hpp include/shiraz/audio_output.hpp
 	@mkdir -p build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(AUDIO_OUTPUT_CFLAGS) tests/audio_output.cpp native/audio.cpp native/audio_output.cpp -o $@ $(AUDIO_OUTPUT_LIBS) -pthread
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(AUDIO_OUTPUT_CFLAGS) tests/audio_output.cpp native/audio.cpp native/audio_output.cpp native/backends/common/resource_lease.cpp -o $@ $(AUDIO_OUTPUT_LIBS) -pthread
 audio-output-smoke: build/test-audio-output
 	python3 scripts/audio_output_smoke.py
 
@@ -371,10 +385,10 @@ boot-smoke: framework
 
 NOTIFICATION_CFLAGS = $(shell pkg-config --cflags dbus-1 2>/dev/null)
 NOTIFICATION_LIBS = $(shell pkg-config --libs dbus-1 2>/dev/null)
-build/libshiraz-notifications.so: native/notifications.cpp
+build/libshiraz-notifications.so: native/notifications.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp
 	@pkg-config --exists dbus-1 || { echo 'Desktop notifications require libdbus development files.'; exit 1; }
 	@mkdir -p build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(NOTIFICATION_CFLAGS) -fPIC -shared -Wl,-z,defs native/notifications.cpp -o $@ $(NOTIFICATION_LIBS) -pthread
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(NOTIFICATION_CFLAGS) -fPIC -shared -Wl,-z,defs native/notifications.cpp native/backends/common/resource_lease.cpp -o $@ $(NOTIFICATION_LIBS) -pthread
 build: build/libshiraz-notifications.so
 
 .PHONY: notification-smoke
@@ -897,8 +911,8 @@ runtime-speech:
 build/runtime-speech.stamp: scripts/bootstrap_runtime.py
 	$(MAKE) runtime-speech
 	touch $@
-build/libshiraz-speech.so: native/speech.cpp native/speech_output.cpp build/runtime-speech.stamp
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs native/speech.cpp native/speech_output.cpp -o $@ -L$(CURDIR)/.local/lib -lespeak-ng -lasound -Wl,-rpath,'$$ORIGIN/../.local/lib' -pthread
+build/libshiraz-speech.so: native/speech.cpp native/speech_output.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp build/runtime-speech.stamp
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs native/speech.cpp native/speech_output.cpp native/backends/common/resource_lease.cpp -o $@ -L$(CURDIR)/.local/lib -lespeak-ng -lasound -Wl,-rpath,'$$ORIGIN/../.local/lib' -pthread
 speech-smoke: build/libshiraz-speech.so framework
 	python3 scripts/speech_smoke.py
 
@@ -1160,8 +1174,8 @@ popup-anchor-smoke: build framework framework-resources
 capture-codec:
 	python3 scripts/bootstrap_capture_codec.py
 
-build/libshiraz-capture.so: native/capture.cpp | capture-codec
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs native/capture.cpp -o $@ -L$(CURDIR)/.local/lib -Wl,-rpath,'$$ORIGIN:$(CURDIR)/.local/lib' -lvo-aacenc -lasound -ljpeg -pthread
+build/libshiraz-capture.so: native/capture.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp native/backends/common/ogg_opus_muxer.cpp native/backends/common/ogg_opus_muxer.hpp native/backends/common/ogg_vorbis_muxer.cpp native/backends/common/ogg_vorbis_muxer.hpp native/backends/common/webm_opus_muxer.cpp native/backends/common/webm_opus_muxer.hpp native/backends/common/amr_encoder.cpp native/backends/common/amr_encoder.hpp native/backends/linux_common/pipewire_capture.cpp native/backends/linux_common/pipewire_capture.hpp | capture-codec
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs native/capture.cpp native/backends/common/resource_lease.cpp native/backends/common/ogg_opus_muxer.cpp native/backends/common/ogg_vorbis_muxer.cpp native/backends/common/webm_opus_muxer.cpp native/backends/common/amr_encoder.cpp native/backends/linux_common/pipewire_capture.cpp -o $@ -L$(CURDIR)/.local/lib -Wl,-rpath,'$$ORIGIN:$(CURDIR)/.local/lib' -lvo-aacenc -lasound -ljpeg -pthread -ldl
 build: build/libshiraz-capture.so
 
 .PHONY: capture-smoke
@@ -1183,8 +1197,8 @@ child-clipping-smoke: build framework apk-fixture
 .PHONY: playback-codec
 playback-codec:
 	python3 scripts/bootstrap_playback_codec.py
-build/libshiraz-playback.so: native/playback.cpp | playback-codec
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs native/playback.cpp -o $@ -L$(CURDIR)/.local/lib -Wl,-rpath,'$$ORIGIN:$(CURDIR)/.local/lib' -lfaad -lsndfile -lasound -pthread
+build/libshiraz-playback.so: native/playback.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp | playback-codec
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs native/playback.cpp native/backends/common/resource_lease.cpp -o $@ -L$(CURDIR)/.local/lib -Wl,-rpath,'$$ORIGIN:$(CURDIR)/.local/lib' -lfaad -lsndfile -lasound -pthread
 build: build/libshiraz-playback.so
 
 .PHONY: audio-playback-smoke
@@ -1420,7 +1434,7 @@ choreographer-smoke: build/test-choreographer
 	./build/test-choreographer
 check: choreographer-smoke provider-metadata-smoke telephony-listener-smoke generic-motion-listener-smoke
 
-build/test-sensors: tests/native/sensors.cpp native/sensors.cpp native/looper.cpp
+build/test-sensors: tests/native/sensors.cpp native/sensors.cpp native/looper.cpp native/backends/common/resource_lease.cpp
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $^ -o $@ -pthread
 .PHONY: sensors-smoke
@@ -1805,15 +1819,15 @@ build/macos/libshiraz-job-network.dylib: native/darwin/job_network.cpp
 
 # Optional logind backend, loaded dynamically without desktop-shell dependencies.
 build: build/libshiraz-power.so build/libshiraz-location.so build/libshiraz-trust.so
-build/libshiraz-power.so: native/power.cpp include/shiraz/logind_power.hpp
+build/libshiraz-power.so: native/power.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp include/shiraz/logind_power.hpp
 	@mkdir -p build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -fPIC -shared -Wl,-z,defs native/power.cpp -o $@ -ldl
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -fPIC -shared -Wl,-z,defs native/power.cpp native/backends/common/resource_lease.cpp -o $@ -pthread -ldl
 
 # Linux host location bridge (GeoClue2 + XDG Desktop Portal via dlopen libdbus-1).
-build/libshiraz-location.so: native/linux/location.cpp
+build/libshiraz-location.so: native/linux/location.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp
 	@mkdir -p build
 	@pkg-config --exists dbus-1 || { echo 'Linux location bridge requires libdbus-1 headers.'; exit 1; }
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(NOTIFICATION_CFLAGS) -fPIC -shared -Wl,-z,defs native/linux/location.cpp -o $@ -pthread -ldl
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(NOTIFICATION_CFLAGS) -fPIC -shared -Wl,-z,defs native/linux/location.cpp native/backends/common/resource_lease.cpp -o $@ -pthread -ldl
 
 build/libshiraz-mock-location-dbus.so: tests/native/linux_location_dbus_fixture.cpp
 	@mkdir -p build

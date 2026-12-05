@@ -268,6 +268,12 @@ struct PresentationWindow {
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window{nullptr, SDL_DestroyWindow};
     PresentationWindow(int width, int height, const std::string& title)
         : lock(acquirePresentation()) {
+        // SDL2 enables text input by default on video init, which causes the
+        // Wayland backend to immediately send zwp_text_input_v3::enable on
+        // window focus and pop up the OSK even when no text field is active.
+        // Disable it before creating the window; TextInput::sync() will enable
+        // it only when Android explicitly requests soft input.
+        SDL_StopTextInput();
 #if defined(__APPLE__)
         window.reset(SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_UNDEFINED,
                                       SDL_WINDOWPOS_UNDEFINED, width, height,
@@ -750,6 +756,12 @@ void present(const Surface& initial, const std::string& title, int frames,
 #endif
     if (rendererMode == "gpu" && !(rendererInfo.flags & SDL_RENDERER_ACCELERATED))
         throw std::runtime_error("GPU presentation requested but SDL selected software");
+    const char* rawVideoDriver = SDL_GetCurrentVideoDriver();
+    const std::string currentVideoDriver = rawVideoDriver ? rawVideoDriver : "";
+    const bool hardwareVsyncDriver = (rendererInfo.flags & SDL_RENDERER_PRESENTVSYNC) != 0 &&
+                                     (rendererInfo.flags & SDL_RENDERER_ACCELERATED) != 0 &&
+                                     !currentVideoDriver.empty() && currentVideoDriver != "dummy" &&
+                                     currentVideoDriver != "offscreen";
     const float initialRefreshHz = presentation_refresh_rate();
 #if defined(__linux__)
     notify_linux_choreographer_refresh(initialRefreshHz);
@@ -1030,8 +1042,13 @@ void present(const Surface& initial, const std::string& title, int frames,
 #endif
     };
     syncGeometry();
+    const char* formFactor = std::getenv("SHIRAZ_FORM_FACTOR");
+    const bool isMobileFormFactor =
+        formFactor && (std::string(formFactor) == "phone" || std::string(formFactor) == "mobile");
     const double aspect =
-        shiraz::window_aspect(std::getenv("SHIRAZ_WINDOW_ASPECT"), image.width, image.height);
+        (isMobileFormFactor && !std::getenv("SHIRAZ_WINDOW_ASPECT"))
+            ? 0.0
+            : shiraz::window_aspect(std::getenv("SHIRAZ_WINDOW_ASPECT"), image.width, image.height);
     int lockedWidth = 0, lockedHeight = 0;
     SDL_GetWindowSize(window.get(), &lockedWidth, &lockedHeight);
     int scriptedWidth = -1, scriptedHeight = -1; // replay/live resizes request exact sizes
@@ -1473,16 +1490,25 @@ void present(const Surface& initial, const std::string& title, int frames,
 #endif
         const double ticked = frameStats.enabled ? FrameStats::now() : 0;
         const uint64_t presentsBefore = presents;
+        double presentElapsedMs = 0.0;
         int w, h;
         checked(SDL_GetRendererOutputSize(renderer.get(), &w, &h));
         if (w > 0 && h > 0 && (repaint || w != presentedWidth || h != presentedHeight)) {
             // Native-resolution pixels must not be resampled. Linear filtering
             // remains useful for fixed-size diagnostic surfaces/letterboxing.
-            checked(SDL_SetTextureScaleMode(texture.get(), w == image.width && h == image.height
+            // A live-resizable window (soft keyboard / split view) is briefly out of step with
+            // the app's surface until the app lays out and redraws at the new size. Showing the
+            // old frame letterbox-scaled makes the whole page jump and flicker; show it 1:1,
+            // top-left anchored and cropped (what Android's adjustResize looks like) instead.
+            const bool transitional = (resize || displayChanged) &&
+                                      (w != image.width || h != image.height);
+            checked(SDL_SetTextureScaleMode(texture.get(), (transitional || (w == image.width && h == image.height))
                                                                ? SDL_ScaleModeNearest
                                                                : SDL_ScaleModeLinear));
             auto v = fit(image.width, image.height, w, h);
             SDL_Rect rect{int(v.x), int(v.y), int(v.width), int(v.height)};
+            if (transitional)
+                rect = SDL_Rect{0, 0, image.width, image.height};
             if (!gpu_present(w, h, image.pixels.data(), image.width, image.height)) {
                 checked(SDL_SetRenderDrawColor(renderer.get(), 0, 0, 0, 255));
                 checked(SDL_RenderClear(renderer.get()));
@@ -1599,7 +1625,10 @@ void present(const Surface& initial, const std::string& title, int frames,
                 }
             }
 #endif
+            const Uint64 presentStarted = SDL_GetPerformanceCounter();
             SDL_RenderPresent(renderer.get());
+            presentElapsedMs = 1000.0 * (SDL_GetPerformanceCounter() - presentStarted) /
+                               SDL_GetPerformanceFrequency();
 #if defined(__linux__)
             if (rendererInfo.flags & SDL_RENDERER_PRESENTVSYNC)
                 notify_linux_choreographer_vsync(presentation_refresh_rate());
@@ -1616,13 +1645,20 @@ void present(const Surface& initial, const std::string& title, int frames,
                               presents != presentsBefore);
         if (frames > 0)
             ++frame;
-        // Rendering and vsync already consume the frame budget. Sleeping a
-        // further 16 ms after them delays input and can halve the refresh rate.
+        // Only skip post-present pacing when an accelerated non-virtual driver's
+        // SDL_RenderPresent actually blocked on vsync; software, dummy/offscreen,
+        // unmapped surfaces returning early, and idle ticks must still pace to budget.
         const double elapsed =
             1000.0 * (SDL_GetPerformanceCounter() - frameStarted) / SDL_GetPerformanceFrequency();
         const double budget = 1000.0 / presentation_refresh_rate();
-        if (elapsed < budget)
-            SDL_Delay(static_cast<Uint32>(budget - elapsed));
+        const bool vsyncPaced = presents != presentsBefore && hardwareVsyncDriver &&
+                                (presentElapsedMs >= 1.0 || elapsed >= budget * 0.85) &&
+                                elapsed >= budget * 0.5;
+        if (!vsyncPaced && elapsed < budget) {
+            const int delayMs = static_cast<int>(budget - elapsed);
+            if (delayMs > 0)
+                SDL_WaitEventTimeout(nullptr, delayMs);
+        }
     }
     const char* trace = std::getenv("SHIRAZ_TRACE_PRESENT");
     if (trace && std::string(trace) == "1")

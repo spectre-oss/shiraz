@@ -1,5 +1,7 @@
 # Shiraz documentation
 
+- [Architecture & Technical Specification](spec/README.md): complete subsystem specifications (APK/Registry, Runtime/WarmPool/AOT, ServiceBroker/IPC, Security/Sandboxing, Native Graphics/Media, Core NDK/Guest Loaders/Patches, Java Runtime/Framework, Companions/Build/Testing) and the [Incremental Rust Refactor Blueprint](spec/rust-refactor-blueprint.md).
+- [Cross-platform host architecture](cross_platform.md): Linux, macOS, and Windows backend matrix and shared layers.
 - [Tested applications](tested.md): observed compatibility and known limits.
 - [Framework APIs goal](framework_final_goal.md): architecture, verification, and 100% (4,445 / 4,445) Android API 35 class inventory across all 49 areas.
 - [NDK native libraries goal](ndk_final_goal.md): architecture, automated `nm` symbol audit, and 100% Android API 35 NDK library inventory across Linux and macOS.
@@ -11,6 +13,7 @@
 - [Builder](BUILDER.md): package an APK into an AppImage locally in a browser.
 - [Web](WEB.md): run apps on a Linux host and interact through a browser.
 - [macOS goal](macos_final_goal.md): native macOS (Apple Silicon, Metal) port target and API checklist.
+- [Windows goal](windows_final_goal.md): native Windows (`x64` / `arm64`) port target and API checklist.
 
 Linux prerelease artifacts are linked from the root [README status](../README.md#status).
 

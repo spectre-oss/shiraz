@@ -9,7 +9,7 @@ public final class DialogPointerBoundsSmoke {
  static void check(boolean value,String why){if(!value)throw new AssertionError(why);}
  public static void main(String[] args){
   Looper.prepareMainLooper();Context context=new ContextWrapper(null){public Resources getResources(){return Resources.getSystem();}public Resources.Theme getTheme(){return getResources().newTheme();}};
-  Dialog dialog=new Dialog(context);dialog.setContentView(new View(context));dialog.getWindow().setLayout(120,80);dialog.getWindow().setGravity(Gravity.CENTER);
+  Dialog dialog=new Dialog(context);dialog.getWindow().setWindowAnimations(0);dialog.setContentView(new View(context));dialog.getWindow().setLayout(120,80);dialog.getWindow().setGravity(Gravity.CENTER);
   PointerIcon hand=PointerIcon.getSystemIcon(context,PointerIcon.TYPE_HAND);dialog.getWindow().getDecorView().setPointerIcon(hand);
   try{
    dialog.show();DialogOverlay.prepare(400,300);

@@ -19,6 +19,9 @@ public class Spinner extends AbsSpinner {
     private int selected=INVALID_POSITION;
     private View current;
     private PopupWindow popup;
+    private int dropDownHorizontalOffset, dropDownVerticalOffset, dropDownWidth = LayoutParams.WRAP_CONTENT;
+    private android.graphics.drawable.Drawable popupBackground;
+    private CharSequence prompt;
     private final DataSetObserver observer=new DataSetObserver(){
         @Override public void onChanged(){if(adapter!=null&&selected>=adapter.getCount())selected=adapter.getCount()-1;if(selected<0&&adapter!=null&&adapter.getCount()>0)selected=0;refresh(false);}
         @Override public void onInvalidated(){refresh(false);}
@@ -68,6 +71,16 @@ public class Spinner extends AbsSpinner {
     @Override public long getSelectedItemId(){return adapter==null||selected<0?INVALID_ROW_ID:adapter.getItemId(selected);}
     @Override public Object getSelectedItem(){return adapter==null||selected<0?null:adapter.getItem(selected);}
     @Override public int getCount(){return adapter==null?0:adapter.getCount();}
+    public int getDropDownHorizontalOffset(){return dropDownHorizontalOffset;}
+    public void setDropDownHorizontalOffset(int pixels){dropDownHorizontalOffset=pixels;}
+    public int getDropDownVerticalOffset(){return dropDownVerticalOffset;}
+    public void setDropDownVerticalOffset(int pixels){dropDownVerticalOffset=pixels;}
+    public int getDropDownWidth(){return dropDownWidth;}
+    public void setDropDownWidth(int pixels){dropDownWidth=pixels;}
+    public android.graphics.drawable.Drawable getPopupBackground(){return popupBackground!=null?popupBackground:new ColorDrawable(0xffffffff);}
+    public void setPopupBackgroundDrawable(android.graphics.drawable.Drawable background){popupBackground=background;}
+    public CharSequence getPrompt(){return prompt;}
+    public void setPrompt(CharSequence prompt){this.prompt=prompt;}
     private boolean pendingNotify;
     private void refresh(boolean notify){
         removeAllViewsInLayout();current=null;

@@ -13,6 +13,32 @@ public class NinePatchDrawable extends Drawable {
  private ColorFilter filter;
  private boolean mirrored;
  private float baseAlpha=1;
+ private int[] opaqueInsets;
+ private int[] opaqueInsets(){
+  if(opaqueInsets!=null)return opaqueInsets;
+  Bitmap bmp=patch.getBitmap();int bw=bmp.getWidth(),bh=bmp.getHeight(),l=0,t=0,r=0,b=0;
+  if(bw>0&&bh>0){
+   int midY=bh/2,midX=bw/2,firstX=0;
+   while(firstX<bw&&(bmp.getPixel(firstX,midY)>>>24)<250)firstX++;
+   if(firstX<bw){
+    int lastX=bw-1;while(lastX>=firstX&&(bmp.getPixel(lastX,midY)>>>24)<250)lastX--;
+    int firstY=0;while(firstY<bh&&(bmp.getPixel(midX,firstY)>>>24)<250)firstY++;
+    int lastY=bh-1;while(lastY>=firstY&&(bmp.getPixel(midX,lastY)>>>24)<250)lastY--;
+    if(firstY<=lastY){l=firstX;r=bw-1-lastX;t=firstY;b=bh-1-lastY;}
+   }
+  }
+  opaqueInsets=new int[]{l,t,r,b};return opaqueInsets;
+ }
+ @Override public void getOutline(Outline outline){
+  Rect b=getBounds();if(b.isEmpty()){outline.setEmpty();return;}
+  int[] ins=opaqueInsets();boolean flip=mirrored&&getLayoutDirection()==1;
+  int l=b.left+scale(flip?ins[2]:ins[0]),t=b.top+scale(ins[1]),r=b.right-scale(flip?ins[0]:ins[2]),bt=b.bottom-scale(ins[3]);
+  if(l>=r||t>=bt){l=b.left;t=b.top;r=b.right;bt=b.bottom;}
+  outline.setRect(l,t,r,bt);
+  Bitmap bmp=patch.getBitmap();int bw=bmp.getWidth(),bh=bmp.getHeight();
+  float centerAlpha=(bw>0&&bh>0)?((bmp.getPixel(bw/2,bh/2)>>>24)/255f):1f;
+  outline.setAlpha(Math.max(0f,Math.min(1f,(getAlpha()/255f)*baseAlpha*centerAlpha)));
+ }
  public NinePatchDrawable shirazCopySource(Resources resources){NinePatchDrawable copy=new NinePatchDrawable(resources,patch);copy.padding.set(padding);copy.setChangingConfigurations(getChangingConfigurations());return copy;}
  public void shirazSetBaseAlpha(float value){if(!Float.isFinite(value)||value<0||value>1)throw new IllegalArgumentException("Nine-patch alpha");baseAlpha=value;invalidateSelf();}
  public void setAutoMirrored(boolean value){if(mirrored!=value){mirrored=value;invalidateSelf();}}

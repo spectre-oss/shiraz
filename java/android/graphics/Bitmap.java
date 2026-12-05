@@ -12,6 +12,7 @@ public final class Bitmap implements android.os.Parcelable {
         requireLive(); cpuRead();
         p.writeInt(width); p.writeInt(height); p.writeInt(config.ordinal());
         p.writeInt(hasAlpha ? 1 : 0); p.writeInt(mutable ? 1 : 0); p.writeInt(density);
+        p.writeInt(premultiplied ? 1 : 0);
         p.writeIntArray(pixels);
         p.writeByteArray(ninePatchChunk);
         if (gainmap != null) { p.writeInt(1); gainmap.writeToParcel(p, flags); } else { p.writeInt(0); }
@@ -21,6 +22,7 @@ public final class Bitmap implements android.os.Parcelable {
             int w = p.readInt(), h = p.readInt(), cfgOrd = p.readInt();
             boolean alpha = p.readInt() != 0, mut = p.readInt() != 0;
             int dens = p.readInt();
+            boolean premul = p.readInt() != 0;
             int[] px = p.createIntArray();
             byte[] chunk = p.createByteArray();
             Config[] cfgs = Config.values();
@@ -28,6 +30,7 @@ public final class Bitmap implements android.os.Parcelable {
             Bitmap bmp = createBitmap(w, h, cfg);
             bmp.setHasAlpha(alpha); bmp.setDensity(dens);
             System.arraycopy(px, 0, bmp.pixels, 0, bmp.pixels.length);
+            bmp.setPremultiplied(premul);
             bmp.ninePatchChunk = chunk;
             if (p.readInt() != 0) bmp.gainmap = Gainmap.CREATOR.createFromParcel(p);
             if (!mut) bmp.freeze();
@@ -67,7 +70,7 @@ public final class Bitmap implements android.os.Parcelable {
     private Thread gpuThread;
     private void cpuRead(){if(gpu!=0&&gpuThread!=Thread.currentThread()){if(gpuDirty)throw new IllegalStateException("GPU screen bitmap used outside its render thread");releaseGpu();gpu=0;}if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}if(gpuDirty){shiraz.runtime.NativeGpu.read(gpu,pixels);}normalizeOpacity();}
     private void cpuWrite(){cpuRead();changed();if(gpu!=0){releaseGpu();gpu=0;gpuDirty=false;}}
-    long shirazGpuImage(){requireLive();if(!hasAlpha){cpuRead();if(gpu!=0){releaseGpu();gpu=0;gpuDirty=false;}}if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}if(gpu==0){gpu=shiraz.runtime.NativeGpu.create(width,height,pixels);gpuLease=new GpuLease(gpu);gpuThread=Thread.currentThread();}return gpu;}
+    long shirazGpuImage(){requireLive();if(gpu!=0&&gpuThread!=Thread.currentThread()){if(gpuDirty)throw new IllegalStateException("GPU screen bitmap used outside its render thread");releaseGpu();gpu=0;}if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}if(gpu==0){normalizeOpacity();gpu=shiraz.runtime.NativeGpu.create(width,height,pixels);gpuLease=new GpuLease(gpu);gpuThread=Thread.currentThread();}return gpu;}
     long shirazGpuTarget(){long result=shirazGpuImage();changed();gpuDirty=true;return result;}
     public void shirazPrepareNativePixels(){requireLive();cpuWrite();}
     public boolean shirazHasGpu(){return gpu!=0&&gpuDirty;}
@@ -84,6 +87,7 @@ public final class Bitmap implements android.os.Parcelable {
     private long allocationBytes;
     private boolean mutable=true;
     private boolean hasAlpha=true;
+    private boolean premultiplied=true;
     private void normalizeOpacity(){if(!hasAlpha&&config!=Config.ALPHA_8)for(int i=0;i<pixels.length;i++)pixels[i]|=0xff000000;}
     private Config config=Config.ARGB_8888;
     private static volatile int defaultDensity=160;
@@ -120,8 +124,19 @@ public final class Bitmap implements android.os.Parcelable {
         if(!source.mutable&&x==0&&y==0&&width==source.width&&height==source.height&&identity)return source;
         RectF target=new RectF(0,0,width,height),bounds=new RectF(target);if(!identity)matrix.mapRect(bounds);
         Config format=source.config;if(!identity&&!matrix.rectStaysRect())format=Config.ARGB_8888;
+        if(identity&&!source.isPremultiplied()){
+            Bitmap result=createBitmap(width,height,format);result.density=source.density;
+            try{
+                int[] sub=new int[width*height];
+                source.getPixels(sub,0,width,x,y,width,height);
+                result.setPixels(sub,0,width,0,0,width,height);
+                if(!source.hasAlpha()&&format!=Config.RGB_565)result.setHasAlpha(false);
+                if(format==Config.ARGB_8888)result.premultiplied=false;
+                return result;
+            }catch(RuntimeException|Error failure){result.recycle();throw failure;}
+        }
         Bitmap result=createBitmap(Math.round(bounds.width()),Math.round(bounds.height()),format);result.density=source.density;
-        try{Canvas canvas=new Canvas(result);canvas.translate(-bounds.left,-bounds.top);canvas.concat(matrix);Paint paint=new Paint();paint.setFilterBitmap(filter);paint.setAntiAlias(!identity&&!matrix.rectStaysRect());canvas.drawBitmap(source,new Rect(x,y,x+width,y+height),target,paint);return result;}
+        try{Canvas canvas=new Canvas(result);canvas.translate(-bounds.left,-bounds.top);canvas.concat(matrix);Paint paint=new Paint();paint.setFilterBitmap(filter);paint.setAntiAlias(!identity&&!matrix.rectStaysRect());canvas.drawBitmap(source,new Rect(x,y,x+width,y+height),target,paint);if((identity||matrix.rectStaysRect())&&!source.hasAlpha()&&format!=Config.RGB_565)result.setHasAlpha(false);return result;}
         catch(RuntimeException|Error failure){result.recycle();throw failure;}
     }
     public static Bitmap createBitmap(int[] colors,int width,int height,Config config){return createBitmap(null,colors,0,width,width,height,config);}
@@ -144,7 +159,7 @@ public final class Bitmap implements android.os.Parcelable {
     public static Bitmap createBitmap(int width, int height, Config config) {
         Config storage=storageConfig(config);
         if(storage==Config.HARDWARE)throw new IllegalArgumentException("can't create mutable bitmap with Config.HARDWARE");
-        Bitmap result=new Bitmap(width,height);result.config=storage;if(storage==Config.RGB_565)result.hasAlpha=false;return result;
+        Bitmap result=new Bitmap(width,height);result.config=storage;if(storage==Config.RGB_565){result.hasAlpha=false;result.normalizeOpacity();}return result;
     }
     /** Pixel storage stays int ARGB; RGB_565 is opaque and quantized on every logical read/write. */
     private static Config storageConfig(Config config){
@@ -189,9 +204,15 @@ public final class Bitmap implements android.os.Parcelable {
         if(newWidth!=width||newHeight!=height)pixels=new int[newWidth*newHeight];
         // Android keeps an opaque request across reconfigure, except that RGB_565 is always opaque.
         if(storage==Config.RGB_565)hasAlpha=false;else if(config==Config.RGB_565)hasAlpha=true;
+        if(storage!=Config.ARGB_8888)premultiplied=true;
         width=newWidth;height=newHeight;config=storage;normalizeOpacity();
     }
-    public void setPremultiplied(boolean value){requireLive();if(!value)throw new UnsupportedOperationException("Unpremultiplied bitmap storage is not implemented");}
+    public void setPremultiplied(boolean value){
+        requireLive();
+        if(premultiplied==value)return;
+        if(config==Config.RGB_565||!hasAlpha){premultiplied=value;return;}
+        cpuWrite();premultiplied=value;
+    }
     public boolean sameAs(Bitmap other){
         requireLive();cpuRead();if(other==null)return false;other.requireLive();other.cpuRead();
         return other==this||other.width==width&&other.height==height&&other.config==config&&Arrays.equals(other.pixels,pixels);
@@ -218,8 +239,14 @@ public final class Bitmap implements android.os.Parcelable {
                 memory[2*i+(little?0:1)]=(byte)value;memory[2*i+(little?1:0)]=(byte)(value>>>8);continue;
             }
             int a=color>>>24;
-            memory[4*i]=(byte)premultiply((color>>>16)&255,a);memory[4*i+1]=(byte)premultiply((color>>>8)&255,a);
-            memory[4*i+2]=(byte)premultiply(color&255,a);memory[4*i+3]=(byte)a;
+            if(premultiplied){
+                memory[4*i]=(byte)premultiply((color>>>16)&255,a);memory[4*i+1]=(byte)premultiply((color>>>8)&255,a);
+                memory[4*i+2]=(byte)premultiply(color&255,a);
+            }else{
+                memory[4*i]=(byte)((color>>>16)&255);memory[4*i+1]=(byte)((color>>>8)&255);
+                memory[4*i+2]=(byte)(color&255);
+            }
+            memory[4*i+3]=(byte)a;
         }
         return memory;
     }
@@ -234,13 +261,17 @@ public final class Bitmap implements android.os.Parcelable {
                 pixels[i]=0xff000000|(r<<3|r>>>2)<<16|(g<<2|g>>>4)<<8|(b<<3|b>>>2);continue;
             }
             int a=memory[4*i+3]&255;
-            pixels[i]=logicalColor(a<<24|unpremultiply(memory[4*i]&255,a)<<16|unpremultiply(memory[4*i+1]&255,a)<<8|unpremultiply(memory[4*i+2]&255,a));
+            if(premultiplied){
+                pixels[i]=logicalColor(a<<24|unpremultiply(memory[4*i]&255,a)<<16|unpremultiply(memory[4*i+1]&255,a)<<8|unpremultiply(memory[4*i+2]&255,a));
+            }else{
+                pixels[i]=logicalColor(a<<24|(memory[4*i]&255)<<16|(memory[4*i+1]&255)<<8|(memory[4*i+2]&255));
+            }
         }
     }
     // Same rounding as the AndroidBitmap JNI provider (native/android_bitmap.cpp).
     private static int premultiply(int value,int alpha){return (value*alpha+127)/255;}
     private static int unpremultiply(int value,int alpha){return alpha==0?0:Math.min(255,(value*255+alpha/2)/alpha);}
-    public boolean isPremultiplied(){requireLive();return true;}
+    public boolean isPremultiplied(){requireLive();return premultiplied;}
     public int getDensity() { return density; }
     public void setDensity(int value) { if (value < 0) throw new IllegalArgumentException("bitmap density"); density=value; }
     private int scaled(int size,int target) { if (density == 0 || target == 0 || density == target) return size; long result=((long)size*target+density/2)/density; if (target < 0 || result > Integer.MAX_VALUE) throw new IllegalArgumentException("scaled bitmap dimension"); return (int)result; }
@@ -256,7 +287,7 @@ public final class Bitmap implements android.os.Parcelable {
         if(!onGpu)cpuRead();
         Bitmap copy=new Bitmap(width,height,onGpu?new int[pixels.length]:pixels.clone());
         if(onGpu)shiraz.runtime.NativeGpu.copyInto(gpu,copy.shirazGpuTarget());
-        copy.config=config;copy.hasAlpha=config!=Config.RGB_565&&hasAlpha;
+        copy.config=config;copy.hasAlpha=config!=Config.RGB_565&&hasAlpha;copy.premultiplied=(!onGpu&&config==Config.ARGB_8888)?premultiplied:true;
         if(this.config==Config.ALPHA_8||config==Config.ALPHA_8)for(int i=0;i<copy.pixels.length;i++)copy.pixels[i]&=0xff000000;
         else if(this.config==Config.RGB_565||config==Config.RGB_565)for(int i=0;i<copy.pixels.length;i++)copy.pixels[i]=copy.logicalColor(logicalColor(copy.pixels[i]));
         copy.mutable=mutable;copy.density=density;copy.ninePatchChunk=getNinePatchChunk();copy.gainmap=gainmap==null?null:new Gainmap(gainmap,gainmap.getGainmapContents());return copy;

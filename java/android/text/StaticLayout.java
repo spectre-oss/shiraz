@@ -36,6 +36,9 @@ public class StaticLayout extends Layout {
         public Builder setEllipsize(TextUtils.TruncateAt value){ellipsize=value;return this;}
         public Builder setEllipsizedWidth(int value){if(value<0)throw new IllegalArgumentException("Ellipsis width");ellipsizedWidth=value;return this;}
         public Builder setIndents(int[] left,int[] right){if(left!=null||right!=null)throw new UnsupportedOperationException("StaticLayout indents");return this;}
+        public Builder setUseLineSpacingFromFallbacks(boolean useLineSpacingFromFallbacks){return this;}
+        public Builder setUseBoundsForWidth(boolean useBoundsForWidth){return this;}
+        public Builder setLineBreakConfig(android.graphics.text.LineBreakConfig lineBreakConfig){return this;}
         public StaticLayout build(){return new StaticLayout(this);}
     }
     private static final class Line {int start,end,visible,top,bottom,descent,ellipsisStart,ellipsisCount;float width;boolean tab;String display;byte[] levels;int baseLevel;}

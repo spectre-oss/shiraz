@@ -116,6 +116,32 @@ public final class Parcel {
  public final void writeStringArray(String[] value){if(value==null){writeInt(-1);return;}writeInt(value.length);for(String item:value)writeString(item);}
  public final String[] createStringArray(){int length=readInt();if(length<0)return null;if(length>65536)throw new RuntimeException("Parcel string array limit");String[] value=new String[length];for(int i=0;i<length;i++)value[i]=readString();return value;}
  public final void readStringArray(String[] value){if(value==null)throw new NullPointerException("value");int length=readInt();if(length!=value.length)throw new RuntimeException("Parcel string array length mismatch");for(int i=0;i<length;i++)value[i]=readString();}
+ public final void writeStringList(java.util.List<String> value){
+  if(value==null){writeInt(-1);return;}
+  int length=value.size();writeInt(length);
+  for(int i=0;i<length;i++)writeString(value.get(i));
+ }
+ public final ArrayList<String> createStringArrayList(){
+  int length=readInt();if(length<0)return null;if(length>65536)throw new RuntimeException("Parcel string list limit");
+  ArrayList<String> value=new ArrayList<String>(length);
+  for(int i=0;i<length;i++)value.add(readString());
+  return value;
+ }
+ public final void writeList(java.util.List<?> value){
+  if(value==null){writeInt(-1);return;}
+  int length=value.size();writeInt(length);
+  for(int i=0;i<length;i++)writeValue(value.get(i));
+ }
+ public final void readList(java.util.List<? super Object> outVal,ClassLoader loader){
+  int length=readInt();if(length<0)return;if(length>65536)throw new RuntimeException("Parcel list limit");
+  for(int i=0;i<length;i++)outVal.add(readValue(loader));
+ }
+ public final ArrayList<Object> readArrayList(ClassLoader loader){
+  int length=readInt();if(length<0)return null;if(length>65536)throw new RuntimeException("Parcel list limit");
+  ArrayList<Object> value=new ArrayList<Object>(length);
+  for(int i=0;i<length;i++)value.add(readValue(loader));
+  return value;
+ }
  public final void writeBundle(Bundle value){writeTypedObject(value,0);}
  public final Bundle readBundle(){return readBundle(null);}
  public final Bundle readBundle(ClassLoader loader){if(readInt()==0)return null;return BundleParcel.read(this,loader);}
@@ -130,6 +156,159 @@ public final class Parcel {
    Parcelable.Creator<?> creator=(Parcelable.Creator<?>)type.getField("CREATOR").get(null);
    @SuppressWarnings("unchecked") T value=(T)creator.createFromParcel(this);return value;
   }catch(ReflectiveOperationException error){throw new RuntimeException("Cannot read Parcelable "+name,error);}
+ }
+ public final <T> T readParcelable(ClassLoader loader,Class<T> clazz){
+  java.util.Objects.requireNonNull(clazz,"clazz");
+  Parcelable value=readParcelable(loader);
+  if(value==null)return null;
+  if(!clazz.isInstance(value))throw new BadParcelableException("Parcelable "+value.getClass().getName()+" is not an instance of "+clazz.getName());
+  return clazz.cast(value);
+ }
+ public final <T extends Parcelable> void writeParcelableArray(T[] value,int parcelableFlags){
+  if(value==null){writeInt(-1);return;}
+  writeInt(value.length);
+  for(int i=0;i<value.length;i++)writeParcelable(value[i],parcelableFlags);
+ }
+ public final Parcelable[] readParcelableArray(ClassLoader loader){
+  int length=readInt();if(length<0)return null;if(length>65536)throw new RuntimeException("Parcel parcelable array limit");
+  Parcelable[] value=new Parcelable[length];
+  for(int i=0;i<length;i++)value[i]=readParcelable(loader);
+  return value;
+ }
+ @SuppressWarnings("unchecked")
+ public final <T> T[] readParcelableArray(ClassLoader loader,Class<T> clazz){
+  java.util.Objects.requireNonNull(clazz,"clazz");
+  int length=readInt();if(length<0)return null;if(length>65536)throw new RuntimeException("Parcel parcelable array limit");
+  T[] value=(T[])java.lang.reflect.Array.newInstance(clazz,length);
+  for(int i=0;i<length;i++)value[i]=readParcelable(loader,clazz);
+  return value;
+ }
+ public final void writeSerializable(java.io.Serializable value){
+  if(value==null){writeString(null);return;}
+  String name=value.getClass().getName();
+  writeString(name);
+  try{
+   java.io.ByteArrayOutputStream baos=new java.io.ByteArrayOutputStream();
+   java.io.ObjectOutputStream oos=new java.io.ObjectOutputStream(baos);
+   oos.writeObject(value);
+   oos.close();
+   writeByteArray(baos.toByteArray());
+  }catch(java.io.IOException error){
+   throw new RuntimeException("Parcelable encountered IOException writing serializable object (name = "+name+")",error);
+  }
+ }
+ public final java.io.Serializable readSerializable(){
+  String name=readString();if(name==null)return null;
+  byte[] serializedData=createByteArray();
+  try{
+   java.io.ObjectInputStream ois=new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(serializedData));
+   return (java.io.Serializable)ois.readObject();
+  }catch(java.io.IOException|ClassNotFoundException error){
+   throw new RuntimeException("Parcelable encountered exception reading a Serializable object (name = "+name+")",error);
+  }
+ }
+ public final void writeValue(Object v){
+  if(v==null){writeInt(-1);return;}
+  if(v instanceof String){writeInt(0);writeString((String)v);}
+  else if(v instanceof Integer){writeInt(1);writeInt((Integer)v);}
+  else if(v instanceof java.util.Map){
+   writeInt(2);
+   java.util.Map<?,?> map=(java.util.Map<?,?>)v;
+   writeInt(map.size());
+   for(java.util.Map.Entry<?,?> e:map.entrySet()){writeValue(e.getKey());writeValue(e.getValue());}
+  }else if(v instanceof Bundle){writeInt(3);writeBundle((Bundle)v);}
+  else if(v instanceof Parcelable){writeInt(4);writeParcelable((Parcelable)v,0);}
+  else if(v instanceof Short){writeInt(5);writeInt(((Short)v).intValue());}
+  else if(v instanceof Long){writeInt(6);writeLong((Long)v);}
+  else if(v instanceof Float){writeInt(7);writeFloat((Float)v);}
+  else if(v instanceof Double){writeInt(8);writeDouble((Double)v);}
+  else if(v instanceof Boolean){writeInt(9);writeInt((Boolean)v?1:0);}
+  else if(v instanceof CharSequence){writeInt(10);writeString(v.toString());}
+  else if(v instanceof java.util.List){writeInt(11);writeList((java.util.List<?>)v);}
+  else if(v instanceof android.util.SparseArray){
+   writeInt(12);
+   android.util.SparseArray<?> sa=(android.util.SparseArray<?>)v;
+   int n=sa.size();writeInt(n);
+   for(int i=0;i<n;i++){writeInt(sa.keyAt(i));writeValue(sa.valueAt(i));}
+  }else if(v instanceof byte[]){writeInt(13);writeByteArray((byte[])v);}
+  else if(v instanceof String[]){writeInt(14);writeStringArray((String[])v);}
+  else if(v instanceof IBinder){writeInt(15);writeStrongBinder((IBinder)v);}
+  else if(v instanceof Parcelable[]){writeInt(16);writeParcelableArray((Parcelable[])v,0);}
+  else if(v instanceof int[]){writeInt(18);writeIntArray((int[])v);}
+  else if(v instanceof long[]){writeInt(19);writeLongArray((long[])v);}
+  else if(v instanceof Byte){writeInt(20);writeByte((Byte)v);}
+  else if(v instanceof boolean[]){writeInt(23);writeBooleanArray((boolean[])v);}
+  else if(v instanceof double[]){writeInt(24);writeDoubleArray((double[])v);}
+  else if(v instanceof float[]){writeInt(25);writeFloatArray((float[])v);}
+  else if(v instanceof CharSequence[]){
+   writeInt(26);CharSequence[] cs=(CharSequence[])v;writeInt(cs.length);
+   for(CharSequence item:cs)writeString(item==null?null:item.toString());
+  }else if(v instanceof Character){writeInt(27);writeInt(((Character)v).charValue());}
+  else if(v instanceof android.util.Size){writeInt(28);writeInt(((android.util.Size)v).getWidth());writeInt(((android.util.Size)v).getHeight());}
+  else if(v instanceof android.util.SizeF){writeInt(29);writeFloat(((android.util.SizeF)v).getWidth());writeFloat(((android.util.SizeF)v).getHeight());}
+  else if(v instanceof short[]){
+   writeInt(30);short[] arr=(short[])v;writeInt(arr.length);for(short s:arr)writeInt(s);
+  }else if(v instanceof char[]){
+   writeInt(31);char[] arr=(char[])v;writeInt(arr.length);for(char c:arr)writeInt(c);
+  }else if(v instanceof java.io.Serializable){writeInt(21);writeSerializable((java.io.Serializable)v);}
+  else throw new RuntimeException("Parcel: unable to marshal value "+v);
+ }
+ public final Object readValue(ClassLoader loader){
+  int type=readInt();
+  switch(type){
+   case -1:return null;
+   case 0:return readString();
+   case 1:return Integer.valueOf(readInt());
+   case 2:{
+    int n=readInt();if(n<0||n>65536)throw new RuntimeException("Parcel map limit");
+    java.util.HashMap<Object,Object> map=new java.util.HashMap<Object,Object>(n);
+    for(int i=0;i<n;i++)map.put(readValue(loader),readValue(loader));
+    return map;
+   }
+   case 3:return readBundle(loader);
+   case 4:return readParcelable(loader);
+   case 5:return Short.valueOf((short)readInt());
+   case 6:return Long.valueOf(readLong());
+   case 7:return Float.valueOf(readFloat());
+   case 8:return Double.valueOf(readDouble());
+   case 9:return Boolean.valueOf(readInt()!=0);
+   case 10:return readString();
+   case 11:return readArrayList(loader);
+   case 12:{
+    int n=readInt();if(n<0)return null;if(n>65536)throw new RuntimeException("Parcel SparseArray limit");
+    android.util.SparseArray<Object> sa=new android.util.SparseArray<Object>(n);
+    for(int i=0;i<n;i++)sa.append(readInt(),readValue(loader));
+    return sa;
+   }
+   case 13:return createByteArray();
+   case 14:return createStringArray();
+   case 15:return readStrongBinder();
+   case 16:return readParcelableArray(loader);
+   case 18:return createIntArray();
+   case 19:return createLongArray();
+   case 20:return Byte.valueOf(readByte());
+   case 21:return readSerializable();
+   case 23:return createBooleanArray();
+   case 24:return createDoubleArray();
+   case 25:return createFloatArray();
+   case 26:{
+    int n=readInt();if(n<0||n>65536)throw new RuntimeException("Parcel CharSequence[] limit");
+    CharSequence[] cs=new CharSequence[n];for(int i=0;i<n;i++)cs[i]=readString();
+    return cs;
+   }
+   case 27:return Character.valueOf((char)readInt());
+   case 28:return new android.util.Size(readInt(),readInt());
+   case 29:return new android.util.SizeF(readFloat(),readFloat());
+   case 30:{
+    int n=readInt();if(n<0||n>65536)throw new RuntimeException("Parcel short[] limit");
+    short[] arr=new short[n];for(int i=0;i<n;i++)arr[i]=(short)readInt();return arr;
+   }
+   case 31:{
+    int n=readInt();if(n<0||n>65536)throw new RuntimeException("Parcel char[] limit");
+    char[] arr=new char[n];for(int i=0;i<n;i++)arr[i]=(char)readInt();return arr;
+   }
+   default:throw new RuntimeException("Parcel: unknown value tag "+type);
+  }
  }
  public final <T extends Parcelable> void writeTypedObject(T value,int flags){if(value==null){writeInt(0);return;}writeInt(1);value.writeToParcel(this,flags);}
  public final <T> T readTypedObject(Parcelable.Creator<T> creator){if(readInt()==0)return null;return creator.createFromParcel(this);}

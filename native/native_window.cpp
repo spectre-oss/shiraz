@@ -1,3 +1,4 @@
+#include <algorithm>
 // SPDX-License-Identifier: GPL-3.0-only
 #include "shiraz/native_window.h"
 #include "shiraz/window_frames.hpp"
@@ -162,7 +163,7 @@ static int32_t set_geometry(ANativeWindow* w, int32_t width, int32_t height, int
         return -EINVAL;
     if (hostResize && !valid_size(width, height))
         return -EINVAL;
-    std::lock_guard<std::mutex> guard(w->mutex);
+    std::unique_lock<std::mutex> guard(w->mutex);
     static const bool trace = [] {
         const char* value = std::getenv("SHIRAZ_TRACE_SURFACE");
         return value && std::strcmp(value, "1") == 0;
@@ -190,13 +191,34 @@ static int32_t set_geometry(ANativeWindow* w, int32_t width, int32_t height, int
         }
         return 0;
     }
+    // Keep the last presented frame across the resize (soft keyboard / window resize):
+    // a zeroed buffer here would be published as a blank frame and flicker until the
+    // application renders at the new size. GPU-queued frames are read back once first.
+#if defined(__linux__)
+    {
+        uint64_t ignored = 0;
+        if (w->queue && w->queue->latest_dmabuf)
+            (void)materialize(w, guard, &ignored);
+        if (w->locked)
+            return -EBUSY;
+    }
+#endif
     try {
         std::vector<uint8_t> front(size_t(width) * height * 4), back(front.size());
+        const bool keep = w->width > 0 && w->height > 0 &&
+                          w->front.size() == size_t(w->width) * w->height * 4;
+        if (keep) {
+            const int copyW = std::min(width, w->width), copyH = std::min(height, w->height);
+            for (int y = 0; y < copyH; ++y)
+                std::memcpy(&front[size_t(y) * width * 4], &w->front[size_t(y) * w->width * 4],
+                            size_t(copyW) * 4);
+        }
+        const bool argb = keep && w->front_argb;
         w->front.swap(front);
         w->back.swap(back);
         w->width = width;
         w->height = height;
-        w->front_argb = false;
+        w->front_argb = argb;
         ++w->revision;
     } catch (const std::bad_alloc&) {
         return -ENOMEM;

@@ -29,6 +29,8 @@ public final class CursorAnchorInfo implements Parcelable {
   public Builder setInsertionMarkerLocation(float horizontal,float top,float baseline,float bottom,int flags){marker[0]=horizontal;marker[1]=top;marker[2]=baseline;marker[3]=bottom;markerFlags=flags;return this;}
   public Builder addCharacterBounds(int index,float left,float top,float right,float bottom,int flags){if(index<0||!indices.isEmpty()&&index<=indices.get(indices.size()-1))throw new IllegalArgumentException("Character indices must increase");if(indices.size()>=65536)throw new IllegalStateException("Character bounds limit");indices.add(index);this.flags.add(flags);bounds.add(new float[]{left,top,right,bottom});return this;}
   public Builder setMatrix(Matrix matrix){this.matrix=matrix==null?new Matrix():new Matrix(matrix);return this;}
+  public Builder addVisibleLineBounds(float left,float top,float right,float bottom){return this;}
+  public Builder setEditorBoundsInfo(EditorBoundsInfo bounds){return this;}
   public CursorAnchorInfo build(){if(matrix==null){if(!indices.isEmpty())throw new IllegalArgumentException("Position data requires a matrix");for(float value:marker)if(!Float.isNaN(value))throw new IllegalArgumentException("Position data requires a matrix");}return new CursorAnchorInfo(this);}
   public void reset(){start=end=composingStart=-1;markerFlags=0;text=null;matrix=null;Arrays.fill(marker,Float.NaN);indices.clear();flags.clear();bounds.clear();}
  }

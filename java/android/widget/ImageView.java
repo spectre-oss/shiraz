@@ -68,8 +68,27 @@ public class ImageView extends View {
     public void setImageResource(int id) { setImageDrawable(id == 0 ? null : getContext().getDrawable(id)); }
     public void setImageURI(android.net.Uri uri) {
         if (uri == null) { setImageDrawable(null); return; }
-        if ("android.resource".equals(uri.getScheme()) && uri.getLastPathSegment() != null) {
+        String scheme = uri.getScheme();
+        if ("android.resource".equals(scheme) && uri.getLastPathSegment() != null) {
             try { setImageResource(Integer.parseInt(uri.getLastPathSegment())); return; } catch (NumberFormatException ignored) { }
+        }
+        if (("content".equals(scheme) || "file".equals(scheme)) && getContext() != null) {
+            try {
+                android.content.ContentResolver cr = getContext().getContentResolver();
+                if (cr != null) {
+                    setImageDrawable(ImageDecoder.decodeDrawable(ImageDecoder.createSource(cr, uri)));
+                    return;
+                }
+            } catch (java.io.IOException | RuntimeException ignored) {
+                if ("content".equals(scheme)) {
+                    setImageDrawable(null);
+                    return;
+                }
+            }
+            if ("content".equals(scheme)) {
+                setImageDrawable(null);
+                return;
+            }
         }
         setImageDrawable(Drawable.createFromPath(uri.getPath()));
     }

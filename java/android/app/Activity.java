@@ -49,6 +49,59 @@ public class Activity extends ContextThemeWrapper
     }
 
     @Override
+    public boolean bindService(
+            android.content.Intent intent,
+            int flags,
+            java.util.concurrent.Executor executor,
+            android.content.ServiceConnection connection) {
+        boolean bound = super.bindService(intent, flags, executor, connection);
+        releasedServiceBindings.remove(connection);
+        serviceBindings.put(connection, Boolean.TRUE);
+        return bound;
+    }
+
+    @Override
+    public boolean bindService(
+            android.content.Intent intent,
+            android.content.ServiceConnection connection,
+            BindServiceFlags flags) {
+        boolean bound = super.bindService(intent, connection, flags);
+        releasedServiceBindings.remove(connection);
+        serviceBindings.put(connection, Boolean.TRUE);
+        return bound;
+    }
+
+    @Override
+    public boolean bindService(
+            android.content.Intent intent,
+            BindServiceFlags flags,
+            java.util.concurrent.Executor executor,
+            android.content.ServiceConnection connection) {
+        boolean bound = super.bindService(intent, flags, executor, connection);
+        releasedServiceBindings.remove(connection);
+        serviceBindings.put(connection, Boolean.TRUE);
+        return bound;
+    }
+
+    @Override
+    public boolean bindIsolatedService(
+            android.content.Intent intent,
+            int flags,
+            String instanceName,
+            java.util.concurrent.Executor executor,
+            android.content.ServiceConnection connection) {
+        boolean bound = super.bindIsolatedService(intent, flags, instanceName, executor, connection);
+        releasedServiceBindings.remove(connection);
+        serviceBindings.put(connection, Boolean.TRUE);
+        return bound;
+    }
+
+    @Override
+    public boolean isUiContext() {
+        return true;
+    }
+
+    @Override
     public void unbindService(android.content.ServiceConnection connection) {
         if (releasedServiceBindings.remove(connection) != null) return;
         super.unbindService(connection);

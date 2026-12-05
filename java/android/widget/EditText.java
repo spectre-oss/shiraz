@@ -40,5 +40,6 @@ public class EditText extends TextView {
   case MotionEvent.ACTION_CANCEL:selecting=false;dragging=false;return true;
  }return super.onTouchEvent(event);}
  @Override protected void onFocusChanged(boolean gain,int direction,android.graphics.Rect previous){super.onFocusChanged(gain,direction,previous);if(!gain){selecting=false;dragging=false;}}
+ @Override public boolean onTextContextMenuItem(int id){return super.onTextContextMenuItem(id);}
  @Override protected void shirazInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info){super.shirazInitializeAccessibilityNodeInfo(info);info.setEditable(shirazAcceptsTextInput());info.setTextSelection(getSelectionStart(),getSelectionEnd());}
 }

@@ -329,7 +329,7 @@ public class Canvas {
     }
     public float shirazScaleX() { return (float)Math.hypot(state.sx,state.ky); }
     public float shirazScaleY() { return (float)Math.hypot(state.kx,state.sy); }
-    public int getDensity() { return bitmap == null ? 0 : bitmap.getDensity(); }
+    public int getDensity() { return bitmap != null ? bitmap.getDensity() : (customDensity >= 0 ? customDensity : 0); }
     public int getWidth() { return viewWidth > 0 ? viewWidth : bitmapWidth(); }
     public int getHeight() { return viewHeight > 0 ? viewHeight : bitmapHeight(); }
     private static int over(int src, int dst) {
@@ -364,7 +364,7 @@ public class Canvas {
         if(paint.getXfermode()==null)return false;
         PorterDuff.Mode mode=((PorterDuffXfermode)paint.getXfermode()).mode;
         if(mode==PorterDuff.Mode.SRC_OVER)return false;if(mode==PorterDuff.Mode.DST)return true;
-        Bitmap dst=target();if((long)dst.width*dst.height>4L*1024*1024)throw new IllegalArgumentException("Transfer surface exceeds 4M pixels");
+        Bitmap dst=target();if((long)dst.width*dst.height>16L*1024*1024)throw new IllegalArgumentException("Transfer surface exceeds 16M pixels");
         Bitmap src=Bitmap.createBitmap(dst.width,dst.height,Bitmap.Config.ARGB_8888),mask=null;
         try{mask=Bitmap.createBitmap(dst.width,dst.height,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(src);c.state=new State(state);Paint p=new Paint(paint);p.setXfermode(null);draw.draw(c,p,false);
             c=new Canvas(mask);c.state=new State(state);p.setColor(Color.WHITE);p.setColorFilter(null);draw.draw(c,p,true);
@@ -377,7 +377,7 @@ public class Canvas {
         float sigma=paint.getShadowLayerRadius()*.57735f+.5f;float sx=sigma*state.sx,sy=sigma*state.sy;
         if(!Float.isFinite(sx)||!Float.isFinite(sy)||sx>512||sy>512)throw new IllegalArgumentException("Scaled shadow radius bound");
         int rx=(int)Math.round((Math.sqrt(1+4*sx*sx)-1)/2),ry=(int)Math.round((Math.sqrt(1+4*sy*sy)-1)/2);int pad=3*Math.max(rx,ry)+2;Bitmap dst=target();long w=(long)state.right-state.left+2*pad,h=(long)state.bottom-state.top+2*pad;
-        if(w>8192||h>8192||w*h>4L*1024*1024)throw new IllegalArgumentException("Shadow mask exceeds 4M pixels");
+        if(w>8192||h>8192||w*h>16L*1024*1024)throw new IllegalArgumentException("Shadow mask exceeds 16M pixels");
         // Three box-blur passes have finite support: retain a halo around only the output clip.
         Bitmap mask=Bitmap.createBitmap((int)w,(int)h,Bitmap.Config.ARGB_8888);try{Canvas c=new Canvas(mask);c.state=new State(state);c.state.clip=null;c.state.coverage=null;c.state.left=c.state.top=0;c.state.right=(int)w;c.state.bottom=(int)h;c.state.tx=finite(state.tx+pad-state.left+paint.getShadowLayerDx()*state.sx);c.state.ty=finite(state.ty+pad-state.top+paint.getShadowLayerDy()*state.sy);Paint p=new Paint(paint);p.clearShadowLayer();p.setXfermode(null);p.setColor(Color.WHITE);p.setColorFilter(null);draw.draw(c,p,false);
             shiraz.runtime.NativeBitmap.shadow(dst.pixels,dst.width,dst.height,mask.pixels,(int)w,(int)h,pad,rx,ry,color,mode,state.left,state.top,state.right,state.bottom);
@@ -392,17 +392,6 @@ public class Canvas {
     }
     public void drawBitmap(Bitmap source, float left, float top, Paint paint) {
         if (source == null) throw new NullPointerException("source");
-        if (viewWidth > 0 && left == 0f && top == 0f && paint == null && source.width > 0 && source.height > 0) {
-            int saved = save();
-            try {
-                state.sx = 1f; state.sy = 1f;
-                int ox = (viewWidth - source.width) / 2, oy = (viewHeight - source.height) / 2;
-                drawBitmap(source, null, new RectF(ox, oy, ox + source.width, oy + source.height), null);
-            } finally {
-                restoreToCount(saved);
-            }
-            return;
-        }
         drawBitmap(source, null, new RectF(left, top, left + source.getScaledWidth(getDensity()), top + source.getScaledHeight(getDensity())), paint);
     }
     public void drawBitmap(Bitmap source, Rect from, Rect to, Paint paint) { if (to == null) throw new NullPointerException("destination"); drawBitmap(source, from, new RectF(to), paint); }
@@ -412,8 +401,8 @@ public class Canvas {
         Bitmap destination = target(); if (source == null || to == null) throw new NullPointerException("source/destination"); source.requireLive();
         Rect region = from == null ? new Rect(0, 0, source.width, source.height) : from;
         if(affine()) {
-            if(region.left<0||region.top<0||region.right>source.width||region.bottom>source.height||region.width()<=0||region.height()<=0)throw new IllegalArgumentException("Bitmap source bounds");
-            if(to.width()<=0||to.height()<=0)return;
+            if(region.left<0||region.top<0||region.right>source.width||region.bottom>source.height)throw new IllegalArgumentException("Bitmap source bounds");
+            if(region.isEmpty()||to.isEmpty())return;
             Bitmap sampled=source;boolean cropped=region.left!=0||region.top!=0||region.right!=source.width||region.bottom!=source.height;
             if(cropped){sampled=Bitmap.createBitmap(region.width(),region.height(),source.getConfig());int[] pixels=new int[region.width()*region.height()];source.getPixels(pixels,0,region.width(),region.left,region.top,region.width(),region.height());sampled.setPixels(pixels,0,region.width(),0,0,region.width(),region.height());}
             try {
@@ -935,6 +924,12 @@ public class Canvas {
             if (!renderNode.hasIdentityMatrix()) {
                 Matrix m = new Matrix();
                 renderNode.getMatrix(m);
+                float[] mv = new float[9];
+                m.getValues(mv);
+                for (float f : mv) {
+                    if (!Float.isFinite(f)) return;
+                }
+                if ((double) mv[0] * mv[4] - (double) mv[3] * mv[1] == 0.0) return;
                 concat(m);
             }
             if (renderNode.getClipToBounds() && renderNode.getWidth() > 0 && renderNode.getHeight() > 0) {

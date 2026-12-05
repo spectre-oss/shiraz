@@ -163,12 +163,21 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
         }
         long id = handle;
         if (id == 0) return ERROR_INVALID_OPERATION;
+        if (NativeCapture.isRevoked(id)) {
+            stop();
+            return ERROR_INVALID_OPERATION;
+        }
         if (!permissions.granted(CapturePermissions.MICROPHONE)) {
             stop();
             return ERROR_INVALID_OPERATION;
         }
         try {
-            return NativeCapture.microphoneRead(id, bytes, offset, size - size % (channels * 2));
+            int n = NativeCapture.microphoneRead(id, bytes, offset, size - size % (channels * 2));
+            if (n < 0) {
+                stop();
+                return n == ERROR_DEAD_OBJECT ? ERROR_DEAD_OBJECT : ERROR_INVALID_OPERATION;
+            }
+            return n;
         } catch (SecurityException revoked) {
             stop();
             return ERROR_INVALID_OPERATION;
@@ -245,7 +254,13 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
     }
 
     public int getRecordingState() {
-        return handle != 0 ? RECORDSTATE_RECORDING : RECORDSTATE_STOPPED;
+        long id = handle;
+        if (id == 0) return RECORDSTATE_STOPPED;
+        if (NativeCapture.isRevoked(id)) {
+            stop();
+            return RECORDSTATE_STOPPED;
+        }
+        return RECORDSTATE_RECORDING;
     }
 
     public int getAudioSessionId() {

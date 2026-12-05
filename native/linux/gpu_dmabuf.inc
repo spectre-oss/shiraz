@@ -103,6 +103,7 @@ struct Api {
     void (*bindTexture)(unsigned, unsigned) = nullptr;
     void (*texParameteri)(unsigned, unsigned, int) = nullptr;
     void (*imageTargetTexture)(unsigned, void*) = nullptr;
+    unsigned (*getError)() = nullptr;
     void (*flush)() = nullptr;
     void (*finish)() = nullptr;
 };
@@ -211,6 +212,7 @@ void initialize(void* (*getProc)(const char*)) {
     resolveProc(getProc, a.bindTexture, "glBindTexture", missing);
     resolveProc(getProc, a.texParameteri, "glTexParameteri", missing);
     resolveProc(getProc, a.imageTargetTexture, "glEGLImageTargetTexture2DOES", missing);
+    resolveProc(getProc, a.getError, "glGetError", missing);
     resolveProc(getProc, a.flush, "glFlush", missing);
     resolveProc(getProc, a.finish, "glFinish", missing);
     resolveOptionalProc(getProc, a.createSync, "eglCreateSyncKHR");
@@ -568,7 +570,25 @@ extern "C" JNIEXPORT jboolean JNICALL Java_shiraz_runtime_NativeGpu_window(JNIEn
             }
             a.genTextures(1, &entry.texture);
             a.bindTexture(zc::kTexture2D, entry.texture);
-            a.imageTargetTexture(zc::kTexture2D, entry.image);
+            bool errorCleared = false;
+            for (int i = 0; i < 16; ++i) {
+                if (a.getError() == 0) {
+                    errorCleared = true;
+                    break;
+                }
+            }
+            if (errorCleared)
+                a.imageTargetTexture(zc::kTexture2D, entry.image);
+            if (!errorCleared || a.getError() != 0) {
+                a.bindTexture(zc::kTexture2D, 0);
+                a.deleteTextures(1, &entry.texture);
+                a.destroyImage(c.display, entry.image);
+                if (fenceFd >= 0)
+                    close(fenceFd);
+                engine.context->resetContext(kTextureBinding_GrGLBackendState);
+                zc::logFallback(window, "target-failed");
+                return JNI_FALSE;
+            }
             a.texParameteri(zc::kTexture2D, zc::kMinFilter, zc::kNearest);
             a.texParameteri(zc::kTexture2D, zc::kMagFilter, zc::kNearest);
             a.texParameteri(zc::kTexture2D, zc::kWrapS, zc::kClampToEdge);

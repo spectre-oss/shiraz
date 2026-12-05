@@ -144,7 +144,39 @@ public final class KeyboardSmoke {
         replacement.setContentView(replacementField);replacement.show();shiraz.runtime.DialogOverlay.prepare(360,640);replacementField.requestFocus();shiraz.runtime.DialogOverlay.windowFocus(null,true);
         check(visible[0],"fresh dialog after dismissal requests keyboard");replacement.dismiss();imm.shirazCheckEditor();
 
+        // F10/F11: BaseInputConnection null context, shirazSetComposingText clear, SearchView focus/IME, IMM Fenix methods
+        android.view.inputmethod.BaseInputConnection nullConn=new android.view.inputmethod.BaseInputConnection((View)null,false);
+        check(nullConn.getEditable()!=null,"BaseInputConnection tolerates null targetView");
+        android.widget.EditText compEditor=new android.widget.EditText(dialogContext);
+        compEditor.shirazAttachTree(observer=android.view.ViewTreeObserver.shirazCreateWindowObserver());
+        compEditor.requestFocus();
+        check(host.showSoftInput(compEditor,0),"showSoftInput activates RestartInput");
+        check(host.shirazSetComposingText("hel",0,3)&&"hel".equals(compEditor.getText().toString()),"preedit sets hel");
+        check(host.shirazSetComposingText("",0,0)&&"".equals(compEditor.getText().toString()),"empty preedit clears composing span without committing stale text");
+        check(host.shirazCommitText("hello")&&"hello".equals(compEditor.getText().toString()),"commit after cleared preedit yields hello without duplication");
+        host.dispatchKeyEventFromInputMethod(compEditor,new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DEL));
+        check("hell".equals(compEditor.getText().toString()),"dispatchKeyEventFromInputMethod delivers key event");
+        host.startStylusHandwriting(compEditor);
+        compEditor.shirazDetachTree();host.shirazCheckEditor();observer.shirazKill();
 
+        android.widget.SearchView sv=new android.widget.SearchView(dialogContext);
+        sv.setIconifiedByDefault(true);
+        check(!sv.onCheckIsTextEditor()&&sv.onCreateInputConnection(new android.view.inputmethod.EditorInfo())==null,"iconified SearchView is not an active text editor");
+        android.view.ViewTreeObserver svObs=android.view.ViewTreeObserver.shirazCreateWindowObserver();
+        sv.shirazAttachTree(svObs);
+        sv.setIconified(false);
+        check(sv.hasFocus()&&visible[0]&&host.isAcceptingText(),"SearchView setIconified(false) focuses query and shows soft input");
+        check(sv.onCheckIsTextEditor()&&sv.onCreateInputConnection(new android.view.inputmethod.EditorInfo())!=null,"expanded SearchView exposes InputConnection");
+        sv.setIconified(true);
+        check(!visible[0]&&!sv.hasFocus(),"SearchView setIconified(true) hides soft input and clears focus");
+        sv.shirazDetachTree();host.shirazCheckEditor();svObs.shirazKill();
+
+        final android.content.ClipboardManager cm=new android.content.ClipboardManager();
+        ContextWrapper clipCtx=new ContextWrapper(dialogContext){public Object getSystemService(String name){return CLIPBOARD_SERVICE.equals(name)?cm:super.getSystemService(name);}};
+        android.widget.EditText menuEd=new android.widget.EditText(clipCtx);menuEd.setText("hello");menuEd.setSelection(0,5);
+        check(menuEd.onTextContextMenuItem(0x01020021)&&"hello".contentEquals(cm.getText()),"context menu copy");
+        check(menuEd.onTextContextMenuItem(0x01020020)&&menuEd.getText().length()==0,"context menu cut");
+        check(menuEd.onTextContextMenuItem(0x01020022)&&"hello".equals(menuEd.getText().toString()),"context menu paste");
     }
     private static void characterMap(){
         KeyCharacterMap map=KeyCharacterMap.load(-1);check(map.getKeyboardType()==KeyCharacterMap.FULL&&KeyCharacterMap.load(999).getKeyboardType()==KeyCharacterMap.FULL,"virtual keyboard fallback");

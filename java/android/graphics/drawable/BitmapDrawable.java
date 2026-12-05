@@ -14,6 +14,17 @@ public class BitmapDrawable extends Drawable {
     protected boolean onStateChange(int[] state){if(tint==null)return false;invalidateSelf();return true;}
     private int targetDensity=160, gravity=android.view.Gravity.FILL;
     private final Rect destination=new Rect();
+    private Shader.TileMode tileModeX, tileModeY;
+    public void setTileModeX(Shader.TileMode mode) { setTileModeXY(mode, tileModeY); }
+    public void setTileModeXY(Shader.TileMode xmode, Shader.TileMode ymode) {
+        if (tileModeX != xmode || tileModeY != ymode) {
+            tileModeX = xmode;
+            tileModeY = ymode;
+            invalidateSelf();
+        }
+    }
+    public Shader.TileMode getTileModeX() { return tileModeX; }
+    public Shader.TileMode getTileModeY() { return tileModeY; }
     public int getGravity() { return gravity; }
     public void setGravity(int value) { if(value!=gravity) {gravity=value;invalidateSelf();} }
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);

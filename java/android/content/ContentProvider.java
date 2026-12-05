@@ -29,6 +29,13 @@ public abstract class ContentProvider {
   ParcelFileDescriptor fd=openFile(uri,mode);return fd==null?null:new AssetFileDescriptor(fd,0,AssetFileDescriptor.UNKNOWN_LENGTH);
  }
  public AssetFileDescriptor openAssetFile(Uri uri,String mode,CancellationSignal signal)throws FileNotFoundException{return openAssetFile(uri,mode);}
+ public String[] getStreamTypes(Uri uri,String mimeTypeFilter){return null;}
+ public AssetFileDescriptor openTypedAssetFile(Uri uri,String mimeTypeFilter,Bundle opts)throws FileNotFoundException{return openTypedAssetFile(uri,mimeTypeFilter,opts,null);}
+ public AssetFileDescriptor openTypedAssetFile(Uri uri,String mimeTypeFilter,Bundle opts,CancellationSignal signal)throws FileNotFoundException{
+  String type=getType(uri);
+  if("*/*".equals(mimeTypeFilter)||(type!=null&&ClipDescription.compareMimeTypes(type,mimeTypeFilter)))return openAssetFile(uri,"r",signal);
+  throw new FileNotFoundException("Can't open "+uri+" as type "+mimeTypeFilter);
+ }
  public final Context getContext(){return context;}
  public void attachInfo(Context context,ProviderInfo info){
   if(this.context!=null)return;this.context=context;this.info=info;onCreate();

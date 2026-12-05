@@ -190,6 +190,20 @@ public class EdgeEffect {
         onPull(deltaDistance, 0.5f);
     }
 
+    public float onPullDistance(float deltaDistance, float displacement) {
+        float before = mPullDistance;
+        onPull(deltaDistance, displacement);
+        return mPullDistance - before;
+    }
+
+    public float getDistance() {
+        return mPullDistance;
+    }
+
+    public void setBlendMode(android.graphics.BlendMode blendMode) {
+        mPaint.setBlendMode(blendMode);
+    }
+
     /**
      * A view should call this when content is pulled away from an edge by the user.
      * This will update the state of the current visual effect and its associated animation.

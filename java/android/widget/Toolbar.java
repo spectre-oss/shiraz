@@ -120,4 +120,9 @@ public class Toolbar extends LinearLayout {
     public Drawable getNavigationIcon(){return navigation.getDrawable();}
     public void setNavigationOnClickListener(View.OnClickListener listener){navigation.setOnClickListener(listener);}
     public void setNavigationContentDescription(CharSequence value){navigation.setContentDescription(value);}
+    private int titleMarginStart, titleMarginTop, titleMarginEnd, titleMarginBottom;
+    public int getTitleMarginStart(){return titleMarginStart;}
+    public int getTitleMarginTop(){return titleMarginTop;}
+    public int getTitleMarginEnd(){return titleMarginEnd;}
+    public int getTitleMarginBottom(){return titleMarginBottom;}
 }

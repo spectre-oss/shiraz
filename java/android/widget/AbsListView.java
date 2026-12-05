@@ -28,7 +28,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> {
  public int getListPaddingTop(){return getPaddingTop()+selectorPadding.top;}
  public int getListPaddingRight(){return getPaddingRight()+selectorPadding.right;}
  public int getListPaddingBottom(){return getPaddingBottom()+selectorPadding.bottom;}
- private Drawable selector;private boolean selectorOnTop,touchSelection;private int selectorPosition=INVALID_POSITION;private View pressedRow;
+ private Drawable selector;private boolean selectorOnTop,touchSelection,selectedChildViewEnabled=true;private int selectorPosition=INVALID_POSITION;private View pressedRow;
+ public boolean isSelectedChildViewEnabled(){return selectedChildViewEnabled;}
+ public void setSelectedChildViewEnabled(boolean enabled){selectedChildViewEnabled=enabled;}
+ protected void layoutChildren(){layoutRows();}
  public void setDrawSelectorOnTop(boolean value){selectorOnTop=value;invalidate();}
  public void setSelector(int resource){setSelector(resource==0?null:getResources().getDrawable(resource,getContext().getTheme()));}
  public void setSelector(Drawable value){if(selector==value)return;if(selector!=null){selector.setCallback(null);unscheduleDrawable(selector);}selector=value;selectorPosition=INVALID_POSITION;selectorPadding.set(0,0,0,0);if(value!=null)value.getPadding(selectorPadding);if(value!=null){value.setCallback(this);value.setState(getDrawableState());value.setVisible(getVisibility()==VISIBLE,false);}requestLayout();invalidate();}

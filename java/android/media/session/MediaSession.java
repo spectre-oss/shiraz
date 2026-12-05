@@ -70,8 +70,12 @@ public class MediaSession {
   };
  }
  public void setPlaybackToLocal(android.media.AudioAttributes attributes){}
+ public void setPlaybackToRemote(android.media.VolumeProvider volumeProvider){}
  public void setActive(boolean active){if(!released)this.active=active;}
  public boolean isActive(){return active;}
+ public MediaSessionManager.RemoteUserInfo getCurrentControllerInfo(){
+  return new MediaSessionManager.RemoteUserInfo(packageName,android.os.Process.myPid(),android.os.Process.myUid());
+ }
  public void sendSessionEvent(String event,Bundle extras){if(event==null||event.isEmpty())throw new IllegalArgumentException("event");for(java.util.Map.Entry<MediaController.Callback,Handler> e:new java.util.LinkedHashMap<>(controllers).entrySet()){final MediaController.Callback c=e.getKey();final Bundle copy=extras==null?null:new Bundle(extras);e.getValue().post(new Runnable(){public void run(){c.onSessionEvent(event,copy);}});}}
  public void release(){if(released)return;released=true;active=false;callback=null;mCallback=null;handler=null;for(java.util.Map.Entry<MediaController.Callback,Handler> e:new java.util.LinkedHashMap<>(controllers).entrySet()){final MediaController.Callback c=e.getKey();e.getValue().post(new Runnable(){public void run(){c.onSessionDestroyed();}});}controllers.clear();}
  public MediaController getController(){return controller;}
@@ -83,6 +87,7 @@ public class MediaSession {
  public void setExtras(Bundle extras){this.extras=extras==null?null:new Bundle(extras);for(java.util.Map.Entry<MediaController.Callback,Handler> e:new java.util.LinkedHashMap<>(controllers).entrySet()){final MediaController.Callback c=e.getKey();final Bundle copy=extras==null?null:new Bundle(extras);e.getValue().post(new Runnable(){public void run(){c.onExtrasChanged(copy);}});}}
  public void setSessionActivity(android.app.PendingIntent pi){activity=pi;}
  public void setMediaButtonReceiver(android.app.PendingIntent mbr){}
+ public void setMediaButtonBroadcastReceiver(android.content.ComponentName broadcastReceiver){}
  public static abstract class Callback {
   public void onCommand(String command,Bundle args,ResultReceiver cb){}
   public boolean onMediaButtonEvent(Intent mediaButtonIntent){return false;}

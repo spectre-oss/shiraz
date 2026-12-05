@@ -36,6 +36,7 @@ public class Intent implements Parcelable, Cloneable {
     public ComponentName resolveActivity(android.content.pm.PackageManager manager){if(component!=null)return component;android.content.pm.ResolveInfo resolved=manager.resolveActivity(this,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);return resolved==null||resolved.activityInfo==null?null:new ComponentName(resolved.activityInfo.packageName,resolved.activityInfo.name);}
     public android.content.pm.ActivityInfo resolveActivityInfo(android.content.pm.PackageManager manager,int flags){if(component!=null){try{return manager.getActivityInfo(component,flags);}catch(android.content.pm.PackageManager.NameNotFoundException missing){return null;}}android.content.pm.ResolveInfo resolved=manager.resolveActivity(this,flags);return resolved==null?null:resolved.activityInfo;}
     public static Intent makeMainActivity(ComponentName component){return new Intent(ACTION_MAIN).setComponent(component).addCategory(CATEGORY_LAUNCHER);}
+    public static Intent makeRestartActivityTask(ComponentName mainActivity){return makeMainActivity(mainActivity).addFlags(FLAG_ACTIVITY_NEW_TASK|FLAG_ACTIVITY_CLEAR_TASK);}
     public static Intent makeMainSelectorActivity(String selectorAction,String selectorCategory){Intent main=makeMainActivity(null);main.setSelector(new Intent(selectorAction).addCategory(selectorCategory));return main;}
     public Intent() { }
     public Intent(String action) { this.action = action; }
@@ -75,6 +76,7 @@ public class Intent implements Parcelable, Cloneable {
     public Intent setDataAndType(Uri uri, String value) { data = uri; type = value; return this; }
     public static String normalizeMimeType(String value) { if (value == null) return null; value = value.trim().toLowerCase(Locale.ROOT); int semi = value.indexOf(';'); return semi < 0 ? value : value.substring(0, semi); }
     public Intent setTypeAndNormalize(String value) { return setType(normalizeMimeType(value)); }
+    public Intent setDataAndTypeAndNormalize(Uri data, String type) { return setDataAndType(data == null ? null : data.normalizeScheme(), normalizeMimeType(type)); }
     public String getPackage() { return pkg; }
     public Intent setPackage(String value) { if(value!=null&&selector!=null)throw new IllegalArgumentException("Package and selector are mutually exclusive");pkg = value; return this; }
     public Intent getSelector(){return selector;}
@@ -85,6 +87,110 @@ public class Intent implements Parcelable, Cloneable {
     public android.graphics.Rect getSourceBounds(){return sourceBounds;}
     public void setSourceBounds(android.graphics.Rect value){sourceBounds=value==null?null:new android.graphics.Rect(value);}
     public static Intent parseUri(String text,int options)throws java.net.URISyntaxException{return IntentUri.parse(text,options);}
+    public String toUri(int flags) {
+        StringBuilder uri = new StringBuilder(128);
+        String scheme = null;
+        if (data != null) {
+            String dataStr = data.toString();
+            if ((flags & URI_INTENT_SCHEME) != 0) {
+                int colon = dataStr.indexOf(':');
+                if (colon > 0) {
+                    scheme = dataStr.substring(0, colon);
+                    uri.append("intent:").append(dataStr.substring(colon + 1));
+                } else {
+                    uri.append("intent:").append(dataStr);
+                }
+            } else if ((flags & URI_ANDROID_APP_SCHEME) != 0 && pkg != null) {
+                uri.append("android-app://").append(Uri.encode(pkg));
+                int colon = dataStr.indexOf(':');
+                if (colon > 0) {
+                    String s = dataStr.substring(0, colon);
+                    String rest = dataStr.substring(colon + 1);
+                    uri.append('/').append(s);
+                    if (rest.startsWith("//")) rest = rest.substring(2);
+                    if (!rest.isEmpty()) uri.append('/').append(rest);
+                }
+            } else {
+                uri.append(dataStr);
+            }
+        } else if ((flags & URI_INTENT_SCHEME) != 0) {
+            uri.append("intent:");
+        } else if ((flags & URI_ANDROID_APP_SCHEME) != 0 && pkg != null) {
+            uri.append("android-app://").append(Uri.encode(pkg));
+        }
+        uri.append("#Intent;");
+        toUriInner(uri, scheme, flags);
+        if (selector != null) {
+            uri.append("SEL;");
+            selector.toUriInner(uri, null, flags);
+        }
+        uri.append("end");
+        return uri.toString();
+    }
+    private void toUriInner(StringBuilder uri, String scheme, int flags) {
+        if (action != null) uri.append("action=").append(Uri.encode(action)).append(';');
+        if (categories != null) {
+            for (String cat : categories) uri.append("category=").append(Uri.encode(cat)).append(';');
+        }
+        if (type != null) uri.append("type=").append(Uri.encode(type)).append(';');
+        int launchFlags = (flags & URI_ALLOW_UNSAFE) != 0 ? this.flags
+                : (this.flags & ~(FLAG_GRANT_READ_URI_PERMISSION | FLAG_GRANT_WRITE_URI_PERMISSION | FLAG_GRANT_PERSISTABLE_URI_PERMISSION | FLAG_GRANT_PREFIX_URI_PERMISSION));
+        if (launchFlags != 0) uri.append("launchFlags=0x").append(Integer.toHexString(launchFlags)).append(';');
+        if (pkg != null && (flags & URI_ANDROID_APP_SCHEME) == 0) uri.append("package=").append(Uri.encode(pkg)).append(';');
+        if (component != null) uri.append("component=").append(Uri.encode(component.flattenToShortString())).append(';');
+        if (scheme != null) uri.append("scheme=").append(Uri.encode(scheme)).append(';');
+        if (sourceBounds != null) uri.append("sourceBounds=").append(Uri.encode(sourceBounds.flattenToString())).append(';');
+        if (extras != null) {
+            for (String key : extras.keySet()) {
+                Object value = extras.get(key);
+                char code;
+                if (value instanceof String) code = 'S';
+                else if (value instanceof Boolean) code = 'B';
+                else if (value instanceof Byte) code = 'b';
+                else if (value instanceof Character) code = 'c';
+                else if (value instanceof Double) code = 'd';
+                else if (value instanceof Float) code = 'f';
+                else if (value instanceof Integer) code = 'i';
+                else if (value instanceof Long) code = 'l';
+                else if (value instanceof Short) code = 's';
+                else continue;
+                uri.append(code).append('.').append(Uri.encode(key)).append('=').append(Uri.encode(String.valueOf(value))).append(';');
+            }
+        }
+    }
+    public static Intent parseIntent(android.content.res.Resources resources, org.xmlpull.v1.XmlPullParser parser, android.util.AttributeSet attrs)
+            throws org.xmlpull.v1.XmlPullParserException, java.io.IOException {
+        Intent intent = new Intent();
+        String action = attrs.getAttributeValue(null, "action");
+        if (action == null) action = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "action");
+        if (action != null) intent.setAction(action);
+        String dataStr = attrs.getAttributeValue(null, "data");
+        if (dataStr == null) dataStr = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "data");
+        String mimeType = attrs.getAttributeValue(null, "mimeType");
+        if (mimeType == null) mimeType = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "mimeType");
+        intent.setDataAndType(dataStr != null ? Uri.parse(dataStr) : null, mimeType);
+        String targetPkg = attrs.getAttributeValue(null, "targetPackage");
+        if (targetPkg == null) targetPkg = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "targetPackage");
+        String targetCls = attrs.getAttributeValue(null, "targetClass");
+        if (targetCls == null) targetCls = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "targetClass");
+        if (targetPkg != null && targetCls != null) intent.setComponent(new ComponentName(targetPkg, targetCls));
+        int outerDepth = parser.getDepth();
+        int type;
+        while ((type = parser.next()) != org.xmlpull.v1.XmlPullParser.END_DOCUMENT
+                && (type != org.xmlpull.v1.XmlPullParser.END_TAG || parser.getDepth() > outerDepth)) {
+            if (type == org.xmlpull.v1.XmlPullParser.END_TAG || type == org.xmlpull.v1.XmlPullParser.TEXT) continue;
+            String tag = parser.getName();
+            if ("categories".equals(tag)) {
+                String cat = parser.getAttributeValue(null, "name");
+                if (cat == null) cat = parser.getAttributeValue("http://schemas.android.com/apk/res/android", "name");
+                if (cat != null) intent.addCategory(cat);
+            } else if ("extra".equals(tag)) {
+                if (intent.extras == null) intent.extras = new Bundle();
+                resources.parseBundleExtra("extra", attrs, intent.extras);
+            }
+        }
+        return intent;
+    }
 
     public ComponentName getComponent() { return component; }
     public Intent setComponent(ComponentName value) { component = value; return this; }
@@ -130,6 +236,7 @@ public class Intent implements Parcelable, Cloneable {
     public ArrayList<Integer> getIntegerArrayListExtra(String key) { return extras == null ? null : extras.getIntegerArrayList(key); }
     public Intent putParcelableArrayListExtra(String key, ArrayList<? extends Parcelable> value) { values().putParcelableArrayList(key, value); return this; }
     public <T extends Parcelable> ArrayList<T> getParcelableArrayListExtra(String key) { return extras == null ? null : extras.<T>getParcelableArrayList(key); }
+    public <T> ArrayList<T> getParcelableArrayListExtra(String key, Class<? extends T> clazz) { return extras == null ? null : extras.getParcelableArrayList(key, clazz); }
     public Intent putExtra(String key, boolean value) { values().putBoolean(key, value); return this; }
     public boolean getBooleanExtra(String key, boolean fallback) { return extras == null ? fallback : extras.getBoolean(key, fallback); }
     public Intent putExtra(String key, byte value) { values().putByte(key, value); return this; }

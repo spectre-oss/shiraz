@@ -54,6 +54,38 @@ void closeFds(const int* fds, size_t count) {
 
 } // namespace
 
+extern "C" JNIEXPORT void JNICALL
+Java_shiraz_runtime_WarmPoolRunner_prewarmGraphicsNative(JNIEnv*, jclass) {
+#if !defined(__APPLE__)
+    const char* videoDriver = std::getenv("SHIRAZ_HOST_SDL_VIDEODRIVER");
+    if (!videoDriver || !*videoDriver)
+        videoDriver = std::getenv("SDL_VIDEODRIVER");
+    if (videoDriver && std::strcmp(videoDriver, "dummy") == 0)
+        return;
+    const char* sw = std::getenv("LIBGL_ALWAYS_SOFTWARE");
+    const bool softwareGl = sw && std::strcmp(sw, "1") == 0;
+    // Pre-dlopen Wayland, EGL, Mesa, and SDL2 shared libraries in standby without
+    // calling SDL_InitSubSystem so per-app SDL_VIDEO_WAYLAND_WMCLASS stays intact.
+    static constexpr const char* kPrewarmLibs[] = {
+        "libwayland-client.so.0",
+        "libwayland-egl.so.1",
+        "libxkbcommon.so.0",
+        "libdrm.so.2",
+        "libgbm.so.1",
+        "libEGL.so.1",
+        "libGLESv2.so.2",
+        "libSDL2-2.0.so.0",
+    };
+    for (const char* lib : kPrewarmLibs) {
+        (void)dlopen(lib, RTLD_LAZY | RTLD_LOCAL);
+    }
+    if (!softwareGl) {
+        (void)dlopen("libEGL_mesa.so.0", RTLD_LAZY | RTLD_LOCAL);
+        (void)dlopen("/run/opengl-driver/lib/dri/libdril_dri.so", RTLD_LAZY | RTLD_LOCAL);
+    }
+#endif
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_shiraz_runtime_WarmPoolRunner_signalReadyNative(JNIEnv*, jclass, jint sockFd) {
     static constexpr char kReady[] = "READY\n";

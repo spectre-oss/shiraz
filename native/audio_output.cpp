@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "shiraz/audio_output.hpp"
+#include "../native/backends/common/resource_lease.hpp"
 #include <alsa/asoundlib.h>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 namespace shiraz::audio {
-Pool::Pool(int streams) : mixer_(streams) {}
+Pool::Pool(int streams) : mixer_(streams), aliveToken_(std::make_shared<std::atomic<bool>>(true)) {}
 Pool::~Pool() {
     release();
 }
@@ -62,6 +63,21 @@ bool Pool::openDevice() {
         pcm_ = nullptr;
         throw;
     }
+    if (leaseSlot_ == 0) {
+        auto alive = aliveToken_;
+        leaseSlot_ = shiraz::resources::ResourceLeaseClient::instance().acquire(
+            "audio_output", shiraz::resources::defaultBackendName(), std::string("alsa:") + device,
+            "SoundPool", [this, alive]() {
+                if (!alive->load(std::memory_order_acquire))
+                    return;
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (!alive->load(std::memory_order_acquire))
+                    return;
+                closed_ = true;
+                mixer_.clear();
+                changed_.notify_all();
+            });
+    }
     return true;
 }
 int Pool::play(int sound, float left, float right, int priority, int loops, float rate) {
@@ -115,12 +131,16 @@ void Pool::control(int stream, int operation, float a, float b, int value) {
 void Pool::release() {
     // Serializes concurrent releases and joins without holding the mixer mutex.
     std::lock_guard<std::mutex> teardown(releaseMutex_);
+    std::uint64_t slot = 0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        aliveToken_->store(false, std::memory_order_release);
         closed_ = true;
         mixer_.clear();
         sounds_.clear();
         decodedSamples_ = 0;
+        slot = leaseSlot_;
+        leaseSlot_ = 0;
     }
     changed_.notify_all();
     if (worker_.joinable())
@@ -130,6 +150,8 @@ void Pool::release() {
         snd_pcm_close(pcm_);
         pcm_ = nullptr;
     }
+    if (slot != 0)
+        shiraz::resources::ResourceLeaseClient::instance().release(slot);
 }
 void Pool::output() {
     using Clock = std::chrono::steady_clock;

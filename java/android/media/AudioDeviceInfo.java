@@ -9,4 +9,7 @@ public final class AudioDeviceInfo {
  public boolean isSource(){return source;}public boolean isSink(){return !source;}
  public int[] getChannelCounts(){return new int[]{1,2};}public int[] getEncodings(){return new int[]{2};}public int[] getSampleRates(){return new int[0];}
  public int[] getChannelMasks(){return source?new int[]{16,12}:new int[]{12};}public int[] getChannelIndexMasks(){return new int[0];}
+ public java.util.List<AudioDescriptor> getAudioDescriptors(){return java.util.Collections.emptyList();}
+ public java.util.List<AudioProfile> getAudioProfiles(){return java.util.Collections.emptyList();}
+ public int getSpeakerLayoutChannelMask(){return 0;}
 }

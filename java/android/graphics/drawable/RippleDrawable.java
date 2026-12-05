@@ -148,6 +148,18 @@ public class RippleDrawable extends LayerDrawable {
   patternBuffer.setPixels(patternPixels,0,w,0,0,w,h);patternPaint.setAlpha(Math.round(alpha*((c>>>24)/255f)));patternPaint.setColorFilter(getColorFilter());
   int saved=canvas.save();try{if(getNumberOfLayers()>0)canvas.clipRect(bounds);if(solid)canvas.clipRect(mask.getBounds());canvas.drawBitmap(patternBuffer,null,patternBounds,patternPaint);}finally{canvas.restoreToCount(saved);}
  }
+ @Override public void getOutline(Outline outline){
+  for(int i=0;i<getNumberOfLayers();i++){
+   if(getId(i)==MASK)continue;
+   Drawable child=getDrawable(i);
+   if(child!=null){
+    child.getOutline(outline);
+    if(!outline.isEmpty()&&outline.getAlpha()>0f)return;
+   }
+  }
+  outline.setRect(getBounds());
+  outline.setAlpha(0f);
+ }
  @Override public void draw(Canvas canvas){
   if(!isVisible())return;content(canvas);long time=now();Rect area=customBounds?hotspotBounds:getBounds();
   float cx=area.left/2f+area.right/2f,cy=area.top/2f+area.bottom/2f;

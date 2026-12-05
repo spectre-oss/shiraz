@@ -252,6 +252,127 @@ class SpectreDaemonUnitTest(unittest.TestCase):
             self.assertEqual(env['FONTCONFIG_FILE'], str(root / '.local/etc/fonts/fonts.conf'))
             self.assertEqual(env['SHIRAZ_EGL_LIBRARY'], str(root / 'build/macos/libEGL.dylib'))
 
+    def test_collect_warm_files_includes_symlinked_build_libs_and_warm_pool_jar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            host = root / 'host'
+            cache = root / 'cache'
+            (root / '.local/lib').mkdir(parents=True)
+            (root / 'build').mkdir(parents=True)
+            real_gpu = root / '.local/lib/libshiraz-gpu.so'
+            real_gpu.write_bytes(b'G' * 4096)
+            os.symlink(real_gpu, root / 'build/libshiraz-gpu.so')
+            warm_jar = root / 'build/shiraz-warm-pool.jar'
+            warm_jar.write_bytes(b'W' * 1024)
+            other_so = root / '.local/lib/libother.so'
+            other_so.write_bytes(b'O' * 4096)
+
+            with mock.patch.dict(os.environ, {}, clear=False):
+                files = aot_cache.collect_warm_files(cache, root=root, host=host, max_bytes=6000)
+            names = [p.name for p in files]
+            self.assertIn('libshiraz-gpu.so', names)
+            self.assertIn('shiraz-warm-pool.jar', names)
+            self.assertNotIn('libother.so', names)
+
+    def test_aot_common_flags_include_arm64_baseline_features(self):
+        arm_flags = aot_cache._common_dex2oat_flags(Path('/host'), 'arm64')
+        x86_flags = aot_cache._common_dex2oat_flags(Path('/host'), 'x86_64')
+        self.assertIn('--instruction-set-features=-a53,-crc,-lse,-fp16,-dotprod', arm_flags)
+        self.assertFalse(any(f.startswith('--instruction-set-features=') for f in x86_flags))
+
+    def test_warm_pool_detect_big_cpus_and_standby_xms_and_staged_odex(self):
+        from shiraz.warm_pool import build_standby_command, detect_big_cpus
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            het = base / 'het'
+            for i in range(4):
+                p = het / f'cpu{i}/cpufreq'
+                p.mkdir(parents=True)
+                (p / 'cpuinfo_max_freq').write_text('1766400\n')
+            for i in range(4, 8):
+                p = het / f'cpu{i}/cpufreq'
+                p.mkdir(parents=True)
+                (p / 'cpuinfo_max_freq').write_text('2649600\n')
+            self.assertEqual(detect_big_cpus(het), (4, 5, 6, 7))
+
+            hom = base / 'hom'
+            for i in range(4):
+                p = hom / f'cpu{i}/cpufreq'
+                p.mkdir(parents=True)
+                (p / 'cpuinfo_max_freq').write_text('3000000\n')
+            self.assertEqual(detect_big_cpus(hom), ())
+
+            root = base / 'root'
+            host = base / 'host'
+            aot = base / 'aot'
+            (root / 'build').mkdir(parents=True)
+            fw = root / 'build/shiraz-framework.jar'
+            wp = root / 'build/shiraz-warm-pool.jar'
+            fw.write_bytes(b'fw')
+            wp.write_bytes(b'wp')
+            isa = {'x86_64': 'x86_64', 'aarch64': 'arm64', 'arm64': 'arm64'}.get(
+                os.uname().machine, 'x86_64'
+            )
+            oat_dir = aot / 'stage' / 'oat' / isa
+            oat_dir.mkdir(parents=True)
+            os.symlink(fw.resolve(), aot / 'stage/shiraz-framework.jar')
+            os.symlink(wp.resolve(), aot / 'stage/shiraz-warm-pool.jar')
+            (oat_dir / 'shiraz-framework.odex').write_bytes(b'\x7fELF' + b'\x00' * 32)
+            (oat_dir / 'shiraz-warm-pool.odex').write_bytes(b'\x7fELF' + b'\x00' * 32)
+            cmd, _ = build_standby_command(
+                root=root,
+                host=host,
+                aot_dir=aot,
+                control_fd=9,
+                environ={'SHIRAZ_FAST_GC': '1'},
+                system='Linux',
+            )
+            self.assertIn('-Xms96m', cmd)
+            self.assertIn('-XX:HeapMinFree=16m', cmd)
+            self.assertIn('-XX:HeapMaxFree=64m', cmd)
+            cp_val = cmd[cmd.index('-cp') + 1]
+            self.assertIn(str(aot / 'stage/shiraz-warm-pool.jar'), cp_val)
+
+    def test_nix_env_recovers_loader_and_prepend_path(self):
+        from shiraz import nix_env
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'bin').mkdir()
+            (root / '.local/lib-nix').mkdir(parents=True)
+            fake_loader = root / 'ld-linux-test.so.1'
+            fake_loader.write_bytes(b'\x7fELF')
+            fake_lib_dir = root / 'nix-lib'
+            fake_lib_dir.mkdir()
+            (root / 'bin/_shiraz-env.sh').write_text(
+                f'export SHIRAZ_RUNTIME_LOADER="{fake_loader}"\n'
+                f'export SHIRAZ_PREPEND_LIBRARY_PATH="{fake_lib_dir}"\n',
+                encoding='utf-8',
+            )
+            target = {}
+            with (
+                mock.patch.object(nix_env, '_is_nixos_stub_ld', return_value=True),
+                mock.patch.object(nix_env, '_live_loader_from_proc_maps', return_value=str(fake_loader)),
+            ):
+                nix_env.ensure_nix_runtime_env(target, root=root)
+            self.assertEqual(target['SHIRAZ_RUNTIME_LOADER'], str(fake_loader))
+            self.assertIn(str(fake_lib_dir), target['SHIRAZ_PREPEND_LIBRARY_PATH'])
+            self.assertEqual(target['SHIRAZ_LOCAL_LIB_DIR'], str(root / '.local/lib-nix'))
+            self.assertEqual(target['SHIRAZ_FAST_INSPECT'], '1')
+            self.assertEqual(target['SHIRAZ_CACHE_NATIVE_LIBS'], '1')
+
+    def test_persistent_label_cache_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = {'XDG_CACHE_HOME': str(root / 'cache')}
+            spectre_daemon._LABEL_CACHE[('chat.delta', 'abc123')] = 'Delta Chat'
+            spectre_daemon._save_disk_label_cache(env)
+            spectre_daemon._LABEL_CACHE.pop(('chat.delta', 'abc123'), None)
+            spectre_daemon._DISK_LABEL_LOADED.clear()
+            spectre_daemon._load_disk_label_cache(env)
+            self.assertEqual(spectre_daemon._LABEL_CACHE.get(('chat.delta', 'abc123')), 'Delta Chat')
+
 
 if __name__ == '__main__':
     unittest.main()

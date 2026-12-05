@@ -291,10 +291,13 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         }
         return super.shirazKeyboardPointerTarget(x,y);
     }
-    private boolean childrenDrawingOrderEnabled,transitionGroup;
+    private boolean childrenDrawingOrderEnabled,transitionGroup,childrenDrawingCacheEnabled;
     protected boolean isChildrenDrawingOrderEnabled(){return childrenDrawingOrderEnabled;}
     protected void setChildrenDrawingOrderEnabled(boolean enabled){childrenDrawingOrderEnabled=enabled;invalidate();}
+    public void setChildrenDrawingCacheEnabled(boolean enabled){childrenDrawingCacheEnabled=enabled;}
     protected int getChildDrawingOrder(int childCount,int drawingPosition){return drawingPosition;}
+    public int getChildDrawingOrder(int drawingPosition){return getChildDrawingOrder(getChildCount(),drawingPosition);}
+    public void cleanupLayoutState(View child){if(child!=null)child.requestLayout();}
     public boolean isTransitionGroup(){return transitionGroup;}
     public void setTransitionGroup(boolean value){transitionGroup=value;}
     public boolean shouldDelayChildPressedState(){return true;}
@@ -462,10 +465,14 @@ java.util.Collections.sort(order,new java.util.Comparator<View>(){public int com
     }
     @Override public boolean requestFocus() {return requestFocus(FOCUS_DOWN,null);}
     @Override public boolean requestFocus(int direction){return requestFocus(direction,null);}
+    protected boolean onRequestFocusInDescendants(int direction,android.graphics.Rect previouslyFocusedRect) {
+        for (View child:children) if (child.requestFocus(direction,previouslyFocusedRect)) return true;
+        return false;
+    }
     @Override public boolean requestFocus(int direction,android.graphics.Rect previous) {
         if (getVisibility() != VISIBLE || !isEnabled()) return false;
         if (descendantFocusability != FOCUS_AFTER_DESCENDANTS && requestOwnFocus(direction,previous)) return true;
-        if (descendantFocusability != FOCUS_BLOCK_DESCENDANTS) for (View child:children) if (child.requestFocus(direction,previous)) return true;
+        if (descendantFocusability != FOCUS_BLOCK_DESCENDANTS && onRequestFocusInDescendants(direction,previous)) return true;
         return descendantFocusability == FOCUS_AFTER_DESCENDANTS && requestOwnFocus(direction,previous);
     }
     @Override void shirazClearFocusForTransfer(){

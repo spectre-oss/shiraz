@@ -36,6 +36,53 @@ public final class HostServices implements AutoCloseable {
  private final HashSet<ComponentName> deadServices=new HashSet<ComponentName>();
  /** Bind declared local services or explicit external services admitted by the host broker. */
  public boolean bindUnavailable(Intent intent,ServiceConnection connection,int flags){return bindUnavailable(intent,connection,flags,context);}
+ public boolean bindUnavailable(Intent intent,int flags,java.util.concurrent.Executor executor,ServiceConnection connection,Context caller){
+  if(executor==null)throw new NullPointerException("executor");
+  return bindInternal(intent,connection,flags,caller,null,executor);
+ }
+ public boolean bindIsolatedUnavailable(Intent intent,int flags,String instanceName,java.util.concurrent.Executor executor,ServiceConnection connection,Context caller){
+  if(instanceName==null||instanceName.isEmpty())throw new IllegalArgumentException("Isolated service instance name is required");
+  if(executor==null)throw new NullPointerException("executor");
+  return bindInternal(intent,connection,flags,caller,instanceName,executor);
+ }
+ public synchronized void updateServiceGroup(ServiceConnection connection,int group,int importance){
+  live();if(connection==null)throw new NullPointerException("connection");
+ }
+ static boolean parseFlag(String value,boolean fallback){return bool(value,fallback);}
+ private static boolean isJavaIdentStart(char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||c=='_'||c=='$';}
+ private static boolean isJavaIdentPart(char c){return isJavaIdentStart(c)||(c>='0'&&c<='9');}
+ static boolean isValidJavaName(String s){
+  if(s==null||s.isEmpty()||s.length()>1024)return false;
+  int start=0;
+  for(int i=0;i<=s.length();i++){
+   if(i==s.length()||s.charAt(i)=='.'){
+    if(i==start||!isJavaIdentStart(s.charAt(start)))return false;
+    for(int j=start+1;j<i;j++)if(!isJavaIdentPart(s.charAt(j)))return false;
+    start=i+1;
+   }
+  }
+  return true;
+ }
+ static String isolatedServiceProcessName(String pkg,String component){
+  int start=0;while(start<component.length()&&component.charAt(start)=='.')start++;
+  String trimmed=component.substring(start);String suffix="isolated."+trimmed;String candidate=pkg+":"+suffix;
+  if(!trimmed.isEmpty()&&candidate.length()<=1024&&isValidJavaName(suffix))return candidate;
+  try{
+   byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(component.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   StringBuilder hex=new StringBuilder(32);
+   for(int i=0;i<16;i++){int b=digest[i]&0xff;if(b<16)hex.append('0');hex.append(Integer.toHexString(b));}
+   return pkg+":isolated.s"+hex.toString();
+  }catch(java.security.NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
+ }
+ static String resolveServiceProcessName(String pkg,String component,String rawProcess,boolean isolated){
+  String process=(rawProcess==null||rawProcess.isEmpty())?pkg:rawProcess;
+  if(process.startsWith(":"))process=pkg+process;
+  if(isolated&&process.equals(pkg))return isolatedServiceProcessName(pkg,component);
+  return process;
+ }
+ private static void dispatchConnection(java.util.concurrent.Executor executor,Runnable callback){
+  if(executor!=null)executor.execute(callback);else callback.run();
+ }
  private static boolean activityCaller(Context caller){
   for(int depth=0;caller!=null&&depth<32;depth++){
    if(caller instanceof Activity)return true;
@@ -47,7 +94,7 @@ public final class HostServices implements AutoCloseable {
  }
  private static void bindingFlags(int flags,Context caller,boolean remote){
   // API 27 predates capability inheritance: the newer bit grants nothing.
-  int supported=Context.BIND_AUTO_CREATE|Context.BIND_WAIVE_PRIORITY|Context.BIND_IMPORTANT|Context.BIND_ADJUST_WITH_ACTIVITY|Context.BIND_INCLUDE_CAPABILITIES;
+  int supported=Context.BIND_AUTO_CREATE|Context.BIND_NOT_FOREGROUND|Context.BIND_ABOVE_CLIENT|Context.BIND_ALLOW_OOM_MANAGEMENT|Context.BIND_WAIVE_PRIORITY|Context.BIND_IMPORTANT|Context.BIND_ADJUST_WITH_ACTIVITY|Context.BIND_NOT_PERCEPTIBLE|Context.BIND_INCLUDE_CAPABILITIES;
   if((flags&~supported)!=0||(flags&Context.BIND_AUTO_CREATE)==0)
    throw new UnsupportedOperationException("Binding currently requires BIND_AUTO_CREATE and supported priority flags: 0x"+Integer.toHexString(flags));
   // Same-process bindings already share the Activity's process importance.
@@ -56,6 +103,9 @@ public final class HostServices implements AutoCloseable {
    throw new UnsupportedOperationException("Remote activity binding priority adjustment is not implemented");
  }
  public synchronized boolean bindUnavailable(Intent intent,ServiceConnection connection,int flags,Context caller){
+  return bindInternal(intent,connection,flags,caller,null,null);
+ }
+ private synchronized boolean bindInternal(Intent intent,ServiceConnection connection,int flags,Context caller,String instanceName,java.util.concurrent.Executor executor){
   live();if(intent==null||connection==null)throw new IllegalArgumentException("Service intent and connection are required");
   try{intent=resolvePackageAction(intent);}catch(ServiceBrokerClient.ServiceUnavailableException absent){return unavailable(connection);}
   ComponentName name=intent.getComponent();String packageName=intent.getPackage();
@@ -65,13 +115,11 @@ public final class HostServices implements AutoCloseable {
    Integer index=declarations.get(name.getClassName());
    if(index!=null&&flag("service."+index+".enabled",true)){
     // Flags cannot affect scheduling when the requested service is absent.
-    String targetProcess=metadata.getProperty("service."+index+".process",pkg);
-    if(targetProcess.startsWith(":"))targetProcess=pkg+targetProcess;
+    boolean isolated=flag("service."+index+".isolated",false);
+    String targetProcess=resolveServiceProcessName(pkg,name.getClassName(),metadata.getProperty("service."+index+".process",pkg),isolated);
     String currentProcess=Application.getProcessName();if(currentProcess==null)currentProcess=pkg;
     bindingFlags(flags,caller,!targetProcess.equals(currentProcess));
-
-    if(flag("service."+index+".isolated",false))throw new UnsupportedOperationException("Isolated service permissions are not implemented");
-    ComponentName target=new ComponentName(pkg,name.getClassName());return bind(target,intent,connection);
+    ComponentName target=new ComponentName(pkg,name.getClassName());return bind(target,intent,connection,instanceName,executor);
    }
   }
   if(name!=null&&!pkg.equals(name.getPackageName())&&(packageName==null||packageName.equals(name.getPackageName()))&&RuntimeBroker.client()!=null){
@@ -79,7 +127,7 @@ public final class HostServices implements AutoCloseable {
    try{RuntimeBroker.client().resolve(name.getPackageName(),name.getClassName());}
    catch(ServiceBrokerClient.ServiceUnavailableException absent){return unavailable(connection);}
    catch(java.io.IOException error){throw new IllegalStateException("Service broker unavailable",error);}
-   return bind(name,intent,connection);
+   return bind(name,intent,connection,instanceName,executor);
   }
   return unavailable(connection);
  }
@@ -87,23 +135,27 @@ public final class HostServices implements AutoCloseable {
   if(!unavailableBindings.containsKey(connection)&&unavailableBindings.size()>=256)throw new IllegalStateException("Service connection limit");
   unavailableBindings.put(connection,Boolean.TRUE);return false;
  }
- private boolean bind(ComponentName name,Intent intent,final ServiceConnection connection){
+ private boolean bind(ComponentName name,Intent intent,final ServiceConnection connection,String instanceName,java.util.concurrent.Executor executor){
   final Intent snapshot=intent.shirazBroadcastCopy();
-  Record found=active.get(name);
-  if(found==null||found.external){
+  Record found=instanceName==null?active.get(name):null;
+  if(instanceName!=null){
+   for(Record candidate:records)if(!candidate.destroyed&&candidate.name.equals(name)&&instanceName.equals(candidate.instanceName)&&(candidate.bindIntent==null||sameBinding(candidate.bindIntent,snapshot))){found=candidate;break;}
+  }else if(found==null||found.external){
    Record matched=null;
-   for(Record candidate:records)if(!candidate.destroyed&&candidate.external&&candidate.name.equals(name)&&candidate.bindIntent!=null&&sameBinding(candidate.bindIntent,snapshot)){matched=candidate;break;}
+   for(Record candidate:records)if(!candidate.destroyed&&candidate.instanceName==null&&candidate.external&&candidate.name.equals(name)&&candidate.bindIntent!=null&&sameBinding(candidate.bindIntent,snapshot)){matched=candidate;break;}
    if(matched!=null)found=matched;
    else if(found!=null&&found.external&&found.bindIntent!=null&&!sameBinding(found.bindIntent,snapshot))found=null;
   }
   boolean fresh=found==null;
-  if(fresh){if(records.size()>=64)throw new IllegalStateException("Service instance limit");found=new Record(name);
+  if(fresh){if(records.size()>=64)throw new IllegalStateException("Service instance limit");found=new Record(name,instanceName);
    if(!pkg.equals(name.getPackageName()))found.external=true;
-   else{String process=metadata.getProperty("service."+declarations.get(name.getClassName())+".process",pkg);if(process.startsWith(":"))process=pkg+process;
-   String current=Application.getProcessName();if(current==null)current=pkg;
-   if(!process.equals(current)){if(RuntimeBroker.client()!=null)found.external=true;else if(!ServiceProcess.available())throw new UnsupportedOperationException("Separate service launcher unavailable");found.process=process;
-    for(Record other:records)if(process.equals(other.process)&&!name.equals(other.name))throw new UnsupportedOperationException("Multiple components in one service process are not implemented");}
-   }records.add(found);active.put(name,found);}
+   else{
+    int idx=declarations.get(name.getClassName());
+    boolean isolated=flag("service."+idx+".isolated",false);
+    String process=resolveServiceProcessName(pkg,name.getClassName(),metadata.getProperty("service."+idx+".process",pkg),isolated);
+    String current=Application.getProcessName();if(current==null)current=pkg;
+    if(!process.equals(current)){if(RuntimeBroker.client()!=null)found.external=true;else if(!ServiceProcess.available())throw new UnsupportedOperationException("Separate service launcher unavailable");found.process=process;}
+   }records.add(found);if(instanceName==null)active.put(name,found);}
   final Record record=found;
   boolean local=!record.external&&record.process==null;
   for(ServiceConnection existing:record.bound)if(existing==connection){
@@ -118,29 +170,32 @@ public final class HostServices implements AutoCloseable {
    if(group==null){if(record.bindings.size()>=64)throw new IllegalStateException("Service binding filter limit");group=new Binding(snapshot);record.bindings.add(group);}
    group.references++;record.bindingClients.put(connection,group);
   }
-  record.bound.add(connection);if(record.bindIntent==null)record.bindIntent=snapshot;
-  try{enqueue(new Command(record,snapshot.shirazBroadcastBytes()){void execute(){connect(record,snapshot,connection);}});}catch(RuntimeException error){record.bound.remove(connection);Binding removed=record.bindingClients.remove(connection);if(removed!=null&&--removed.references==0&&!removed.ready)record.bindings.remove(removed);if(fresh){active.remove(name);records.remove(record);}throw error;}
+  record.bound.add(connection);if(executor!=null)record.executors.put(connection,executor);else record.executors.remove(connection);
+  if(record.bindIntent==null)record.bindIntent=snapshot;
+  try{enqueue(new Command(record,snapshot.shirazBroadcastBytes()){void execute(){connect(record,snapshot,connection);}});}catch(RuntimeException error){record.bound.remove(connection);record.executors.remove(connection);Binding removed=record.bindingClients.remove(connection);if(removed!=null&&--removed.references==0&&!removed.ready)record.bindings.remove(removed);if(fresh){if(instanceName==null&&active.get(name)==record)active.remove(name);records.remove(record);}throw error;}
   return true;
  }
  private void create(Record record) throws ReflectiveOperationException {
   Service service=context.getClassLoader().loadClass(record.name.getClassName()).asSubclass(Service.class).getConstructor().newInstance();record.service=service;service.shirazAttach(context,app,this);service.onCreate();record.created=true;app.registerComponentCallbacks(service);
  }
- private void connect(Record record,Intent intent,ServiceConnection connection){
-  synchronized(this){if(record.destroyed||!record.bound.contains(connection))return;}
+ private void connect(final Record record,Intent intent,final ServiceConnection connection){
+  final java.util.concurrent.Executor exec;
+  synchronized(this){if(record.destroyed||!record.bound.contains(connection))return;exec=record.executors.get(connection);}
   if(record.external||record.process!=null){connectRemote(record,record.bindIntent,connection);return;}
-  synchronized(this){if(deadServices.contains(record.name)){if(removeBinding(record,connection))deadBindings.put(connection,Boolean.TRUE);if(!record.workerOwned&&!record.started&&record.bound.isEmpty()&&record.jobs.isEmpty()){record.destroyed=true;if(active.get(record.name)==record)active.remove(record.name);records.remove(record);}connection.onBindingDied(record.name);return;}}
+  synchronized(this){if(deadServices.contains(record.name)){if(removeBinding(record,connection))deadBindings.put(connection,Boolean.TRUE);if(!record.workerOwned&&!record.started&&record.bound.isEmpty()&&record.jobs.isEmpty()){record.destroyed=true;if(active.get(record.name)==record)active.remove(record.name);records.remove(record);}dispatchConnection(exec,new Runnable(){public void run(){connection.onBindingDied(record.name);}});return;}}
   final Binding binding=record.bindingClients.get(connection);binding.unbound=false;
   try{if(record.service==null)create(record);if(!binding.ready){binding.binder=record.service.onBind(binding.intent.shirazBroadcastCopy());binding.ready=true;}else if(binding.rebind){binding.rebind=false;record.service.onRebind(binding.intent.shirazBroadcastCopy());}}catch(ReflectiveOperationException error){throw new IllegalStateException("Cannot create service "+record.name,error);}
   catch(LinkageError|UnsupportedOperationException error){
    System.err.println("W/HostServices: service "+record.name+" cannot run on this runtime and its binding is reported as dead");error.printStackTrace();
    boolean notify;synchronized(this){deadServices.add(record.name);notify=removeBinding(record,connection);if(notify)deadBindings.put(connection,Boolean.TRUE);if(!record.workerOwned&&!record.started&&record.bound.isEmpty()&&record.jobs.isEmpty())record.destroyed=true;}
    if(record.destroyed)synchronized(this){if(active.get(record.name)==record)active.remove(record.name);records.remove(record);}
-   if(notify)connection.onBindingDied(record.name);return;
+   if(notify)dispatchConnection(exec,new Runnable(){public void run(){connection.onBindingDied(record.name);}});return;
   }
-  if(binding.binder!=null)connection.onServiceConnected(record.name,binding.binder);else connection.onNullBinding(record.name);
+  final IBinder binder=binding.binder;
+  dispatchConnection(exec,new Runnable(){public void run(){if(binder!=null)connection.onServiceConnected(record.name,binder);else connection.onNullBinding(record.name);}});
  }
- private void connectRemote(final Record record,final Intent intent,ServiceConnection connection){
-  synchronized(this){if(record.binderReady){if(record.binder!=null)connection.onServiceConnected(record.name,record.binder);else connection.onNullBinding(record.name);return;}if(record.remoteStarting||record.remoteRetry!=null||record.destroyed||record.bound.isEmpty())return;record.remoteStarting=true;}
+ private void connectRemote(final Record record,final Intent intent,final ServiceConnection connection){
+  synchronized(this){if(record.binderReady){final java.util.concurrent.Executor exec=record.executors.get(connection);final IBinder binder=record.binder;dispatchConnection(exec,new Runnable(){public void run(){if(binder!=null)connection.onServiceConnected(record.name,binder);else connection.onNullBinding(record.name);}});return;}if(record.remoteStarting||record.remoteRetry!=null||record.destroyed||record.bound.isEmpty())return;record.remoteStarting=true;}
   Thread start=new Thread(new Runnable(){public void run(){
    ServiceProcess child=null;Throwable failure=null;
    try{child=record.external?ServiceProcess.external(intent):ServiceProcess.start(context,record.name.getClassName(),record.process,intent);}catch(Exception|LinkageError error){failure=error;}
@@ -152,19 +207,26 @@ public final class HostServices implements AutoCloseable {
      if(error!=null){remoteDied(record,false,!(error instanceof SecurityException||error instanceof UnsupportedOperationException));return;}record.binder=result.binder;record.binderReady=true;
      try{result.transport.remoteRoot().linkToDeath(new IBinder.DeathRecipient(){public void binderDied(){main.post(new Runnable(){public void run(){synchronized(HostServices.this){if(record.remote==result)remoteDied(record,true,true);}}});}},0);}
      catch(RemoteException dead){remoteDied(record,false,true);return;}
-     for(ServiceConnection bound:new ArrayList<ServiceConnection>(record.bound))if(record.bound.contains(bound)){if(record.binder!=null)bound.onServiceConnected(record.name,record.binder);else bound.onNullBinding(record.name);}
+     final IBinder binder=record.binder;
+     for(final ServiceConnection bound:new ArrayList<ServiceConnection>(record.bound))if(record.bound.contains(bound)){
+      final java.util.concurrent.Executor exec=record.executors.get(bound);
+      dispatchConnection(exec,new Runnable(){public void run(){if(binder!=null)bound.onServiceConnected(record.name,binder);else bound.onNullBinding(record.name);}});
+     }
     }
    }})){if(result!=null)result.close();}
   }},"shiraz-service-start");start.setDaemon(true);start.start();
  }
- private synchronized void remoteDied(final Record record,boolean connected,boolean retryable){
+ private synchronized void remoteDied(final Record record,final boolean connected,boolean retryable){
   if(closed||record.destroyed)return;
   ServiceProcess previous=record.remote;record.remote=null;record.binder=null;record.binderReady=false;
   if(previous!=null)previous.close();
   boolean recover=record.external&&retryable&&(connected||record.reconnecting)&&record.remoteAttempts<3;
   if(recover){
    record.reconnecting=true;
-   if(connected)for(ServiceConnection connection:new ArrayList<ServiceConnection>(record.bound))if(record.bound.contains(connection))connection.onServiceDisconnected(record.name);
+   if(connected)for(final ServiceConnection connection:new ArrayList<ServiceConnection>(record.bound))if(record.bound.contains(connection)){
+    final java.util.concurrent.Executor exec=record.executors.get(connection);
+    dispatchConnection(exec,new Runnable(){public void run(){connection.onServiceDisconnected(record.name);}});
+   }
    if(record.destroyed||closed)return;
    if(record.bound.isEmpty()){destroy(record);return;}
    final long delay=record.remoteAttempts==0?250:record.remoteAttempts==1?1000:4000;record.remoteAttempts++;
@@ -172,13 +234,20 @@ public final class HostServices implements AutoCloseable {
    record.remoteRetry=retry;
    try{enqueue(retry,delay);return;}catch(RuntimeException failure){record.remoteRetry=null;}
   }
-  record.destroyed=true;if(active.get(record.name)==record)active.remove(record.name);records.remove(record);
-  ArrayList<ServiceConnection> callbacks=new ArrayList<ServiceConnection>(record.bound);record.bound.clear();
+  record.destroyed=true;if(record.instanceName==null&&active.get(record.name)==record)active.remove(record.name);records.remove(record);
+  ArrayList<ServiceConnection> callbacks=new ArrayList<ServiceConnection>(record.bound);
+  ArrayList<java.util.concurrent.Executor> execs=new ArrayList<java.util.concurrent.Executor>(callbacks.size());
+  for(ServiceConnection connection:callbacks)execs.add(record.executors.get(connection));
+  record.bound.clear();record.executors.clear();
   for(ServiceConnection connection:callbacks)deadBindings.put(connection,Boolean.TRUE);
-  for(ServiceConnection connection:callbacks){if(connected)connection.onServiceDisconnected(record.name);connection.onBindingDied(record.name);}
+  for(int i=0;i<callbacks.size();i++){
+   final ServiceConnection connection=callbacks.get(i);
+   final java.util.concurrent.Executor exec=execs.get(i);
+   dispatchConnection(exec,new Runnable(){public void run(){if(connected)connection.onServiceDisconnected(record.name);connection.onBindingDied(record.name);}});
+  }
  }
  private boolean removeBinding(Record record,ServiceConnection connection){
-  boolean removed=record.bound.remove(connection);Binding binding=record.bindingClients.remove(connection);
+  boolean removed=record.bound.remove(connection);record.executors.remove(connection);Binding binding=record.bindingClients.remove(connection);
   if(binding!=null&&--binding.references==0&&!binding.ready)record.bindings.remove(binding);
   return removed;
  }
@@ -214,15 +283,15 @@ public final class HostServices implements AutoCloseable {
    }
   }}catch(RuntimeException error){for(Command command:scheduled){main.removeCallbacks(command);pending.remove(command);}throw error;}
   // Commit removal only after every last-client lifecycle callback is queued.
-  for(Record record:matches)for(int i=0;i<record.bound.size();i++)if(record.bound.get(i)==connection){record.bound.remove(i);Binding binding=record.bindingClients.remove(connection);if(binding!=null)binding.references--;break;}
+  for(Record record:matches)for(int i=0;i<record.bound.size();i++)if(record.bound.get(i)==connection){record.bound.remove(i);record.executors.remove(connection);Binding binding=record.bindingClients.remove(connection);if(binding!=null)binding.references--;break;}
   unavailableBindings.remove(connection);deadBindings.remove(connection);
  }
- private static final class Record {final ArrayList<Binding> bindings=new ArrayList<Binding>();final IdentityHashMap<ServiceConnection,Binding> bindingClients=new IdentityHashMap<ServiceConnection,Binding>();StartedListener startedListener;String process;ServiceProcess remote;boolean remoteStarting,external,reconnecting;int remoteAttempts;Command remoteRetry;final ComponentName name;volatile Service service;int lastId,finishedId,foregroundId,foregroundType,retainedNotificationId;Runnable foregroundDeadline;boolean created,destroyed,started,binderReady,rebind,workerOwned;IBinder binder;Intent bindIntent;final java.util.HashSet<android.app.job.JobParameters> jobs=new java.util.HashSet<android.app.job.JobParameters>();final ArrayList<ServiceConnection> bound=new ArrayList<ServiceConnection>();Record(ComponentName name){this.name=name;}}
+ private static final class Record {final ArrayList<Binding> bindings=new ArrayList<Binding>();final IdentityHashMap<ServiceConnection,Binding> bindingClients=new IdentityHashMap<ServiceConnection,Binding>();final IdentityHashMap<ServiceConnection,java.util.concurrent.Executor> executors=new IdentityHashMap<ServiceConnection,java.util.concurrent.Executor>();StartedListener startedListener;String process;final String instanceName;ServiceProcess remote;boolean remoteStarting,external,reconnecting;int remoteAttempts;Command remoteRetry;final ComponentName name;volatile Service service;int lastId,finishedId,foregroundId,foregroundType,retainedNotificationId;Runnable foregroundDeadline;boolean created,destroyed,started,binderReady,rebind,workerOwned;IBinder binder;Intent bindIntent;final java.util.HashSet<android.app.job.JobParameters> jobs=new java.util.HashSet<android.app.job.JobParameters>();final ArrayList<ServiceConnection> bound=new ArrayList<ServiceConnection>();Record(ComponentName name){this(name,null);}Record(ComponentName name,String instanceName){this.name=name;this.instanceName=instanceName;}}
  public HostServices(Context context,Application app,Properties metadata){this.context=context;this.app=app;this.pkg=context.getPackageName();this.metadata=new Properties();this.metadata.putAll(metadata);main=new Handler(Looper.getMainLooper());int count=Integer.parseInt(metadata.getProperty("service.count","0"));if(count<0||count>512)throw new IllegalArgumentException("Service declaration limit");for(int i=0;i<count;i++){String name=metadata.getProperty("service."+i+".name");if(name==null||name.length()>1024||!name.matches("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*")||declarations.put(name,i)!=null)throw new IllegalArgumentException("Invalid service declaration");}}
  private boolean flag(String key,boolean fallback){String value=metadata.getProperty(key);if(value!=null&&!value.equals("true")&&!value.equals("false")&&!value.equals("1")&&!value.equals("0")){String reference=metadata.getProperty(key+"Res");if(reference!=null&&!reference.isEmpty())return context.getResources().getBoolean((int)Long.parseLong(reference));}return bool(value,fallback);}
  private void live(){if(closed)throw new IllegalStateException("Service session closed");}
  private static boolean bool(String value,boolean fallback){if(value==null)return fallback;if(value.equals("true")||value.equals("1"))return true;if(value.equals("false")||value.equals("0"))return false;throw new UnsupportedOperationException("Resource-based service flags are not implemented");}
- private ComponentName resolve(Intent intent){if(intent==null)throw new NullPointerException("intent");ComponentName name=intent.getComponent();if(name==null)throw new UnsupportedOperationException("Implicit service resolution is not implemented");if(!name.getPackageName().equals(pkg)||intent.getPackage()!=null&&!intent.getPackage().equals(pkg))throw new UnsupportedOperationException("External service processes are not implemented");Integer index=declarations.get(name.getClassName());if(index==null)return null;String prefix="service."+index+".";if(!flag(prefix+"enabled",true))return null;String process=metadata.getProperty(prefix+"process",pkg);if(process.startsWith(":"))process=pkg+process;String current=Application.getProcessName();if(current==null)current=pkg;if(!process.equals(current)||flag(prefix+"isolated",false))throw new UnsupportedOperationException("Separate service processes are not implemented");return name;}
+ private ComponentName resolve(Intent intent){if(intent==null)throw new NullPointerException("intent");ComponentName name=intent.getComponent();if(name==null)throw new UnsupportedOperationException("Implicit service resolution is not implemented");if(!name.getPackageName().equals(pkg)||intent.getPackage()!=null&&!intent.getPackage().equals(pkg))throw new UnsupportedOperationException("External service processes are not implemented");Integer index=declarations.get(name.getClassName());if(index==null)return null;String prefix="service."+index+".";if(!flag(prefix+"enabled",true))return null;boolean isolated=flag(prefix+"isolated",false);String process=resolveServiceProcessName(pkg,name.getClassName(),metadata.getProperty(prefix+"process",pkg),isolated);String current=Application.getProcessName();if(current==null)current=pkg;if(!process.equals(current))throw new UnsupportedOperationException("Separate service processes are not implemented");return name;}
  private abstract class Command implements Runnable {final Record record;final int bytes;Command(Record record,int bytes){this.record=record;this.bytes=bytes;}public final void run(){try{synchronized(HostServices.this){if(closed||!pending.contains(this))return;}execute();}finally{synchronized(HostServices.this){if(pending.remove(this))queuedBytes-=bytes;}}}abstract void execute();}
  private void enqueue(Command command){enqueue(command,0);}
  private void enqueue(Command command,long delay){if(pending.size()>=1024||queuedBytes+command.bytes>16*1024*1024L)throw new IllegalStateException("Service command queue limit");pending.add(command);queuedBytes+=command.bytes;try{if(!main.postAtTime(command,this,SystemClock.uptimeMillis()+delay))throw new IllegalStateException("Service main queue stopped");}catch(RuntimeException error){pending.remove(command);queuedBytes-=command.bytes;throw error;}}
@@ -287,8 +356,8 @@ public final class HostServices implements AutoCloseable {
   ComponentName name=intent.getComponent();if(!pkg.equals(name.getPackageName()))return true;
   Integer index=declarations.get(name.getClassName());if(index==null)return false;
   String key="service."+index+".";if(!flag(key+"enabled",true))return false;
-  if(flag(key+"isolated",false))throw new UnsupportedOperationException("Isolated service permissions are not implemented");
-  String process=metadata.getProperty(key+"process",pkg);if(process.startsWith(":"))process=pkg+process;
+  boolean isolated=flag(key+"isolated",false);
+  String process=resolveServiceProcessName(pkg,name.getClassName(),metadata.getProperty(key+"process",pkg),isolated);
   String current=Application.getProcessName();if(current==null)current=pkg;return !process.equals(current);
  }
  private ComponentName startExternal(Intent intent,boolean foreground){

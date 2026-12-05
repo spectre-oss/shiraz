@@ -153,15 +153,73 @@ public abstract class Context {
         return new java.util.concurrent.Executor() { public void execute(Runnable command) { handler.post(command); } };
     }
     public String getAttributionTag() { return null; }
+    public AttributionSource getAttributionSource() {
+        return new AttributionSource.Builder(android.os.Process.myUid())
+                .setPid(android.os.Process.myPid())
+                .setPackageName(getPackageName())
+                .setAttributionTag(getAttributionTag())
+                .setDeviceId(getDeviceId())
+                .build();
+    }
     public int getDeviceId() { return 0; }
+    private java.util.ArrayList<java.util.function.IntConsumer> deviceIdChangeListeners;
+    public void registerDeviceIdChangeListener(java.util.concurrent.Executor executor, java.util.function.IntConsumer listener) {
+        if (executor == null) throw new NullPointerException("executor");
+        if (listener == null) throw new NullPointerException("listener");
+        synchronized (this) {
+            if (deviceIdChangeListeners == null) deviceIdChangeListeners = new java.util.ArrayList<java.util.function.IntConsumer>();
+            if (!deviceIdChangeListeners.contains(listener)) deviceIdChangeListeners.add(listener);
+        }
+    }
+    public void unregisterDeviceIdChangeListener(java.util.function.IntConsumer listener) {
+        if (listener == null) throw new NullPointerException("listener");
+        synchronized (this) {
+            if (deviceIdChangeListeners != null) deviceIdChangeListeners.remove(listener);
+        }
+    }
+    public Context createDeviceContext(int deviceId) {
+        if (deviceId < 0) throw new IllegalArgumentException("Invalid device ID: " + deviceId);
+        if (deviceId == getDeviceId()) return this;
+        final int id = deviceId;
+        return new ContextWrapper(this) {
+            @Override public int getDeviceId() { return id; }
+        };
+    }
+    public android.view.Display getDisplay() {
+        android.content.res.Resources res = getResources();
+        return res != null ? android.view.Display.shirazForResources(res) : null;
+    }
+    public Context createDisplayContext(final android.view.Display display) {
+        if (display == null) throw new NullPointerException("display");
+        return new ContextWrapper(this) {
+            @Override public android.view.Display getDisplay() { return display; }
+            @Override public boolean isUiContext() { return false; }
+        };
+    }
+    public Context createWindowContext(int type, android.os.Bundle options) {
+        return createWindowContext(getDisplay(), type, options);
+    }
+    public Context createWindowContext(final android.view.Display display, int type, android.os.Bundle options) {
+        if (display == null) throw new NullPointerException("display");
+        return new ContextWrapper(this) {
+            @Override public android.view.Display getDisplay() { return display; }
+            @Override public boolean isUiContext() { return true; }
+        };
+    }
+    public boolean isUiContext() { return false; }
     public String getOpPackageName() { return getPackageName(); }
     public android.os.Looper getMainLooper() { return android.os.Looper.getMainLooper(); }
     public static final int RECEIVER_VISIBLE_TO_INSTANT_APPS = 1, RECEIVER_EXPORTED = 2, RECEIVER_NOT_EXPORTED = 4;
     protected shiraz.runtime.ActivityLaunchQueue shirazActivityLaunches(){throw new UnsupportedOperationException("Activity launch sessions are unavailable");}
     public void startActivity(Intent intent){startActivity(intent,null);}
     public void startActivity(Intent intent,android.os.Bundle options){throw new UnsupportedOperationException("Activity launch from a non-activity context requires task support");}
+    public void startActivities(Intent[] intents){startActivities(intents,null);}
+    public void startActivities(Intent[] intents,android.os.Bundle options){
+        if(intents==null)throw new NullPointerException("intents");
+        for(int i=0;i<intents.length;i++)startActivity(intents[i],options);
+    }
     protected shiraz.runtime.HostServices shirazServices(){throw new UnsupportedOperationException("Service sessions are not available in this context");}
-    public static final int BIND_AUTO_CREATE=1,BIND_WAIVE_PRIORITY=32,BIND_IMPORTANT=64,BIND_ADJUST_WITH_ACTIVITY=128,BIND_INCLUDE_CAPABILITIES=4096;
+    public static final int BIND_AUTO_CREATE=1,BIND_DEBUG_UNBIND=2,BIND_NOT_FOREGROUND=4,BIND_ABOVE_CLIENT=8,BIND_ALLOW_OOM_MANAGEMENT=16,BIND_WAIVE_PRIORITY=32,BIND_IMPORTANT=64,BIND_ADJUST_WITH_ACTIVITY=128,BIND_NOT_PERCEPTIBLE=256,BIND_INCLUDE_CAPABILITIES=4096;
     public static final class BindServiceFlags {
         private final long mValue;
         private BindServiceFlags(long value){mValue=value;}
@@ -169,8 +227,11 @@ public abstract class Context {
         public long getValue(){return mValue;}
     }
     public boolean bindService(Intent intent,ServiceConnection connection,int flags){return shirazServices().bindUnavailable(intent,connection,flags,this);}
+    public boolean bindService(Intent intent,int flags,java.util.concurrent.Executor executor,ServiceConnection connection){return shirazServices().bindUnavailable(intent,flags,executor,connection,this);}
     public boolean bindService(Intent intent,ServiceConnection connection,BindServiceFlags flags){return bindService(intent,connection,(int)(flags==null?0L:flags.getValue()));}
-    public boolean bindService(Intent intent,BindServiceFlags flags,java.util.concurrent.Executor executor,ServiceConnection connection){return bindService(intent,connection,(int)(flags==null?0L:flags.getValue()));}
+    public boolean bindService(Intent intent,BindServiceFlags flags,java.util.concurrent.Executor executor,ServiceConnection connection){return shirazServices().bindUnavailable(intent,(int)(flags==null?0L:flags.getValue()),executor,connection,this);}
+    public boolean bindIsolatedService(Intent intent,int flags,String instanceName,java.util.concurrent.Executor executor,ServiceConnection connection){return shirazServices().bindIsolatedUnavailable(intent,flags,instanceName,executor,connection,this);}
+    public void updateServiceGroup(ServiceConnection connection,int group,int importance){shirazServices().updateServiceGroup(connection,group,importance);}
     public void unbindService(ServiceConnection connection){shirazServices().unbindUnavailable(connection);}
     public ComponentName startService(Intent intent){return shirazServices().start(intent);}
     public boolean stopService(Intent intent){return shirazServices().stop(intent);}

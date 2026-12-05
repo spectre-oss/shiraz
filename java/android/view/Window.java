@@ -122,8 +122,8 @@ public class Window {
  private OnRestrictedCaptionAreaChangedListener restrictedCaptionAreaListener;
  private TypedArray windowStyle;
  private int features=1,localFeatures=1,forcedWindowFlags,statusBarColor=0xff000000,navigationBarColor=0xff000000;
- private boolean installed,hasSoftInputModeFlag,sustainedPerformanceMode;
- private float desiredHdrHeadroom;
+ private boolean installed,hasSoftInputModeFlag,sustainedPerformanceMode,windowAnimationsDisabled,hasElevation;
+ private float desiredHdrHeadroom,elevation;
  private boolean frameRateBoostOnTouch=true,frameRatePowerSavingsBalanced=true;
  private MediaController mediaController;
  private int uiOptions,backgroundBlurRadius,decorCaptionShade=DECOR_CAPTION_SHADE_AUTO;
@@ -147,7 +147,8 @@ public class Window {
  public void setFlags(int flags,int mask){attributes.flags=(attributes.flags&~mask)|(flags&mask);forcedWindowFlags|=mask;attributesChanged();}
  public void addFlags(int flags){setFlags(flags,flags);}public void clearFlags(int flags){setFlags(0,flags);}
  public void setDimAmount(float amount){WindowManager.LayoutParams value=new WindowManager.LayoutParams(attributes);value.dimAmount=amount;setAttributes(value);}
- public void setWindowAnimations(int animations){attributes.windowAnimations=animations;attributesChanged();}
+ public void setWindowAnimations(int animations){windowAnimationsDisabled=animations==0;attributes.windowAnimations=animations;attributesChanged();}
+ public boolean shirazHasWindowAnimationsDisabled(){return windowAnimationsDisabled;}
  public void setFormat(int format){attributes.format=format==0?android.graphics.PixelFormat.OPAQUE:format;attributesChanged();}
  public void setType(int type){attributes.type=type;attributesChanged();}
  public void setWindowManager(WindowManager wm,IBinder appToken,String appName){setWindowManager(wm,appToken,appName,false);}
@@ -211,7 +212,7 @@ public class Window {
  public void closeAllPanels(){if(options!=null)closePanel(FEATURE_OPTIONS_PANEL);}
  public boolean performContextMenuIdentifierAction(int id,int flags){return false;}
  public void onConfigurationChanged(Configuration newConfig){if(decor!=null)decor.dispatchConfigurationChanged(newConfig);}
- public void setElevation(float elevation){if(decor!=null)decor.setElevation(elevation);}
+ public void setElevation(float elevation){this.elevation=elevation;hasElevation=true;if(decor!=null)decor.setElevation(elevation);}
  public void setClipToOutline(boolean clipToOutline){if(decor!=null)decor.setClipToOutline(clipToOutline);}
  public void setBackgroundBlurRadius(int blurRadius){backgroundBlurRadius=blurRadius;}
  public void setFeatureDrawableResource(int featureId,int resId){}
@@ -321,7 +322,7 @@ public class Window {
  public void setNavigationBarDividerColor(int color){navigationBarDividerColor=color;}
  public int getNavigationBarDividerColor(){return navigationBarDividerColor;}
  public View getDecorView(){
-  if(decor==null){decor=new FrameLayout(context){@Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(callback!=null&&!destroyed)callback.onWindowFocusChanged(focused);}};decor.setLayoutDirection(View.LAYOUT_DIRECTION_LOCALE);content=new FrameLayout(context);content.setId(16908290);decor.addView(content,new FrameLayout.LayoutParams(-1,-1));installActionBar();if(background==null)background=themeBackground();if(background!=null)decor.setBackground(background);if(rootListener!=null)rootListener.run();}return decor;
+  if(decor==null){decor=new FrameLayout(context){@Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(callback!=null&&!destroyed)callback.onWindowFocusChanged(focused);}};decor.setLayoutDirection(View.LAYOUT_DIRECTION_LOCALE);content=new FrameLayout(context);content.setId(16908290);decor.addView(content,new FrameLayout.LayoutParams(-1,-1));installActionBar();if(background==null)background=themeBackground();if(background!=null)decor.setBackground(background);if(!hasElevation){try{TypedArray a=context.obtainStyledAttributes(new int[]{0x01010490});try{if(a.hasValue(0)){float elev=a.getDimension(0,0f);if(Float.isFinite(elev)&&elev>=0f&&elev<=8192f)elevation=elev;}}finally{a.recycle();}}catch(RuntimeException ignored){}hasElevation=true;}if(elevation!=0f)decor.setElevation(elevation);if(rootListener!=null)rootListener.run();}return decor;
  }
  public View peekDecorView(){return decor;}
  public LayoutInflater getLayoutInflater(){return LayoutInflater.from(context);}

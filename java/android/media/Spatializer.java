@@ -56,6 +56,10 @@ public class Spatializer {
         return SPATIALIZER_IMMERSIVE_LEVEL_NONE;
     }
 
+    public java.util.List<Integer> getSpatializedChannelMasks() {
+        return java.util.Collections.emptyList();
+    }
+
     public boolean canBeSpatialized(AudioAttributes attributes, AudioFormat format) {
         Objects.requireNonNull(attributes, "attributes");
         Objects.requireNonNull(format, "format");

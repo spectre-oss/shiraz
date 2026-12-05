@@ -2,6 +2,12 @@
 #include "shiraz/native_window.h"
 #include "shiraz/hardware_buffer.h"
 #include <unistd.h>
+#if defined(__linux__)
+#include <dirent.h>
+#include <algorithm>
+#include <fstream>
+#include <thread>
+#endif
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -649,7 +655,13 @@ void traceSwap(std::chrono::steady_clock::time_point started) {
     swaps = 0;
     readback = 0;
 }
+#if defined(__linux__)
+#include "linux/gpu_boost.inc"
+#endif
 EGLBoolean swapBuffers(EGLDisplay display, EGLSurface surface) {
+#if defined(__linux__)
+    gpu_boost::onSwap();
+#endif
 #if defined(__APPLE__)
     {
         int result = darwinSwap(surface);

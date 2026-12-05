@@ -253,6 +253,10 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     try:
+        if args.command in ('daemon', 'run', 'install-app', 'launch-app'):
+            from .nix_env import ensure_nix_runtime_env
+
+            ensure_nix_runtime_env()
         if args.command == 'daemon':
             from .spectre_daemon import ShirazDaemon
 

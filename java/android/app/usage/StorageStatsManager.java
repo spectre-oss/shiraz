@@ -25,4 +25,14 @@ public final class StorageStatsManager {
     public boolean isQuotaSupported(UUID uuid) throws IOException {volume(uuid);return false;}
     public long getTotalBytes(UUID uuid) throws IOException {return volume(uuid).getTotalSpace();}
     public long getFreeBytes(UUID uuid) throws IOException {return volume(uuid).getUsableSpace();}
+    public StorageStats queryStatsForPackage(UUID storageUuid, String packageName, android.os.UserHandle user) throws IOException {
+        volume(storageUuid);
+        Objects.requireNonNull(packageName, "packageName");
+        Objects.requireNonNull(user, "user");
+        return new StorageStats();
+    }
+    public StorageStats queryStatsForUid(UUID storageUuid, int uid) throws IOException {
+        volume(storageUuid);
+        return new StorageStats();
+    }
 }

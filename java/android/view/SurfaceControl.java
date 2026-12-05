@@ -139,6 +139,14 @@ public final class SurfaceControl implements Parcelable {
         return mValid && mHandle != 0L;
     }
 
+    public int shirazWidth() {
+        return mWidth;
+    }
+
+    public int shirazHeight() {
+        return mHeight;
+    }
+
     @Override
     public String toString() {
         return "Surface(name=" + mName + ")/@0x" + Long.toHexString(mHandle);

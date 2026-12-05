@@ -15,8 +15,10 @@ public final class ServiceRunner {
  private static void validateDeclaration(Properties metadata,String pkg,String component,String process,boolean receiver){
   String kind=receiver?"receiver":"service";
   boolean declared=false;int count=Integer.parseInt(metadata.getProperty(kind+".count","0"));if(count<0||count>(receiver?256:512))throw new IllegalArgumentException("Service declaration limit");
-  for(int i=0;i<count;i++)if(component.equals(metadata.getProperty(kind+"."+i+".name"))){String key=kind+"."+i+".";String expected=metadata.getProperty(key+"process",pkg);if(expected.startsWith(":"))expected=pkg+expected;
-   if(!expected.equals(process)||!"false".equals(metadata.getProperty(key+"isolated","false"))||"false".equals(metadata.getProperty(key+"enabled")))throw new SecurityException("Unsupported service process declaration");declared=true;break;}
+  for(int i=0;i<count;i++)if(component.equals(metadata.getProperty(kind+"."+i+".name"))){String key=kind+"."+i+".";
+   boolean isolated=!receiver&&HostServices.parseFlag(metadata.getProperty(key+"isolated","false"),false);
+   String expected=HostServices.resolveServiceProcessName(pkg,component,metadata.getProperty(key+"process",pkg),isolated);
+   if(!expected.equals(process)||"false".equals(metadata.getProperty(key+"enabled")))throw new SecurityException("Unsupported service process declaration");declared=true;break;}
   if(!declared)throw new SecurityException("Undeclared service process");
  }
  private static void runService(String[] supplied,boolean receiver,boolean job)throws Exception{
