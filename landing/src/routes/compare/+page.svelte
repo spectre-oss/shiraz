@@ -104,7 +104,7 @@
         'EGL/GLES + Skia Ganesh + bundled libvulkan.so/.dll (VK_KHR_android_surface swapchain, AHB, and real-ICD PackageManager probe); zero-copy GBM/DMA-BUF swapchain & vsync choreographer on Linux; zero-copy IOSurface swapchain, MTLSharedEvent fences, 120 Hz CVDisplayLink vsync & pinned MoltenVK v1.4.2 live Metal Vulkan 1.4.357 on Apple M2 Pro (host/guest thunks + Java PackageManager level=1) on macOS; DXGI shared buffers, DwmFlush & Per-Monitor V2 DPI/ANGLE-D3D11 wiring on Windows. End-to-end Vulkan games remain unverified.',
         'warn'
       ],
-      window: ['SDL2 across Linux (Wayland & X11), macOS Cocoa (Retina, Cmd shortcuts, live resize) and Windows Win32 (Per-Monitor V2 DPI, IME, clipboard, Precision Touchpad). Any desktop, no GTK.', 'good'],
+      window: ['SDL2 across Linux (Wayland & X11), macOS Cocoa (Retina, Cmd shortcuts, live resize, GameController/CoreHaptics/ForceFeedback) and Windows Win32 (Per-Monitor V2 DPI, IME, clipboard, Precision Touchpad), with full gamepads, View.requestPointerCapture(), controller rumble, and 48-axis MotionEvent support. Any desktop, no GTK.', 'good'],
       binder: ['None needed — no kernel binder module or root container.', 'good'],
       webview: ['Embedded pure-Java HTML5 DOM, CSS selectors, interactive contentEditable editing, Selection/Range, execCommand, MutationObserver, timers, DOM storage, step-budgeted JS evaluator & @JavascriptInterface bridge; not a full Blink/V8 layout engine yet.', 'warn'],
       isolation: [

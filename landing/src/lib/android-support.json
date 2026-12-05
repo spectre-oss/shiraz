@@ -18,7 +18,7 @@
       "scope": "Shared framework",
       "status": "Partial",
       "verification": "App and component tests",
-      "notes": "Layouts, widgets, transitions, property animations, accessibility nodes, IME sessions, pointer input and resizing are exercised; complex custom app flows still expose gaps.",
+      "notes": "Layouts, widgets, transitions, property animations, accessibility nodes, IME sessions, pointer/touch input, resizing, full SDL2 gamepads/joysticks (D-Pad hats, analog triggers, dual-motor rumble via InputDevice.getVibrator()), View.requestPointerCapture() (SOURCE_MOUSE_RELATIVE), non-left mouse buttons (SOURCE_MOUSE), and 48-axis MotionEvent.PointerCoords are exercised; complex custom app flows still expose gaps.",
       "evidence": "docs/tested.md"
     },
     {
@@ -117,7 +117,7 @@
       "scope": "Linux and macOS ARM64",
       "status": "Partial",
       "verification": "Native unit tests and nm audit",
-      "notes": "All 15 tracked Android API 35 NDK shared libraries (887/887 cataloged C symbols across libandroid, libjnigraphics, libmediandk, libsync, libOpenSLES, libaaudio, liblog, libicu, libamidi, libcamera2ndk, libOpenMAXAL, libbinder_ndk, libneuralnetworks, libvulkan and libnativewindow) build and pass native behavioral tests, including VK_KHR_android_surface ANativeWindow swapchain, AHardwareBuffer memory bridges, pinned MoltenVK v1.4.2 live Metal Vulkan 1.4.357 on Apple M2 Pro (host libvulkan.so, Darwin guest AAPCS64 thunks, and Java PackageManager level=1), and AppImage/Flatpak bundling; live Vulkan game rendering remains unverified and physical Camera2 hardware capture remains host-dependent.",
+      "notes": "All 15 tracked Android API 35 NDK shared libraries (887/887 cataloged C symbols across libandroid, libjnigraphics, libmediandk, libsync, libOpenSLES, libaaudio, liblog, libicu, libamidi, libcamera2ndk, libOpenMAXAL, libbinder_ndk, libneuralnetworks, libvulkan and libnativewindow) build and pass native behavioral tests, including extended AInputEvent joystick & relative-mouse axes (shiraz_input_queue_push_motion_axes), VK_KHR_android_surface ANativeWindow swapchain, AHardwareBuffer memory bridges, pinned MoltenVK v1.4.2 live Metal Vulkan 1.4.357 on Apple M2 Pro (host libvulkan.so, Darwin guest AAPCS64 thunks, and Java PackageManager level=1), and AppImage/Flatpak bundling; live Vulkan game rendering remains unverified and physical Camera2 hardware capture remains host-dependent.",
       "evidence": "docs/ndk_final_goal.md"
     },
     {
