@@ -116,8 +116,8 @@
       "name": "Abra-Ca Bubble",
       "framework": "Godot",
       "status": "Blocked",
-      "observed": "The ARM64 build reaches an interactive Vulkan requirements warning.",
-      "limitations": "Host libvulkan.so/.dll, Darwin guest libvulkan.so, pinned in-tree MoltenVK v1.4.2 (live Vulkan 1.4.357 on Apple M2 Pro with PackageManager level=1), and real-ICD Vulkan feature probing are wired, but live Vulkan game rendering inside Abra-Ca Bubble remains unverified.",
+      "observed": "The ARM64 build reaches an interactive Vulkan requirements warning on Linux Digitalis and reaches System.loadLibrary(\"godot_android\") with 0 unresolved Vulkan symbols on Apple Silicon MoltenVK.",
+      "limitations": "Host libvulkan.so/.dll (GPU swapchain present/resize & Vulkan 1.1/Surface2), audited 370-entry Darwin guest libvulkan.so, and pinned in-tree MoltenVK v1.4.2 host + guest ELF GPU triangle rendering (Apple M2 Pro, PackageManager level=1) are verified, while GGJ2025.apk on Apple Silicon stops at System.loadLibrary(\"godot_android\") on 71 non-Vulkan guest symbols (50 GLES 3.0, 19 Bionic/libc/libm/wchar/_l, 2 AAsset_*).",
       "source": "experiments/godot/ABRA_CA_BUBBLE.md"
     },
     {

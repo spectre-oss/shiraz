@@ -115,7 +115,7 @@ Difficulty: **L** low, **M** medium, **H** high, **X** research-level.
 | [x] | System fonts | `native/win32/system_fonts.cpp` | DirectWrite `IDWriteFactory::GetSystemFontCollection` + `IDWriteLocalFontFileLoader::GetFilePathFromKey` enumerating `%WINDIR%\Fonts` | M |
 | [x] | Open URL / external apps | `java/shiraz/runtime/ExternalLauncher.java`, `HostOs.java` | `rundll32.exe url.dll,FileProtocolHandler <url>` on Windows (`HostOs.windows()`), `NUL` redirect, drops `LD_*`/`DYLD_*` | L |
 | [x] | Connectivity | `native/win32/platform_services.cpp`, `HostConnectivity.java` | `GetAdaptersAddresses` native probe (`shiraz_win32_connectivity_summary`, verified in `windows-latest` CI) + `HostConnectivity.windowsActiveNetwork()` (`NetworkInterface`) | L |
-| [~] | Document picker | `HostContentPicker.java` | WinForms `OpenFileDialog` via `powershell.exe -STA` (`HostOs.windows()`) + `HostOs.nullDevice()` | L |
+| [x] | Document picker | `java/shiraz/runtime/HostContentPicker.java`, `tests/java/HostOsCrossPlatformSmoke.java`, `scripts/run_host_os_smoke.py` | WinForms `OpenFileDialog` via `powershell.exe -NoProfile -STA` (`HostOs.windows()`) + `HostOs.nullDevice()`, `Intent.createChooser` unwrap, and temp-file `Uri` selection verified in `windows-latest` CI (`scripts/run_host_os_smoke.py`) | L |
 | [x] | App storage | `src/shiraz/platform_paths.py`, `tests/test_platform_paths.py` | `%LOCALAPPDATA%\Shiraz\<package>`, `%LOCALAPPDATA%\Shiraz\Cache\<package>`, `%APPDATA%\Shiraz` | L |
 | [x] | Keystore | `native/win32/platform_services.cpp`, `HostKeyStoreProvider.java` | Software keystore + Windows DPAPI (`CryptProtectData`/`CryptUnprotectData`, `CRYPTPROTECT_UI_FORBIDDEN`) native backend (verified in `windows-latest` CI) | M |
 

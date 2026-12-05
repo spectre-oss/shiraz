@@ -76,3 +76,16 @@ ART home, bridge, loader, compiler, and host library directories; see the script
 **Startup blocked; no game scene or gameplay verified.** Further acceptance
 requires engine loading, rendering, and an actual puzzle interaction. No APK
 modification or synthetic replacement scene is used.
+
+## Apple Silicon MoltenVK retest (2026-12-05)
+
+Tested unchanged `GGJ2025.apk` (`SHA-256 1af0c0e8b15fb9ec608119aff9c4612899410532b3b12382eb0458e07ed6e5ee`) on Apple Silicon macOS (`0.369.0`, `SHIRAZ_GUEST_LOADER=1`, pinned MoltenVK v1.4.2 `libMoltenVK.dylib`, default `seatbelt-app-sandbox`):
+
+1. `shiraz inspect` initially rejected `<uses-feature android:version="...">` because the APK stores `'1'` and `'4194307'` as binary AXML `TYPE_STRING` (`3`). Fixed `enum_value()` in `src/shiraz/manifest.py` to route `TYPE_STRING` values through its existing strict integer/enum parser (covered by `tests/test_manifest.py`).
+2. `shiraz run` passed ART setup, `ContentProvider`, and `GodotApp` startup until `ActivityTasks.launch` rejected `launchMode="singleInstancePerTask"` (`4`). Added `mode == 4` isolated-task support in `java/shiraz/runtime/ActivityTasks.java` (covered by `ActivityLifecycleSmoke` on OpenJDK and ART).
+3. On re-run, `GodotApp.onCreate` → `GodotFragment.performEngineInitialization` → `GodotLib.<clinit>` → `System.loadLibrary("godot_android")` executed and resolved **all Vulkan imports** (0 unresolved `vk*` symbols against Shiraz's 370-entry dynamic / 39 static guest Vulkan thunk table), then stopped cleanly at `SHIRAZ_GUEST_LOAD_FAILED reason=unresolved guest symbols: 71` across `libgodot_android.so` and `libc++_shared.so`:
+   - 50 OpenGL ES 3.0 functions (`glDrawArraysInstanced`, `glUniform1uiv`, `glTexImage3D`, `glGetUniformBlockIndex`, etc.) linked eagerly in `DT_NEEDED` even when running on Vulkan;
+   - 2 NDK asset functions (`AAsset_getLength`, `AAsset_seek`);
+   - 19 Bionic `libc`/`libm`/`pthread`/wide-char/POSIX locale `_l` functions (`nextafter`, `setbuf`, `ilogb`, `pthread_gettid_np`, `if_nametoindex`, `mkstemp`, `pclose`, `popen`, `mkfifo`, `ldexpf`, `wcscpy`, `asinf`, `wmemcpy`, `wmemset`, `isdigit_l`, `islower_l`, `isupper_l`, `isxdigit_l`, `tolower_l`, `toupper_l`).
+
+**Startup still blocked at native library symbol resolution; no game scene or gameplay verified yet.** Supporting these 71 non-Vulkan guest symbols is tracked for the next compatibility wave.
