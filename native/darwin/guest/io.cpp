@@ -21,6 +21,9 @@
 #include <sys/time.h>
 #include <sys/types.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include "shiraz/darwin/guest/procfs.hpp"
+#endif
 #ifdef SHIRAZ_OUTER_SANDBOX_PROBE
 #include <dlfcn.h>
 #include <libproc.h>
@@ -831,6 +834,14 @@ class FileState {
             return -1;
         if (maps_ && path && strnlen(path, 4096) < 4096 && !std::strcmp(path, "/proc/self/maps"))
             return process_maps_open(maps_, native);
+#if defined(__APPLE__)
+        if (path && strnlen(path, 4096) < 4096) {
+            if (!std::strcmp(path, "/proc/cpuinfo"))
+                return process_maps_open(&format_proc_cpuinfo, native);
+            if (!std::strcmp(path, "/proc/meminfo"))
+                return process_maps_open(&format_proc_meminfo, native);
+        }
+#endif
         int node = sysfs_node(relative ? fd : b::kAT_FDCWD, path);
         if (node < 0)
             return -1;
@@ -880,7 +891,17 @@ class FileState {
         if (process_file_stat(fd, process_stat, process_result))
             return process_result < 0 ? -1 : stat_result(process_stat, output);
         struct stat host;
+#if defined(__APPLE__)
+        if (::fstat(fd, &host) == -1)
+            return -1;
+        // XNU POSIX shared memory (shm_open / memfd_create) leaves S_IFMT == 0;
+        // report S_IFREG so Linux callers treating memfd as a regular file work.
+        if ((host.st_mode & S_IFMT) == 0 && (host.st_mode & 07777u) != 0)
+            host.st_mode |= S_IFREG;
+        return stat_result(host, output);
+#else
         return ::fstat(fd, &host) == -1 ? -1 : stat_result(host, output);
+#endif
     }
     int stat_at(int fd, const char* path, void* output, int flags) {
 #ifdef SHIRAZ_OUTER_SANDBOX_PROBE
@@ -1100,6 +1121,10 @@ class FileState {
         return ::link(old, path);
     }
     ssize_t readlink(const char* path, char* output, size_t size) {
+#if defined(__APPLE__)
+        if (is_proc_self_exe(path))
+            return read_proc_self_exe(output, size);
+#endif
         if (!path_ok(path))
             return -1;
         return ::readlink(path, output, size);

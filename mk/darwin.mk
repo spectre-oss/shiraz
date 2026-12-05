@@ -1080,8 +1080,11 @@ $(MACOS_OUT)/m5/io.o: $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACO
 $(MACOS_GUEST_DEP_DIR)/link-io.o: tests/darwin/guest/deps/link-io.S
 	mkdir -p $(dir $@)
 	xcrun clang --target=aarch64-linux-android24 -c $< -o $@
-$(MACOS_GUEST_DEP_DIR)/libc-link.so: $(MACOS_GUEST_DEP_DIR)/link-io.o $(MACOS_GUEST_DEP_DIR)/link-stdio.o $(MACOS_GUEST_DEP_DIR)/link-scalar.o $(MACOS_GUEST_DEP_DIR)/link-locale.o $(MACOS_GUEST_DEP_DIR)/link-process.o
-	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined --version-script=tests/darwin/guest/deps/libc.map -soname libc.so $(MACOS_GUEST_DEP_DIR)/link-libc.o $(MACOS_GUEST_DEP_DIR)/link-io.o $(MACOS_GUEST_DEP_DIR)/link-stdio.o $(MACOS_GUEST_DEP_DIR)/link-scalar.o $(MACOS_GUEST_DEP_DIR)/link-locale.o $(MACOS_GUEST_DEP_DIR)/link-process.o -o $@
+$(MACOS_GUEST_DEP_DIR)/link-procfs.o: tests/darwin/guest/deps/link-procfs.S
+	mkdir -p $(dir $@)
+	xcrun clang --target=aarch64-linux-android24 -c $< -o $@
+$(MACOS_GUEST_DEP_DIR)/libc-link.so: $(MACOS_GUEST_DEP_DIR)/link-io.o $(MACOS_GUEST_DEP_DIR)/link-stdio.o $(MACOS_GUEST_DEP_DIR)/link-scalar.o $(MACOS_GUEST_DEP_DIR)/link-locale.o $(MACOS_GUEST_DEP_DIR)/link-process.o $(MACOS_GUEST_DEP_DIR)/link-procfs.o
+	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined --version-script=tests/darwin/guest/deps/libc.map -soname libc.so $(MACOS_GUEST_DEP_DIR)/link-libc.o $(MACOS_GUEST_DEP_DIR)/link-io.o $(MACOS_GUEST_DEP_DIR)/link-stdio.o $(MACOS_GUEST_DEP_DIR)/link-scalar.o $(MACOS_GUEST_DEP_DIR)/link-locale.o $(MACOS_GUEST_DEP_DIR)/link-process.o $(MACOS_GUEST_DEP_DIR)/link-procfs.o -o $@
 $(MACOS_GUEST_DEP_DIR)/io.o: tests/darwin/guest/deps/io.c $(MACOS_OUT)/m5/guest_io.hpp
 	mkdir -p $(dir $@)
 	xcrun clang --target=aarch64-linux-android24 -isystem .deps/bionic-headers/sysroot/include -ffreestanding -fPIC -fno-stack-protector -O2 -Wall -Wextra -Werror -c $< -o $@
@@ -1866,7 +1869,31 @@ macos-guest-check: macos-guest-process-check
 macos-guest-extra-services-sanitize-check: macos-guest-process-sanitize-check
 # This target is declared before IO variables above; retain explicit new
 # process integration dependencies so an existing JNI library rebuilds too.
-$(MACOS_OUT)/libshiraz-guest.so: native/darwin/guest/process.cpp include/shiraz/darwin/guest/process.hpp native/darwin/guest/memory.cpp
+$(MACOS_OUT)/libshiraz-guest.so: native/darwin/guest/process.cpp include/shiraz/darwin/guest/process.hpp native/darwin/guest/memory.cpp include/shiraz/darwin/guest/procfs.hpp
+
+$(MACOS_GUEST_DEP_DIR)/procfs_memfd.o: tests/darwin/guest/deps/procfs_memfd.c $(MACOS_OUT)/m5/guest_io.hpp
+	mkdir -p $(dir $@)
+	xcrun clang --target=aarch64-linux-android24 -isystem .deps/bionic-headers/sysroot/include -ffreestanding -fPIC -fno-stack-protector -O2 -Wall -Wextra -Werror -c $< -o $@
+.PHONY: macos-guest-procfs-memfd-fixture macos-guest-procfs-memfd-check macos-guest-procfs-memfd-sanitize-check
+macos-guest-procfs-memfd-fixture: $(MACOS_GUEST_DEP_DIR)/procfs_memfd.o $(MACOS_GUEST_DEP_DIR)/libc-link.so
+	$(MACOS_GUEST_LD) $(MACOS_GUEST_LD_FLAGS) --no-undefined -soname libprocfs_memfd.so $(MACOS_GUEST_DEP_DIR)/procfs_memfd.o -L$(MACOS_GUEST_DEP_DIR) -l:libc-link.so -o $(MACOS_GUEST_DEP_DIR)/libprocfs_memfd.so
+$(MACOS_OUT)/m5/procfs-memfd-probe: tests/darwin/guest/procfs_memfd_probe.cpp include/shiraz/darwin/guest/procfs.hpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror tests/darwin/guest/procfs_memfd_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) -lz $(MACOS_GUEST_ICU_LIBS) -o $@
+macos-guest-procfs-memfd-check: macos-guest-procfs-memfd-fixture $(MACOS_OUT)/m5/procfs-memfd-probe
+	$(MACOS_OUT)/m5/procfs-memfd-probe $(MACOS_GUEST_DEP_DIR)
+	cp $(MACOS_OUT)/m5/procfs-memfd-probe $(MACOS_OUT)/m5/procfs-memfd-probe-hardened.pending
+	mv $(MACOS_OUT)/m5/procfs-memfd-probe-hardened.pending $(MACOS_OUT)/m5/procfs-memfd-probe-hardened
+	codesign --force --sign - --options runtime --entitlements tests/darwin/guest/jit.entitlements $(MACOS_OUT)/m5/procfs-memfd-probe-hardened
+	codesign --verify --strict $(MACOS_OUT)/m5/procfs-memfd-probe-hardened
+	$(MACOS_OUT)/m5/procfs-memfd-probe-hardened $(MACOS_GUEST_DEP_DIR)
+$(MACOS_OUT)/m5/procfs-memfd-sanitized: tests/darwin/guest/procfs_memfd_probe.cpp include/shiraz/darwin/guest/procfs.hpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_IO_HEADERS) $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(MACOS_GUEST_CPPFLAGS) $(MACOS_GUEST_ICU_CFLAGS) -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/darwin/guest/procfs_memfd_probe.cpp $(MACOS_GUEST_IO_SOURCES) $(MACOS_GUEST_SOURCES) -lz $(MACOS_GUEST_ICU_LIBS) -o $@
+macos-guest-procfs-memfd-sanitize-check: macos-guest-procfs-memfd-fixture $(MACOS_OUT)/m5/procfs-memfd-sanitized
+	$(MACOS_OUT)/m5/procfs-memfd-sanitized $(MACOS_GUEST_DEP_DIR)
+macos-guest-check: macos-guest-procfs-memfd-check macos-guest-procfs-memfd-sanitize-check
+macos-guest-extra-services-sanitize-check: macos-guest-procfs-memfd-sanitize-check
 
 # IO lists are defined after the JNI target, so add binary128 rebuild inputs explicitly.
 $(MACOS_OUT)/libshiraz-guest.so: native/darwin/guest/quad.cpp include/shiraz/darwin/guest/quad.hpp native/darwin/guest/memory.cpp
