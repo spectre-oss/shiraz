@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-01",
+  "updated": "2026-12-05",
   "note": "Maintained subsystem notes describe bounded development support. Partial never means a whole subsystem is complete. Shared framework rows do not certify every host backend.",
   "areas": [
     {
@@ -126,7 +126,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "App and component tests",
-      "notes": "Opt-in guest loader (SHIRAZ_GUEST_LOADER=1) boots OsmAnd+ (7 native libs, 4,090 TPIDR rewrites, live Tehran vector maps, turn-by-turn pedestrian routing & 468 MB HTTPS downloads), F-Droid v2.0.2, Math (2 ARM64 libs), and Telegram (18 constructors, JNI_OnLoad), adds pinned MoltenVK v1.4.2 (unknown-layer guard, live Metal Vulkan 1.4.357 + Darwin guest libvulkan.so AAPCS64 thunks), 10-function __system_property_* layout, powl/sqrtl, dynamic library admission, and unified 16 KB page-size policy. M5 strict hardened-runtime signing gate and full syscall coverage remain open.",
+      "notes": "Opt-in guest loader (SHIRAZ_GUEST_LOADER=1) boots OsmAnd+ (7 native libs, 4,090 TPIDR rewrites, live Tehran vector maps, turn-by-turn pedestrian routing & 468 MB HTTPS downloads), F-Droid v2.0.2, Math (2 ARM64 libs), and Telegram (18 constructors, JNI_OnLoad), adds memfd_create, synthetic /proc/{self/maps,self/exe,cpuinfo,meminfo}, GDB/LLDB __jit_debug_register_code, complete 15-library guest NDK provider map (including libaaudio.so, libmediandk.so, libGLESv1_CM.so, libvulkan.so with MoltenVK v1.4.2), 10-function __system_property_* layout, powl/sqrtl, dynamic library admission, and unified 16 KB page-size policy. M5 strict hardened-runtime signing gate and full syscall coverage remain open.",
       "evidence": "docs/macos_final_goal.md"
     },
     {
