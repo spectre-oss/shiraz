@@ -289,7 +289,7 @@ def inspect_manifest(data):
         if raw is None:
             return default
         typed = typed_values.get((id(element), '{' + ANDROID + '}' + field))
-        if typed:
+        if typed and typed[0] != 3:
             if typed[0] not in (0x10, 0x11):
                 raise ManifestError('unsupported activity ' + field + ' type')
             value = typed[1]

@@ -14,6 +14,7 @@ def binary_fixture(
     themes=False,
     package_metadata=False,
     filter_priority=None,
+    feature_version=None,
 ):
     strings = [
         ANDROID,
@@ -57,7 +58,12 @@ def binary_fixture(
         'sharedUserLabel',
         'revisionCode',
         'installLocation',
+        'uses-feature',
+        'version',
+        'android.hardware.vulkan.version',
     ]
+    if isinstance(feature_version, str) and feature_version not in strings:
+        strings.append(feature_version)
 
     def index(value):
         return 0xFFFFFFFF if value is None else strings.index(value)
@@ -144,6 +150,17 @@ def binary_fixture(
             else []
         ),
         node('uses-sdk', [(ANDROID, 'minSdkVersion', 24)])
+        + (
+            node(
+                'uses-feature',
+                [
+                    (ANDROID, 'name', 'android.hardware.vulkan.version'),
+                    (ANDROID, 'version', feature_version),
+                ],
+            )
+            if feature_version is not None
+            else b''
+        )
         + node(
             'application',
             [(ANDROID, 'label', (1, 0x7F010001) if label_reference else '@0x7f010001')]
@@ -246,6 +263,23 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(manifest['configurations'][0]['reqTouchScreen'], 3)
         self.assertEqual(manifest['configurations'][0]['reqInputFeatures'], 1)
         self.assertEqual(manifest['configurations'][1]['reqGlEsVersion'], 0x30000)
+
+    def test_binary_feature_version_string_type(self):
+        for utf8 in (True, False):
+            parsed = inspect_manifest(binary_fixture(utf8, feature_version='4194307'))
+            self.assertEqual(
+                parsed['features'][0],
+                {
+                    'name': 'android.hardware.vulkan.version',
+                    'version': 4194307,
+                    'reqGlEsVersion': 0,
+                    'flags': 1,
+                },
+            )
+            with self.assertRaises(ManifestError):
+                inspect_manifest(binary_fixture(utf8, feature_version='bad_version'))
+            with self.assertRaises(ManifestError):
+                inspect_manifest(binary_fixture(utf8, feature_version=(4, 0x3FA00000)))
 
     def test_instrumentation_declarations(self):
         data = f'<manifest xmlns:android="{ANDROID}" package="test.app"><instrumentation android:name=".Runner" android:targetPackage="test.target" android:functionalTest="true"/><application/></manifest>'

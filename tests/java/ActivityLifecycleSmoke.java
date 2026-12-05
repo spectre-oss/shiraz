@@ -155,6 +155,11 @@ public final class ActivityLifecycleSmoke {
   check(tasks.current()==root&&tasks.taskCount()==1&&!root.isDestroyed(),"failed task did not restore caller");
   tasks.setVisible(false);tasks.launch(isolated,3);tasks.setVisible(true);TaskScreen last=(TaskScreen)tasks.current();
   root.finish();last.finish();tasks.finishTop();check(tasks.current()==null&&tasks.taskCount()==0,"covered finishing task retained");
+  Intent perTask=new Intent().setComponent(new ComponentName("sample","PerTask"));
+  tasks.launch(perTask,4);TaskScreen singlePerTask=(TaskScreen)tasks.current();check(tasks.taskCount()==1&&tasks.size()==1&&singlePerTask.isTaskRoot(),"singleInstancePerTask isolated root");
+  tasks.launch(perTask,4);check(tasks.current()==singlePerTask&&singlePerTask.intents==1,"singleInstancePerTask reused");
+  tasks.launch(isolated,3);TaskScreen single2=(TaskScreen)tasks.current();check(tasks.taskCount()==2&&single2!=singlePerTask,"singleInstance separates from singleInstancePerTask");
+  single2.finish();check(tasks.finishTop()&&tasks.current()==singlePerTask&&tasks.taskCount()==1,"back returns to singleInstancePerTask task");
   tasks.close();tasks.close();check(destroyed[0]==made.size(),"task lifecycle cleanup count");
  }
  public static void main(String[] args)throws Exception {

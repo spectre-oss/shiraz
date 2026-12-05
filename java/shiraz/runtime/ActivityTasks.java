@@ -28,13 +28,13 @@ public final class ActivityTasks implements AutoCloseable {
     public void launch(Intent intent,int mode){
         java.util.Objects.requireNonNull(intent);enter();
         try{
-            if(mode<0||mode>3)throw new UnsupportedOperationException("Activity task launch mode "+mode);
-            if(mode==3&&intent.getComponent()==null)throw new IllegalArgumentException("Single-instance task requires a component");
+            if(mode<0||mode>4)throw new UnsupportedOperationException("Activity task launch mode "+mode);
+            if(mode>=3&&intent.getComponent()==null)throw new IllegalArgumentException("Single-instance task requires a component");
             Intent snapshot=intent.shirazBroadcastCopy();
-            String key=mode==3?snapshot.getComponent().flattenToString():null;
+            String key=mode>=3?(mode==4?"perTask:":"single:")+snapshot.getComponent().flattenToString():null;
             Task previous=top(),target=null;
             for(Task candidate:tasks)if(java.util.Objects.equals(candidate.component,key)){target=candidate;break;}
-            if(target==previous&&target!=null){target.stack.launch(snapshot,mode==3?2:mode);return;}
+            if(target==previous&&target!=null){target.stack.launch(snapshot,mode>=3?2:mode);return;}
             if((snapshot.getFlags()&Intent.FLAG_ACTIVITY_FORWARD_RESULT)!=0)throw new UnsupportedOperationException("Cross-task result forwarding is not implemented");
             boolean fresh=target==null;
             if(fresh){if(tasks.size()>=16)throw new IllegalStateException("Activity task limit");target=new Task(key,new ActivityStack(factory,activation));}
@@ -42,7 +42,7 @@ public final class ActivityTasks implements AutoCloseable {
                 if(previous!=null)previous.stack.setVisible(false);
                 // Start or deliver while hidden, then activate only the destination task.
                 target.stack.setVisible(false);
-                target.stack.launch(snapshot,mode==3?2:mode);
+                target.stack.launch(snapshot,mode>=3?2:mode);
                 target.stack.setVisible(visible);
             }catch(RuntimeException|Error failure){
                 try{if(fresh)target.stack.close();else target.stack.setVisible(false);}catch(RuntimeException|Error cleanup){if(cleanup!=failure)failure.addSuppressed(cleanup);}
