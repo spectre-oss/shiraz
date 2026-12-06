@@ -103,6 +103,7 @@ trap pthread_condattr_getclock
 trap pthread_condattr_setpshared
 trap pthread_once
 trap clock_gettime
+trap clock_getres
 trap pthread_rwlock_init
 trap pthread_rwlock_destroy
 trap pthread_rwlock_rdlock
@@ -120,3 +121,7 @@ trap __cxa_thread_atexit_impl
 trap __stack_chk_fail
 trap realloc
 trap abort
+trap mkfifo
+trap mkstemp
+trap pthread_gettid_np
+trap if_nametoindex

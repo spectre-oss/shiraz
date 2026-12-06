@@ -341,6 +341,30 @@ srand:
 .type qsort, %function
 qsort:
  brk #0
+.global isdigit_l
+.type isdigit_l, %function
+isdigit_l:
+ brk #0
+.global islower_l
+.type islower_l, %function
+islower_l:
+ brk #0
+.global isupper_l
+.type isupper_l, %function
+isupper_l:
+ brk #0
+.global isxdigit_l
+.type isxdigit_l, %function
+isxdigit_l:
+ brk #0
+.global tolower_l
+.type tolower_l, %function
+tolower_l:
+ brk #0
+.global toupper_l
+.type toupper_l, %function
+toupper_l:
+ brk #0
 .data
 .p2align 3
 .global __progname

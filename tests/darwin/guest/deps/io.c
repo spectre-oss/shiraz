@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -214,6 +215,14 @@ int run_io(const char* root) {
           S_ISDIR(relative.st_mode));
     CHECK(unlinkat(directory, "sub", AT_REMOVEDIR) == 0);
     CHECK(mkdir("empty", 0700) == 0 && rmdir("empty") == 0);
+    char temp_tmpl[] = "mkstemp-XXXXXX";
+    int temp_fd = mkstemp(temp_tmpl);
+    CHECK(temp_fd >= 0 && write(temp_fd, "t", 1) == 1 && close(temp_fd) == 0 &&
+          unlink(temp_tmpl) == 0);
+    CHECK(mkfifo("fifo-node", 0600) == 0);
+    struct stat fifo_stat = {0};
+    CHECK(lstat("fifo-node", &fifo_stat) == 0 && S_ISFIFO(fifo_stat.st_mode) &&
+          unlink("fifo-node") == 0);
     CHECK(mkdir("cwd", 0700) == 0 && chdir("cwd") == 0);
     int cwd_file = open("../renamed", O_RDONLY);
     CHECK(cwd_file >= 0 && close(cwd_file) == 0);

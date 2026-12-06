@@ -48,6 +48,20 @@ int run_sync(void) {
     struct timespec boot;
     CHECK(clock_gettime(CLOCK_BOOTTIME, &boot) == 0 && boot.tv_sec > 0 && boot.tv_nsec >= 0 &&
           boot.tv_nsec < 1000000000);
+    for (int i = 0; i < 5; ++i) {
+        static const clockid_t extra_clocks[] = {
+            CLOCK_MONOTONIC_RAW,      CLOCK_REALTIME_COARSE,   CLOCK_MONOTONIC_COARSE,
+            CLOCK_PROCESS_CPUTIME_ID, CLOCK_THREAD_CPUTIME_ID,
+        };
+        struct timespec sample = {-1, -1};
+        struct timespec res = {-1, -1};
+        CHECK(clock_gettime(extra_clocks[i], &sample) == 0 && sample.tv_sec >= 0 &&
+              sample.tv_nsec >= 0 && sample.tv_nsec < 1000000000);
+        CHECK(clock_getres(extra_clocks[i], &res) == 0 && res.tv_sec >= 0 && res.tv_nsec > 0 &&
+              res.tv_nsec < 1000000000);
+    }
+    errno = EDOM;
+    CHECK(clock_gettime((clockid_t)99, &boot) == -1 && errno == EINVAL);
     errno = EDOM;
     pthread_t threads[4];
     for (int i = 0; i < 4; ++i)
@@ -104,6 +118,7 @@ int run_sync(void) {
     CHECK(pthread_mutex_destroy(&mutex.value) == EBUSY);
     CHECK(pthread_condattr_init(&cattr.value) == 0);
     CHECK(pthread_condattr_setclock(&cattr.value, CLOCK_BOOTTIME) == EINVAL);
+    CHECK(pthread_condattr_setclock(&cattr.value, CLOCK_MONOTONIC_RAW) == EINVAL);
     CHECK(pthread_condattr_setclock(&cattr.value, CLOCK_MONOTONIC) == 0);
     clockid_t clock;
     CHECK(pthread_condattr_getclock(&cattr.value, &clock) == 0 && clock == CLOCK_MONOTONIC);

@@ -175,6 +175,8 @@ int run_threads(void) {
     } attribute;
     memset(&attribute, 0xa5, sizeof(attribute));
     errno = EDOM;
+    CHECK(pthread_gettid_np(call_self()) == syscall(__NR_gettid) &&
+          pthread_gettid_np((pthread_t)0xdead) == -1 && errno == EDOM);
     CHECK(pthread_attr_init(&attribute.value) == 0);
     CHECK(attribute.before == 0xa5a5a5a5a5a5a5a5ULL && attribute.after == 0xa5a5a5a5a5a5a5a5ULL);
     int state = -1;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #define _GNU_SOURCE 1
 #include <locale.h>
+#include <ctype.h>
 #include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -32,6 +33,13 @@ int run_locale(void) {
     CHECK(iswspace_l(0x00a0, c) && iswblank_l(0x00a0, utf8));
     CHECK(iswprint_l(0x1f600, c) && iswgraph_l(0x1f600, c) && !iswpunct_l(0x1f600, c));
     CHECK(iswcntrl_l(0x1f, c) && iswpunct_l('!', c) && iswxdigit_l('F', c));
+    CHECK(isdigit_l('7', c) && !isdigit_l('a', c));
+    CHECK(islower_l('z', utf8) && !islower_l('Z', utf8));
+    CHECK(isupper_l('Z', c) && !isupper_l('z', c));
+    CHECK(isxdigit_l('F', c) && isxdigit_l('a', utf8) && !isxdigit_l('g', c));
+    CHECK(tolower_l('Q', c) == 'q' && tolower_l('q', c) == 'q' && tolower_l('9', c) == '9');
+    CHECK(toupper_l('q', utf8) == 'Q' && toupper_l('Q', utf8) == 'Q' &&
+          toupper_l('9', utf8) == '9');
     CHECK(towupper_l(0x03b1, c) == 0x0391 && towlower_l(0x0391, utf8) == 0x03b1);
     CHECK(towlower_l(0xff21, c) == 0xff41);
     const wint_t invalid[] = {WEOF, 0x80000000u, 0x110000u};

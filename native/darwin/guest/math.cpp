@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "shiraz/darwin/guest/math.hpp"
+#include <climits>
 #include <cmath>
+static_assert(FP_ILOGB0 == INT_MIN && FP_ILOGBNAN == INT_MIN, "Bionic ilogb sentinel parity");
 namespace shiraz::guest {
 namespace {
 void guest_sincos(double value, double* sine, double* cosine) {
@@ -25,6 +27,7 @@ Provider math_provider() {
     FLOAT_UNARY(acosf);
     UNARY(acosh);
     UNARY(asin);
+    FLOAT_UNARY(asinf);
     UNARY(asinh);
     UNARY(atan);
     UNARY(atanh);
@@ -49,6 +52,7 @@ Provider math_provider() {
     UNARY(log10);
     UNARY(log2);
     FLOAT_UNARY(log2f);
+    BINARY(nextafter);
     FLOAT_BINARY(nextafterf);
     BINARY(pow);
     FLOAT_BINARY(powf);
@@ -86,9 +90,12 @@ Provider math_provider() {
     add("frexp", static_cast<double (*)(double, int*)>(&::frexp));
     add("frexpf", &::frexpf);
     add("scalbn", static_cast<double (*)(double, int)>(&::scalbn));
+    add("ldexp", static_cast<double (*)(double, int)>(&::ldexp));
+    add("ldexpf", static_cast<float (*)(float, int)>(&::ldexpf));
     add("modf", static_cast<double (*)(double, double*)>(&::modf));
     add("modff", &::modff);
     add("remquo", static_cast<double (*)(double, double, int*)>(&::remquo));
+    add("ilogb", static_cast<int (*)(double)>(&::ilogb));
     add("ilogbf", &::ilogbf);
     add("nan", &::nan);
     // These have no result; the explicit adapter preserves host errno and maps

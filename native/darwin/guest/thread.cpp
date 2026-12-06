@@ -614,6 +614,25 @@ class Threads : public std::enable_shared_from_this<Threads> {
         auto it = keys_.find(key);
         return it == keys_.end() ? nullptr : guest_thread_value(it->second);
     }
+    int get_tid(uintptr_t guest_handle) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto found = records_.find(guest_handle);
+        pthread_t host = nullptr;
+        if (found != records_.end()) {
+            if (found->second->finished)
+                return -1;
+            host = found->second->host;
+        } else if (guest_handle == current_guest_self()) {
+            host = pthread_self();
+        }
+        if (!host)
+            return -1;
+        uint64_t native = 0;
+        int tid = 0;
+        if (::pthread_threadid_np(host, &native) || ::shiraz_android_tid_for_native(native, &tid))
+            return -1;
+        return tid > 0 ? tid : -1;
+    }
 };
 template <typename R, typename... Args>
 ProviderExport method(const char* name, std::shared_ptr<Threads> state,
@@ -682,6 +701,14 @@ std::vector<ProviderExport> thread_exports(CodeValidator validate,
     });
     result.push_back({"tgkill", "LIBC", uintptr_t(signal), SymbolKind::Function,
                       "pthread/owned-thread-signal", false});
+    auto get_tid_code = closure([state](Capture& capture) {
+        CallCursor cursor(capture, Convention::Aapcs64);
+        uintptr_t guest_handle = cursor.read<uintptr_t>();
+        HostErrno preserve;
+        return_value(capture, state->get_tid(guest_handle));
+    });
+    result.push_back({"pthread_gettid_np", "LIBC", uintptr_t(get_tid_code), SymbolKind::Function,
+                      "pthread/bionic-tid-np", false});
     return result;
 }
 } // namespace shiraz::guest

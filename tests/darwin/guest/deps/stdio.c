@@ -96,6 +96,20 @@ int run_stdio(void) {
     CHECK(fflush(0) == 0);
     errno = 0;
     CHECK(fclose(stderr) == EOF && errno == EOPNOTSUPP && fileno(stderr) == 2);
+    FILE* buffered = fopen("stdio-data", "r");
+    CHECK(buffered);
+    char io_buf[BUFSIZ] = {0};
+    setbuf(buffered, io_buf);
+    setbuf(stdout, 0);
+    CHECK(fread(buffer, 1, 6, buffered) == 6 && !memcmp(buffer, "hello\n", 6) &&
+          fclose(buffered) == 0);
+    FILE* pipe_stream = popen("printf piped", "re");
+    CHECK(pipe_stream && (fcntl(fileno(pipe_stream), F_GETFD) & FD_CLOEXEC));
+    char piped[16] = {0};
+    CHECK(fgets(piped, sizeof(piped), pipe_stream) == piped && !strcmp(piped, "piped"));
+    CHECK(pclose(pipe_stream) == 0);
+    errno = 0;
+    CHECK(!popen("echo bad", "rZ") && errno == EINVAL);
     int scan_result = run_stream_scan();
     if (scan_result)
         return scan_result;

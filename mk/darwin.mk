@@ -2967,18 +2967,22 @@ macos-android-bitmap-smoke: macos-framework $(MACOS_OUT)/libshiraz-test-android-
 $(MACOS_OUT)/m5/shared-page.o: tests/darwin/guest/shared_page_fixture.c
 	mkdir -p $(dir $@)
 	xcrun clang --target=aarch64-linux-android24 -ffreestanding -fPIC -fno-stack-protector -O2 -Wall -Wextra -Werror -c $< -o $@
+$(MACOS_OUT)/m5/relro-boundary.o: tests/darwin/guest/relro_boundary_fixture.c
+	mkdir -p $(dir $@)
+	xcrun clang --target=aarch64-linux-android24 -ffreestanding -fPIC -fno-stack-protector -O2 -Wall -Wextra -Werror -c $< -o $@
 $(MACOS_OUT)/m5/shared-page-probe: tests/darwin/guest/shared_page_probe.cpp $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
 	mkdir -p $(dir $@)
 	$(CXX) $(MACOS_GUEST_CPPFLAGS) -std=c++17 -O2 -g -Wall -Wextra -Werror $< $(MACOS_GUEST_SOURCES) -o $@
 .PHONY: macos-guest-shared-page-check
 macos-guest-check: macos-guest-shared-page-check
-macos-guest-shared-page-check: macos-guest-toolchain $(MACOS_OUT)/m5/shared-page.o $(MACOS_OUT)/m5/shared-page-probe
+macos-guest-shared-page-check: macos-guest-toolchain $(MACOS_OUT)/m5/shared-page.o $(MACOS_OUT)/m5/relro-boundary.o $(MACOS_OUT)/m5/shared-page-probe
 	.deps/guest-toolchain/bin/ld.lld -shared --hash-style=both --no-undefined -z now -z max-page-size=4096 -soname libshared-page.so $(MACOS_OUT)/m5/shared-page.o -o $(MACOS_OUT)/m5/shared-page.so
-	$(MACOS_OUT)/m5/shared-page-probe $(MACOS_OUT)/m5/shared-page.so
+	.deps/guest-toolchain/bin/ld.lld -shared --hash-style=both --no-undefined -z now -z max-page-size=4096 -soname librelro-boundary.so $(MACOS_OUT)/m5/relro-boundary.o -o $(MACOS_OUT)/m5/relro-boundary.so
+	$(MACOS_OUT)/m5/shared-page-probe $(MACOS_OUT)/m5/shared-page.so $(MACOS_OUT)/m5/relro-boundary.so
 	cp $(MACOS_OUT)/m5/shared-page-probe $(MACOS_OUT)/m5/shared-page-probe-hardened
 	codesign --force --sign - --options runtime --entitlements tests/darwin/guest/jit.entitlements $(MACOS_OUT)/m5/shared-page-probe-hardened
 	codesign --verify --strict $(MACOS_OUT)/m5/shared-page-probe-hardened
-	$(MACOS_OUT)/m5/shared-page-probe-hardened $(MACOS_OUT)/m5/shared-page.so
+	$(MACOS_OUT)/m5/shared-page-probe-hardened $(MACOS_OUT)/m5/shared-page.so $(MACOS_OUT)/m5/relro-boundary.so
 
 $(MACOS_OUT)/m5/indirect-probe: tests/darwin/guest/indirect_probe.cpp tests/darwin/guest/indirect_validator.S tests/darwin/guest/tpidr_probe.S $(MACOS_GUEST_SOURCES) $(MACOS_GUEST_HEADERS)
 	mkdir -p $(dir $@)

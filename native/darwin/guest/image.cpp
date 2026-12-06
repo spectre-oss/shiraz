@@ -225,18 +225,32 @@ void Image::seal() {
         i = end;
     }
     if (elf_.relro_size) {
-        uint64_t start = elf_.relro & ~(page - 1);
-        uint64_t finish = (elf_.relro + elf_.relro_size + page - 1) & ~(page - 1);
-        for (const auto& segment : elf_.segments) {
-            if (!(segment.flags & 2))
-                continue;
-            uint64_t a = std::max(start, segment.address);
-            uint64_t b = std::min(finish, segment.address + segment.memory_size);
-            if (a < b && (a < elf_.relro || b > elf_.relro + elf_.relro_size))
-                throw ElfError("guest RELRO shares a host page with mutable data");
-        }
+        const uint64_t relro_end = elf_.relro + elf_.relro_size;
+        const uint64_t start = elf_.relro & ~(page - 1);
+        const uint64_t finish = (relro_end + page - 1) & ~(page - 1);
         for (uint64_t address = start; address < finish; address += page) {
-            unsigned protection = flags.at((address - elf_.first_page) / page);
+            const unsigned protection = flags.at((address - elf_.first_page) / page);
+            bool shares_mutable = false;
+            for (const auto& segment : elf_.segments) {
+                if (!(segment.flags & 2))
+                    continue;
+                const uint64_t a = std::max(address, segment.address);
+                const uint64_t b = std::min(address + page, segment.address + segment.memory_size);
+                if (a < b && (a < elf_.relro || b > relro_end)) {
+                    shares_mutable = true;
+                    break;
+                }
+            }
+            if (shares_mutable) {
+                // Defense in depth matching elf.cpp: never allow mutable bytes
+                // on an executable page. For 4 KiB-aligned Android DSOs on 16 KiB
+                // host pages, a non-executable RELRO boundary page shared with
+                // mutable .data/.bss stays RW (Bionic 16 KiB compat) while all
+                // full RELRO-only 16 KiB pages are sealed PROT_READ.
+                if (protection & 1)
+                    throw ElfError("guest RELRO shares an executable host page with mutable data");
+                continue;
+            }
             // An executable page may contain RELRO only when the parser proved
             // that every writable byte on that shared page belongs to RELRO.
             if (protection & 1)

@@ -19,7 +19,7 @@ static uint64_t read(const std::vector<uint8_t>& b, size_t p, unsigned n) {
 }
 int main(int argc, char** argv) {
     try {
-        require(argc == 2, "fixture required");
+        require(argc == 2 || argc == 3, "fixture required");
         std::ifstream f(argv[1], std::ios::binary | std::ios::ate);
         auto size = f.tellg();
         require(bool(f) && size > 0 && size < (1 << 20), "fixture size");
@@ -75,8 +75,47 @@ int main(int argc, char** argv) {
         require(waitpid(child, &status, 0) == child, "waitpid");
         require(WIFSIGNALED(status) && (WTERMSIG(status) == SIGBUS || WTERMSIG(status) == SIGSEGV),
                 "RELRO write must fault");
+        if (argc == 3) {
+            std::ifstream bf(argv[2], std::ios::binary | std::ios::ate);
+            auto bsize = bf.tellg();
+            require(bool(bf) && bsize > 0 && bsize < (1 << 20), "boundary fixture size");
+            std::vector<uint8_t> bbytes(static_cast<size_t>(bsize));
+            bf.seekg(0);
+            require(bool(bf.read(reinterpret_cast<char*>(bbytes.data()), bsize)),
+                    "boundary fixture read");
+            auto belf = parse_elf(bbytes, 16384);
+            const uint64_t relro_end = belf.relro + belf.relro_size;
+            require(belf.relro_size >= 16384 && (relro_end % 16384) != 0,
+                    "expected multi-page RELRO ending mid-16 KiB host page");
+            const uint64_t boundary_page = relro_end & ~16383ULL;
+            bool rw_shares_boundary = false;
+            for (const auto& segment : belf.segments) {
+                if ((segment.flags & 2) && segment.address + segment.memory_size > relro_end &&
+                    segment.address < boundary_page + 16384) {
+                    rw_shares_boundary = true;
+                }
+            }
+            require(rw_shares_boundary, "expected mutable data on non-exec RELRO boundary page");
+            Image bimage(bbytes);
+            auto bread = reinterpret_cast<long (*)(unsigned)>(bimage.symbol("boundary_read_ptrs"));
+            auto binc = reinterpret_cast<long (*)()>(bimage.symbol("boundary_increment"));
+            require(bread && binc && bread(0) == 14 && binc() == 8 && bread(2048) == 16,
+                    "16 KiB RELRO boundary mutable data must stay writable");
+            pid_t bchild = fork();
+            require(bchild >= 0, "fork boundary");
+            if (!bchild) {
+                const uint64_t full_ro_page = (belf.relro + 16383ULL) & ~16383ULL;
+                *reinterpret_cast<volatile unsigned char*>(bimage.load_bias() + full_ro_page) = 0;
+                _exit(0);
+            }
+            int bstatus = 0;
+            require(waitpid(bchild, &bstatus, 0) == bchild, "waitpid boundary");
+            require(WIFSIGNALED(bstatus) &&
+                        (WTERMSIG(bstatus) == SIGBUS || WTERMSIG(bstatus) == SIGSEGV),
+                    "full RELRO-only 16 KiB page write must still fault");
+        }
         std::cout << "M5_SHARED_PAGE_PASS code=1 relocation=1 mutable_data=1 relro_write_fault=1 "
-                     "mutable_code_rejected=1\n";
+                     "mutable_code_rejected=1 relro_boundary_16k=1\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

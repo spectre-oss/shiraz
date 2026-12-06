@@ -32,6 +32,10 @@ int main(int argc, char** argv) {
     require(loader.symbol(gles, #NAME).found, "required observed GLES import " #NAME);
 #include "shiraz/darwin/guest/guestegl_required.inc"
 #undef GUEST_GL_REQUIRED
+        for (const char* gles3_name :
+             {"glIsEnabled", "glBlendFuncSeparate", "glBlitFramebuffer", "glDrawArraysInstanced",
+              "glTexImage3D", "glUniform1uiv", "glGetInteger64v", "glGetStringi"})
+            require(loader.symbol(gles, gles3_name).found, "required GLES3 export");
         uintptr_t procedures[3]{};
         errno = ELOOP;
         auto result = invoke(reinterpret_cast<void*>(loader.symbol(module, "run_guestegl").address),

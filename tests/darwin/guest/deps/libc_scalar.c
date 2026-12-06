@@ -48,6 +48,14 @@ int scalar_wide(void) {
         return 1;
     if (wmemmove(buffer, text, 4) != buffer || wmemcmp(buffer, text, 4))
         return 2;
+    wchar_t copy[4] = {0}, filled[4] = {0};
+    if (wcscpy(copy, text) != copy || wmemcmp(copy, text, 4))
+        return 10;
+    if (wmemset(filled, 0x627u, 3) != filled || filled[0] != 0x627u || filled[2] != 0x627u ||
+        filled[3] != 0)
+        return 11;
+    if (wmemcpy(filled, text, 4) != filled || wmemcmp(filled, text, 4))
+        return 12;
     if (wcstol(L" -42!", &end, 10) != -42 || *end != L'!' || wcstoul(L"ff!", &end, 16) != 255 ||
         *end != L'!' || wcstoll(L"-9223372036854775807", &end, 10) != -9223372036854775807LL ||
         *end || wcstoull(L"18446744073709551615", &end, 10) != ULLONG_MAX || *end ||

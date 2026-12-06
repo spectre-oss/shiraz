@@ -978,6 +978,16 @@ class FileState {
             return -1;
         return ::mkdir(path, permissions(mode));
     }
+    int mkfifo(const char* path, uint32_t mode) {
+        if (!path_ok(path))
+            return -1;
+        return ::mkfifo(path, permissions(mode));
+    }
+    int mkstemp(char* tmpl) {
+        if (!path_ok(tmpl))
+            return -1;
+        return ::mkstemp(tmpl);
+    }
     int mkdir_at(int fd, const char* path, uint32_t mode) {
         if (reject_sysfs_mutation(fd, path))
             return -1;
@@ -1583,6 +1593,8 @@ std::vector<ProviderExport> file_exports(MapsStream::Factory maps) {
     method("faccessat", &FileState::access_at);
     method("mkdir", &FileState::mkdir);
     method("mkdirat", &FileState::mkdir_at);
+    method("mkfifo", &FileState::mkfifo);
+    method("mkstemp", &FileState::mkstemp);
     method("rmdir", &FileState::rmdir);
     method("unlink", &FileState::unlink);
     method("unlinkat", &FileState::unlink_at);

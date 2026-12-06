@@ -30,17 +30,29 @@ int host_type(int type) {
         return PTHREAD_MUTEX_ERRORCHECK;
     throw Failure{EINVAL};
 }
-clockid_t host_clock(int clock, bool readable_boottime = false) {
+clockid_t host_clock(int clock, bool readable_only = false) {
     if (clock == b::kCLOCK_REALTIME)
         return CLOCK_REALTIME;
     // Darwin CLOCK_MONOTONIC is calendar time minus boot time (includes sleep).
     // Linux MONOTONIC deadlines use the awake uptime domain instead.
     if (clock == b::kCLOCK_MONOTONIC)
         return CLOCK_UPTIME_RAW;
-    // Linux BOOTTIME includes suspended time; Darwin MONOTONIC has that epoch.
-    // It is readable but is not a valid pthread condition-variable clock.
-    if (readable_boottime && clock == b::kCLOCK_BOOTTIME)
-        return CLOCK_MONOTONIC;
+    if (readable_only) {
+        // Linux BOOTTIME includes suspended time; Darwin MONOTONIC has that epoch.
+        // These clocks are readable via clock_gettime/clock_getres, not condvar/nanosleep.
+        if (clock == b::kCLOCK_BOOTTIME)
+            return CLOCK_MONOTONIC;
+        if (clock == b::kCLOCK_MONOTONIC_RAW)
+            return CLOCK_UPTIME_RAW;
+        if (clock == b::kCLOCK_MONOTONIC_COARSE)
+            return CLOCK_UPTIME_RAW_APPROX;
+        if (clock == b::kCLOCK_REALTIME_COARSE)
+            return CLOCK_REALTIME;
+        if (clock == b::kCLOCK_PROCESS_CPUTIME_ID)
+            return CLOCK_PROCESS_CPUTIME_ID;
+        if (clock == b::kCLOCK_THREAD_CPUTIME_ID)
+            return CLOCK_THREAD_CPUTIME_ID;
+    }
     throw Failure{EINVAL};
 }
 int initial(const void* address, size_t size) {

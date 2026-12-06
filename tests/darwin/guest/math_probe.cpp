@@ -61,6 +61,20 @@ int main() {
         // Do not invent an errno value when the host implementation leaves it zero.
         call("cos", {Argument::real(0.)});
         require(errno == EBUSY, "success host errno preservation");
+        float asin_half;
+        std::memcpy(&asin_half, call("asinf", {Argument::real(0.5f)}).result_vectors[0],
+                    sizeof(asin_half));
+        require(std::fabs(asin_half - std::asin(0.5f)) < 1e-5f, "asinf scalar result");
+        require(call("nextafter", {Argument::real(1.), Argument::real(2.)}).double_result() > 1.,
+                "nextafter binary result");
+        require(int(call("ilogb", {Argument::real(8.)}).result_integers[0]) == 3,
+                "ilogb double exponent");
+        float ldexp_val;
+        std::memcpy(&ldexp_val,
+                    call("ldexpf", {Argument::real(3.f), Argument::integer(4, ArgumentType::Int32)})
+                        .result_vectors[0],
+                    sizeof(ldexp_val));
+        require(ldexp_val == 48.f, "ldexpf scalar result");
         for (const auto& symbol : provider.exports)
             require(symbol.name != "log2l", "binary128 must not bind Darwin double");
         std::printf("M5_MATH_PASS exports=%zu scalar=1 float=1 outputs=1 signed_zero=1 domain=1 "

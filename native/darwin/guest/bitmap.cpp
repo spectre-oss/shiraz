@@ -3,8 +3,13 @@
 #include "shiraz/android_bitmap.h"
 #include "shiraz/native_window.h"
 #include "shiraz/darwin/guest/looper.hpp"
+#include <cstdio>
 #include <dlfcn.h>
 #include <iterator>
+#include <unistd.h>
+
+static_assert(sizeof(off_t) == 8 && SEEK_SET == 0 && SEEK_CUR == 1 && SEEK_END == 2,
+              "AAsset off_t/SEEK ABI requires 64-bit off_t and standard whence constants");
 namespace shiraz::guest {
 Provider android_provider(const std::filesystem::path& directory, UnwrapEnvironment unwrap,
                           std::function<bool(const void*)> validate,
@@ -63,8 +68,14 @@ Provider android_provider(const std::filesystem::path& directory, UnwrapEnvironm
     add("ANativeWindow_unlockAndPost", static_cast<int32_t (*)(ANativeWindow*)>(nullptr));
     add("AAssetManager_open", static_cast<void* (*)(void*, const char*, int)>(nullptr), true);
     add("AAsset_getBuffer", static_cast<const void* (*)(void*)>(nullptr), true);
+    add("AAsset_getLength", static_cast<off_t (*)(void*)>(nullptr), true);
     add("AAsset_getLength64", static_cast<int64_t (*)(void*)>(nullptr), true);
+    add("AAsset_getRemainingLength", static_cast<off_t (*)(void*)>(nullptr), true);
+    add("AAsset_getRemainingLength64", static_cast<int64_t (*)(void*)>(nullptr), true);
+    add("AAsset_isAllocated", static_cast<int (*)(void*)>(nullptr), true);
     add("AAsset_read", static_cast<int (*)(void*, void*, size_t)>(nullptr), true);
+    add("AAsset_seek", static_cast<off_t (*)(void*, off_t, int)>(nullptr), true);
+    add("AAsset_seek64", static_cast<int64_t (*)(void*, int64_t, int)>(nullptr), true);
     add("AAsset_close", static_cast<void (*)(void*)>(nullptr), true);
     add("ATrace_beginSection", static_cast<void (*)(const char*)>(nullptr));
     add("ATrace_endSection", static_cast<void (*)()>(nullptr));

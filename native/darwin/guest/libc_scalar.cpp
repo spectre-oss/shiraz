@@ -264,6 +264,27 @@ uint32_t* wide_memory_move(uint32_t* destination, const uint32_t* source, size_t
     }
     return static_cast<uint32_t*>(std::memmove(destination, source, count * sizeof(uint32_t)));
 }
+uint32_t* wide_copy(uint32_t* destination, const uint32_t* source) {
+    size_t i = 0;
+    do {
+        destination[i] = source[i];
+    } while (source[i++] != 0);
+    return destination;
+}
+uint32_t* wide_memory_copy(uint32_t* destination, const uint32_t* source, size_t count) {
+    if (count > SIZE_MAX / sizeof(uint32_t)) {
+        errno = EOVERFLOW;
+        return nullptr;
+    }
+    if (count)
+        std::memcpy(destination, source, count * sizeof(uint32_t));
+    return destination;
+}
+uint32_t* wide_memory_set(uint32_t* destination, uint32_t value, size_t count) {
+    for (size_t i = 0; i < count; ++i)
+        destination[i] = value;
+    return destination;
+}
 template <typename Result, typename Convert>
 Result wide_number(const uint32_t* text, uint32_t** end, Convert convert) {
     if (end)
@@ -455,9 +476,12 @@ std::vector<ProviderExport> libc_scalar_exports(CodeValidator validate) {
     add(&wide_length, "wcslen");
     add(&wide_find, "wcschr");
     add(&wide_compare, "wcscmp");
+    add(&wide_copy, "wcscpy");
     add(&wide_memory_find, "wmemchr");
+    add(&wide_memory_copy, "wmemcpy", ErrnoPolicy::Observe);
     add(&wide_memory_compare, "wmemcmp");
     add(&wide_memory_move, "wmemmove", ErrnoPolicy::Observe);
+    add(&wide_memory_set, "wmemset");
     add(&wide_long, "wcstol", ErrnoPolicy::Observe);
     add(&wide_ulong, "wcstoul", ErrnoPolicy::Observe);
     add(&wide_longlong, "wcstoll", ErrnoPolicy::Observe);

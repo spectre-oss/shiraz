@@ -37,9 +37,17 @@ wcschr:
 .type wcscmp, %function
 wcscmp:
  brk #0
+.global wcscpy
+.type wcscpy, %function
+wcscpy:
+ brk #0
 .global wmemchr
 .type wmemchr, %function
 wmemchr:
+ brk #0
+.global wmemcpy
+.type wmemcpy, %function
+wmemcpy:
  brk #0
 .global wmemcmp
 .type wmemcmp, %function
@@ -48,6 +56,10 @@ wmemcmp:
 .global wmemmove
 .type wmemmove, %function
 wmemmove:
+ brk #0
+.global wmemset
+.type wmemset, %function
+wmemset:
  brk #0
 .global wcstol
 .type wcstol, %function

@@ -31,6 +31,7 @@ struct alignas(void*) Token {
     unsigned char opaque[152]{};
 };
 static_assert(sizeof(Token) == 152 && alignof(Token) == 8);
+static_assert(BUFSIZ == 1024, "Bionic setbuf BUFSIZ parity");
 constexpr size_t maximum_identities = 4096;
 constexpr size_t maximum_transfer = size_t(256) << 20;
 int fail(int error) {
@@ -105,12 +106,16 @@ bool mode(const char* text, Mode& value) {
 }
 struct Stream {
     FILE* host;
-    bool owned, closed = false;
+    bool owned, closed = false, is_pipe = false;
     std::mutex mutex;
-    Stream(FILE* file, bool owner) : host(file), owned(owner) {}
+    Stream(FILE* file, bool owner, bool pipe = false) : host(file), owned(owner), is_pipe(pipe) {}
     ~Stream() {
-        if (owned && host && !closed)
-            ::fclose(host);
+        if (owned && host && !closed) {
+            if (is_pipe)
+                ::pclose(host);
+            else
+                ::fclose(host);
+        }
     }
 };
 class StdioState {
@@ -235,13 +240,94 @@ class StdioState {
         if (!stream->owned)
             return fail(EOPNOTSUPP);
         stream->closed = true;
-        int result = ::fclose(stream->host), error = errno;
+        int result = stream->is_pipe ? ::pclose(stream->host) : ::fclose(stream->host),
+            error = errno;
         {
             std::lock_guard<std::mutex> registry(mutex_);
             streams_.erase(identity);
         }
         errno = error;
         return result;
+    }
+    void* open_pipe(const char* command, const char* type) {
+        if (!command || !type) {
+            errno = EFAULT;
+            return nullptr;
+        }
+        if (strnlen(command, 65536) == 65536) {
+            errno = E2BIG;
+            return nullptr;
+        }
+        bool cloexec = false;
+        const char* host_type = nullptr;
+        if (!std::strcmp(type, "r"))
+            host_type = "r";
+        else if (!std::strcmp(type, "w"))
+            host_type = "w";
+        else if (!std::strcmp(type, "re")) {
+            host_type = "r";
+            cloexec = true;
+        } else if (!std::strcmp(type, "we")) {
+            host_type = "w";
+            cloexec = true;
+        } else {
+            errno = EINVAL;
+            return nullptr;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (identities_.size() == maximum_identities) {
+            errno = EMFILE;
+            return nullptr;
+        }
+        auto token = std::make_unique<Token>();
+        auto stream = std::make_shared<Stream>(nullptr, true, true);
+        FILE* file = ::popen(command, host_type);
+        if (!file)
+            return nullptr;
+        if (cloexec) {
+            int fd = ::fileno(file);
+            if (fd >= 0)
+                (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
+        }
+        stream->host = file;
+        void* identity = token.get();
+        identities_.push_back(std::move(token));
+        streams_.emplace(identity, std::move(stream));
+        return identity;
+    }
+    int close_pipe(void* identity) {
+        auto stream = find(identity);
+        if (!stream)
+            return -1;
+        std::lock_guard<std::mutex> lock(stream->mutex);
+        if (stream->closed)
+            return fail(EBADF);
+        if (!stream->owned || !stream->is_pipe)
+            return fail(EINVAL);
+        stream->closed = true;
+        int result = ::pclose(stream->host), error = errno;
+        {
+            std::lock_guard<std::mutex> registry(mutex_);
+            streams_.erase(identity);
+        }
+        errno = error;
+        return result;
+    }
+    void set_buf(void* identity, char* buffer) {
+        auto stream = find(identity);
+        if (!stream)
+            return;
+        std::lock_guard<std::mutex> lock(stream->mutex);
+        if (stream->closed) {
+            errno = EBADF;
+            return;
+        }
+        if (!buffer)
+            (void)::setvbuf(stream->host, nullptr, _IONBF, 0);
+        else if (stream->owned)
+            (void)::setvbuf(stream->host, buffer, _IOFBF, BUFSIZ);
+        else
+            (void)::setvbuf(stream->host, nullptr, _IOFBF, BUFSIZ);
     }
     int flush(void* identity) {
         if (identity)
@@ -559,6 +645,17 @@ std::vector<ProviderExport> stdio_exports() {
     add("fdopen", &StdioState::attach);
     add("fopen64", &StdioState::open);
     add("fclose", &StdioState::close);
+    add("popen", &StdioState::open_pipe);
+    add("pclose", &StdioState::close_pipe);
+    void* setbuf_code = closure([state](Capture& capture) {
+        CallCursor cursor(capture, Convention::Aapcs64);
+        void* identity = cursor.read<void*>();
+        char* buffer = cursor.read<char*>();
+        HostErrno preserve;
+        state->set_buf(identity, buffer);
+    });
+    result.push_back({"setbuf", "LIBC", reinterpret_cast<uintptr_t>(setbuf_code),
+                      SymbolKind::Function, "stdio/opaque-file/setbuf", false});
     add("fflush", &StdioState::flush);
     add("fread", &StdioState::read);
     add("fwrite", &StdioState::write);

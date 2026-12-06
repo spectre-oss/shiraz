@@ -205,3 +205,6 @@ format_declaration __vsnprintf_chk
 format_declaration __vsprintf_chk
 format_declaration __snprintf_chk
 format_declaration __sprintf_chk
+format_declaration setbuf
+format_declaration popen
+format_declaration pclose

@@ -28,6 +28,11 @@ int run_guestegl(uintptr_t* procedures) {
     LOAD(PFNGLREADPIXELSPROC, glReadPixels);
     LOAD(PFNGLGETERRORPROC, glGetError);
     LOAD(PFNGLFINISHPROC, glFinish);
+    LOAD(PFNGLISENABLEDPROC, glIsEnabled);
+    LOAD(PFNGLBLENDFUNCSEPARATEPROC, glBlendFuncSeparate);
+    LOAD(PFNGLBLENDEQUATIONPROC, glBlendEquation);
+    LOAD(PFNGLFRONTFACEPROC, glFrontFace);
+    LOAD(PFNGLSCISSORPROC, glScissor);
     if (eglGetProcAddress("system") || eglGetProcAddress("glDebugMessageCallback") ||
         eglGetProcAddress("eglCreatePlatformWindowSurface"))
         return __LINE__;
@@ -84,6 +89,12 @@ int run_guestegl(uintptr_t* procedures) {
     CHECK(glGetError() == GL_NO_ERROR);
     CHECK(pixel[0] >= 63 && pixel[0] <= 65 && pixel[1] >= 63 && pixel[1] <= 65 && pixel[2] >= 190 &&
           pixel[2] <= 192 && pixel[3] >= 127 && pixel[3] <= 129);
+    CHECK(glIsEnabled(GL_SCISSOR_TEST) == GL_FALSE);
+    glFrontFace(GL_CCW);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glScissor(0, 0, 8, 8);
+    CHECK(glGetError() == GL_NO_ERROR);
 done:
     if (initialized) {
         (void)eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
