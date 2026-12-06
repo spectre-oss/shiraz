@@ -11,9 +11,9 @@ public abstract class AbsSeekBar extends ProgressBar {
  private PorterDuff.Mode thumbTintMode;
  private int thumbOffset,keyProgressIncrement=1;
  private boolean splitTrack;
- public AbsSeekBar(Context context){super(context);}
- public AbsSeekBar(Context context,AttributeSet attrs){super(context,attrs);}
- public AbsSeekBar(Context context,AttributeSet attrs,int defStyleAttr){super(context,attrs,defStyleAttr);}
+ public AbsSeekBar(Context context){this(context,null);}
+ public AbsSeekBar(Context context,AttributeSet attrs){this(context,attrs,0);}
+ public AbsSeekBar(Context context,AttributeSet attrs,int defStyleAttr){this(context,attrs,defStyleAttr,0);}
  public AbsSeekBar(Context context,AttributeSet attrs,int defStyleAttr,int defStyleRes){super(context,attrs,defStyleAttr,defStyleRes);}
  public void setThumb(Drawable thumb){this.thumb=thumb;invalidate();}
  public Drawable getThumb(){return thumb;}

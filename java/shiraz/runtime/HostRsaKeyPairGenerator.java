@@ -16,6 +16,7 @@ public final class HostRsaKeyPairGenerator extends KeyPairGeneratorSpi {
 
     private KeyGenParameterSpec spec;
     private KeyPairGenerator delegate;
+    private DarwinRsaKeyPairGenerator darwinDelegate;
 
     @Override public void initialize(int size, SecureRandom random) {
         throw new InvalidParameterException("KeyGenParameterSpec required");
@@ -25,6 +26,7 @@ public final class HostRsaKeyPairGenerator extends KeyPairGeneratorSpi {
             throws InvalidAlgorithmParameterException {
         spec = null;
         delegate = null;
+        darwinDelegate = null;
         KeyGenParameterSpec next = HostKeyStoreProvider.requireSoftwareSpec(parameters);
         AlgorithmParameterSpec algorithm = next.getAlgorithmParameterSpec();
         if (algorithm != null && !(algorithm instanceof RSAKeyGenParameterSpec))
@@ -37,6 +39,15 @@ public final class HostRsaKeyPairGenerator extends KeyPairGeneratorSpi {
         if (size < 512 || size > 4096 || size % 8 != 0)
             throw new InvalidAlgorithmParameterException("RSA key size must be 512..4096 bits in multiples of eight");
         if (rsa == null) rsa = new RSAKeyGenParameterSpec(size, RSAKeyGenParameterSpec.F4);
+        if (HostOs.darwin()
+                && RSAKeyGenParameterSpec.F4.equals(rsa.getPublicExponent())
+                && HostTrustProvider.loadNativeIfAvailable()) {
+            DarwinRsaKeyPairGenerator nativeGen = new DarwinRsaKeyPairGenerator();
+            nativeGen.initialize(rsa, random == null ? new SecureRandom() : random);
+            darwinDelegate = nativeGen;
+            spec = next;
+            return;
+        }
         try {
             for (Provider provider : Security.getProviders()) {
                 if (provider.getName().equals("AndroidKeyStore")) continue;
@@ -55,7 +66,7 @@ public final class HostRsaKeyPairGenerator extends KeyPairGeneratorSpi {
     @Override public KeyPair generateKeyPair() {
         if (spec == null) throw new IllegalStateException("Generator not initialized");
         try {
-            KeyPair pair = delegate.generateKeyPair();
+            KeyPair pair = darwinDelegate != null ? darwinDelegate.generateKeyPair() : delegate.generateKeyPair();
             Certificate certificate = HostKeyStoreProvider.selfSignedCertificate(
                 pair, spec, "SHA256withRSA", SHA256_WITH_RSA_OID);
             HostKeyStoreProvider.savePair(spec.getKeystoreAlias(), pair.getPrivate(), certificate);

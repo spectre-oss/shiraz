@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package shiraz.runtime;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.security.*;
+import java.util.Arrays;
 import javax.net.ssl.*;
 import com.android.org.conscrypt.OpenSSLSocketFactoryImpl;
 
@@ -85,12 +90,111 @@ public final class HostTlsProvider extends Provider {
             trust=next;
         }
         protected SSLSocketFactory engineGetSocketFactory(){return new OpenSSLSocketFactoryImpl(delegate.getSocketFactory(),trust);}
-        protected SSLServerSocketFactory engineGetServerSocketFactory(){return delegate.getServerSocketFactory();}
+        protected SSLServerSocketFactory engineGetServerSocketFactory(){return new HostServerSocketFactory(delegate.getServerSocketFactory(),delegate.getSocketFactory(),delegate.getDefaultSSLParameters(),delegate.getSupportedSSLParameters());}
         protected SSLEngine engineCreateSSLEngine(){return new HostTlsEngine(delegate.createSSLEngine(),null,-1);}
         protected SSLEngine engineCreateSSLEngine(String host,int port){return new HostTlsEngine(delegate.createSSLEngine(host,port),host,port);}
         protected SSLSessionContext engineGetClientSessionContext(){return new NoResumptionContext(delegate.getClientSessionContext());}
         protected SSLSessionContext engineGetServerSessionContext(){return new NoResumptionContext(delegate.getServerSessionContext());}
         protected SSLParameters engineGetDefaultSSLParameters(){return delegate.getDefaultSSLParameters();}
         protected SSLParameters engineGetSupportedSSLParameters(){return delegate.getSupportedSSLParameters();}
+    }
+    /** Server factory creating sockets accepted with explicit IP string to avoid reverse-DNS stalls. */
+    private static final class HostServerSocketFactory extends SSLServerSocketFactory {
+        private final SSLServerSocketFactory serverDelegate;
+        private final SSLSocketFactory socketFactory;
+        private final SSLParameters defaultParams;
+        private final SSLParameters supportedParams;
+        HostServerSocketFactory(SSLServerSocketFactory serverDelegate,SSLSocketFactory socketFactory,SSLParameters defaultParams,SSLParameters supportedParams){
+            this.serverDelegate=serverDelegate;this.socketFactory=socketFactory;this.defaultParams=defaultParams;this.supportedParams=supportedParams;
+        }
+        public String[] getDefaultCipherSuites(){return serverDelegate.getDefaultCipherSuites();}
+        public String[] getSupportedCipherSuites(){return serverDelegate.getSupportedCipherSuites();}
+        public ServerSocket createServerSocket()throws IOException{return new HostServerSocket(socketFactory,defaultParams,supportedParams);}
+        public ServerSocket createServerSocket(int port)throws IOException{return new HostServerSocket(socketFactory,defaultParams,supportedParams,port);}
+        public ServerSocket createServerSocket(int port,int backlog)throws IOException{return new HostServerSocket(socketFactory,defaultParams,supportedParams,port,backlog);}
+        public ServerSocket createServerSocket(int port,int backlog,InetAddress address)throws IOException{return new HostServerSocket(socketFactory,defaultParams,supportedParams,port,backlog,address);}
+    }
+    /** Accept TCP sockets cleanly before wrapping with explicit host address (avoids Darwin mDNS stalls). */
+    private static final class HostServerSocket extends SSLServerSocket {
+        private final SSLSocketFactory socketFactory;
+        private final String[] supportedCiphers;
+        private final String[] supportedProtocols;
+        private String[] enabledCiphers;
+        private String[] enabledProtocols;
+        private boolean needClientAuth;
+        private boolean wantClientAuth;
+        private boolean useClientMode;
+        private boolean enableSessionCreation=true;
+        private boolean useCipherSuitesOrder;
+        HostServerSocket(SSLSocketFactory socketFactory,SSLParameters defaultParams,SSLParameters supportedParams)throws IOException{super();this.socketFactory=socketFactory;this.supportedCiphers=supportedParams.getCipherSuites();this.supportedProtocols=supportedParams.getProtocols();initDefaults(defaultParams);}
+        HostServerSocket(SSLSocketFactory socketFactory,SSLParameters defaultParams,SSLParameters supportedParams,int port)throws IOException{super(port);this.socketFactory=socketFactory;this.supportedCiphers=supportedParams.getCipherSuites();this.supportedProtocols=supportedParams.getProtocols();initDefaults(defaultParams);}
+        HostServerSocket(SSLSocketFactory socketFactory,SSLParameters defaultParams,SSLParameters supportedParams,int port,int backlog)throws IOException{super(port,backlog);this.socketFactory=socketFactory;this.supportedCiphers=supportedParams.getCipherSuites();this.supportedProtocols=supportedParams.getProtocols();initDefaults(defaultParams);}
+        HostServerSocket(SSLSocketFactory socketFactory,SSLParameters defaultParams,SSLParameters supportedParams,int port,int backlog,InetAddress address)throws IOException{super(port,backlog,address);this.socketFactory=socketFactory;this.supportedCiphers=supportedParams.getCipherSuites();this.supportedProtocols=supportedParams.getProtocols();initDefaults(defaultParams);}
+        private void initDefaults(SSLParameters defaultParams){
+            this.enabledCiphers=defaultParams.getCipherSuites();
+            this.enabledProtocols=defaultParams.getProtocols();
+            if(this.enabledCiphers==null||this.enabledCiphers.length==0)this.enabledCiphers=this.supportedCiphers.clone();
+            if(this.enabledProtocols==null||this.enabledProtocols.length==0)this.enabledProtocols=this.supportedProtocols.clone();
+            this.useCipherSuitesOrder=defaultParams.getUseCipherSuitesOrder();
+        }
+        private static String[] validate(String label,String[] requested,String[] supported){
+            if(requested==null)throw new IllegalArgumentException("input array is null");
+            if(requested.length==0)throw new IllegalArgumentException("input array has length zero");
+            java.util.List<String> allowed=Arrays.asList(supported);
+            for(String item:requested)if(!allowed.contains(item))throw new IllegalArgumentException("Unsupported "+label+": "+item);
+            return requested.clone();
+        }
+        public synchronized String[] getEnabledCipherSuites(){return enabledCiphers.clone();}
+        public synchronized void setEnabledCipherSuites(String[] suites){enabledCiphers=validate("cipher suite",suites,supportedCiphers);}
+        public String[] getSupportedCipherSuites(){return supportedCiphers.clone();}
+        public String[] getSupportedProtocols(){return supportedProtocols.clone();}
+        public synchronized String[] getEnabledProtocols(){return enabledProtocols.clone();}
+        public synchronized void setEnabledProtocols(String[] protocols){enabledProtocols=validate("protocol",protocols,supportedProtocols);}
+        public synchronized void setNeedClientAuth(boolean need){needClientAuth=need;if(need)wantClientAuth=false;}
+        public synchronized boolean getNeedClientAuth(){return needClientAuth;}
+        public synchronized void setWantClientAuth(boolean want){wantClientAuth=want;if(want)needClientAuth=false;}
+        public synchronized boolean getWantClientAuth(){return wantClientAuth;}
+        public synchronized void setUseClientMode(boolean mode){useClientMode=mode;}
+        public synchronized boolean getUseClientMode(){return useClientMode;}
+        public synchronized void setEnableSessionCreation(boolean flag){enableSessionCreation=flag;}
+        public synchronized boolean getEnableSessionCreation(){return enableSessionCreation;}
+        public synchronized SSLParameters getSSLParameters(){
+            SSLParameters params=new SSLParameters(enabledCiphers.clone(),enabledProtocols.clone());
+            if(needClientAuth)params.setNeedClientAuth(true);
+            else if(wantClientAuth)params.setWantClientAuth(true);
+            params.setUseCipherSuitesOrder(useCipherSuitesOrder);
+            return params;
+        }
+        public synchronized void setSSLParameters(SSLParameters params){
+            if(params==null)return;
+            if(params.getCipherSuites()!=null)setEnabledCipherSuites(params.getCipherSuites());
+            if(params.getProtocols()!=null)setEnabledProtocols(params.getProtocols());
+            if(params.getNeedClientAuth()){needClientAuth=true;wantClientAuth=false;}
+            else if(params.getWantClientAuth()){wantClientAuth=true;needClientAuth=false;}
+            else{needClientAuth=false;wantClientAuth=false;}
+            useCipherSuitesOrder=params.getUseCipherSuitesOrder();
+        }
+        public Socket accept()throws IOException{
+            Socket raw=new Socket();
+            implAccept(raw);
+            boolean ok=false;
+            try{
+                String peer=raw.getInetAddress()==null?null:raw.getInetAddress().getHostAddress();
+                SSLSocket secure=(SSLSocket)socketFactory.createSocket(raw,peer,raw.getPort(),true);
+                synchronized(this){
+                    secure.setUseClientMode(useClientMode);
+                    secure.setEnabledCipherSuites(enabledCiphers.clone());
+                    secure.setEnabledProtocols(enabledProtocols.clone());
+                    if(needClientAuth)secure.setNeedClientAuth(true);
+                    else if(wantClientAuth)secure.setWantClientAuth(true);
+                    secure.setEnableSessionCreation(enableSessionCreation);
+                    if(useCipherSuitesOrder){SSLParameters params=secure.getSSLParameters();params.setUseCipherSuitesOrder(true);secure.setSSLParameters(params);}
+                }
+                ok=true;
+                return secure;
+            }finally{
+                if(!ok){try{raw.close();}catch(IOException ignored){}}
+            }
+        }
     }
 }

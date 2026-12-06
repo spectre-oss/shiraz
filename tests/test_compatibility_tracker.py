@@ -93,3 +93,22 @@ class CompatibilityTrackerTests(unittest.TestCase):
             path.write_text(json.dumps(report))
             with self.assertRaisesRegex(ValueError, "definition mismatch"):
                 tracker.probe_snapshot(path, source)
+
+    def test_snapshot_accepts_explicit_live_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            report = self.fixture(source)
+            path = root / "report.json"
+            path.write_text(json.dumps(report))
+            result = tracker.probe_snapshot(
+                path,
+                source,
+                label="Live macOS ARM64 full-suite probe run",
+                host="Apple Silicon macOS",
+                note="All cases executed.",
+            )
+            self.assertEqual(result["label"], "Live macOS ARM64 full-suite probe run")
+            self.assertEqual(result["host"], "Apple Silicon macOS")
+            self.assertEqual(result["note"], "All cases executed.")

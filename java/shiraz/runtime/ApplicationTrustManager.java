@@ -18,7 +18,7 @@ public final class ApplicationTrustManager implements X509TrustManager {
         private final Peer previous=CURRENT.get();private final Thread owner=Thread.currentThread();
         private final String hostname;private CertificateException rejection;private boolean closed;
         private Peer(String host){hostname=host;CURRENT.set(this);}
-        public <T extends IOException> T explain(T error){if(rejection!=null)error.addSuppressed(rejection);return error;}
+        public <T extends IOException> T explain(T error){if(rejection!=null){if(error.getCause()==null){try{error.initCause(rejection);}catch(IllegalStateException ignored){error.addSuppressed(rejection);}}else if(error.getCause()!=rejection)error.addSuppressed(rejection);}return error;}
         public void close(){if(Thread.currentThread()!=owner||CURRENT.get()!=this&&!closed)throw new IllegalStateException("TLS peer scope ownership");if(closed)return;closed=true;if(previous==null)CURRENT.remove();else CURRENT.set(previous);}
     }
     public static Peer peer(String hostname){return new Peer(hostname);}

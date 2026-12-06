@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 public abstract class Context {
     public static final String ACCOUNT_SERVICE="account";
     public static final String NFC_SERVICE="nfc";
+    public static final String CAMERA_SERVICE="camera";
     public static final String VIBRATOR_SERVICE="vibrator";
     public static final String UI_MODE_SERVICE="uimode";
     public static final String AUDIO_SERVICE="audio",MEDIA_ROUTER_SERVICE="media_router";
@@ -111,6 +112,7 @@ public abstract class Context {
         if (serviceClass == android.net.wifi.WifiManager.class) return WIFI_SERVICE;
         if (serviceClass == android.net.ConnectivityManager.class) return CONNECTIVITY_SERVICE;
         if (serviceClass == android.hardware.SensorManager.class) return SENSOR_SERVICE;
+        if (serviceClass == android.hardware.camera2.CameraManager.class) return CAMERA_SERVICE;
         if (serviceClass == android.view.WindowManager.class) return WINDOW_SERVICE;
         if (serviceClass == android.content.ClipboardManager.class) return CLIPBOARD_SERVICE;
         if (serviceClass == android.telecom.TelecomManager.class) return TELECOM_SERVICE;

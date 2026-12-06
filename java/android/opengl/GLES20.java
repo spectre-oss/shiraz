@@ -44,6 +44,7 @@ public class GLES20 {
  public static native void glGenerateMipmap(int target);
  public static native int glGetError();
  public static native void glHint(int target,int mode);
+ public static native boolean glIsEnabled(int cap);
  public static native void glLineWidth(float width);
  public static native void glLinkProgram(int program);
  public static native void glPixelStorei(int name,int value);
@@ -90,6 +91,8 @@ public class GLES20 {
  public static void glGetShaderiv(int shader,int name,IntBuffer buffer){int[] values=ints(buffer,1,false);glGetShaderiv(shader,name,values,0);output(buffer,values);}
  public static native void glGetProgramiv(int program,int name,int[] values,int offset);
  public static void glGetProgramiv(int program,int name,IntBuffer buffer){int[] values=ints(buffer,name==0x8267?3:1,false);glGetProgramiv(program,name,values,0);output(buffer,values);}
+ public static native void glGetBufferParameteriv(int target,int pname,int[] params,int offset);
+ public static void glGetBufferParameteriv(int target,int pname,IntBuffer params){int[] values=ints(params,1,false);glGetBufferParameteriv(target,pname,values,0);output(params,values);}
  public static native void glBufferData(int target,int bytes,Buffer data,int usage);
  public static native void glBufferSubData(int target,int offset,int bytes,Buffer data);
  public static native void glTexImage2D(int target,int level,int internalFormat,int width,int height,int border,int format,int type,Buffer pixels);

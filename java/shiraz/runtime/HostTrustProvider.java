@@ -13,15 +13,34 @@ import javax.net.ssl.*;
  * Caller-supplied stores retain wolfJSSE behavior.
  */
 public final class HostTrustProvider extends Provider {
+    private static final Object DEFAULT_STORE_LOCK = new Object();
+    private static String cachedTrustKey;
+    private static KeyStore cachedDefaultStore;
+    private static boolean nativeLoaded;
+
     private HostTrustProvider() {
         super("ShirazTrust", 1.0, "Host OS public anchors with application PKIX trust");
         put("TrustManagerFactory.PKIX", Factory.class.getName());
         put("Alg.Alias.TrustManagerFactory.X509", "PKIX");
         put("Alg.Alias.TrustManagerFactory.SunX509", "PKIX");
+        if (HostOs.darwin()) {
+            put("KeyPairGenerator.RSA", DarwinRsaKeyPairGenerator.class.getName());
+        }
+    }
+    static synchronized boolean loadNativeIfAvailable() {
+        if (nativeLoaded) return true;
+        try {
+            System.loadLibrary("shiraz-trust");
+            nativeLoaded = true;
+            return true;
+        } catch (UnsatisfiedLinkError ignored) {
+            return false;
+        }
     }
     public static synchronized void install() {
         if (Security.getProvider("ShirazTrust") != null) return;
         System.loadLibrary("shiraz-trust");
+        nativeLoaded = true;
         Security.insertProviderAt(new HostTrustProvider(), 1);
     }
     public static synchronized boolean installIfAvailable() {
@@ -29,6 +48,7 @@ public final class HostTrustProvider extends Provider {
         if ("1".equals(System.getenv("SHIRAZ_DISABLE_HOST_TRUST"))) return false;
         try {
             System.loadLibrary("shiraz-trust");
+            nativeLoaded = true;
             Security.insertProviderAt(new HostTrustProvider(), 1);
             return true;
         } catch (UnsatisfiedLinkError ignored) {
@@ -36,6 +56,39 @@ public final class HostTrustProvider extends Provider {
         }
     }
     private static native byte[][] anchors() throws CertificateException;
+    static native byte[] generateRsaPrivateKeyPkcs8(int bits) throws GeneralSecurityException;
+
+    private static KeyStore defaultAnchorStore(String trustStoreProp, boolean bundledFallback)
+            throws Exception {
+        String key = String.valueOf(trustStoreProp) + '|' + bundledFallback;
+        synchronized (DEFAULT_STORE_LOCK) {
+            if (key.equals(cachedTrustKey) && cachedDefaultStore != null) {
+                return cachedDefaultStore;
+            }
+            byte[][] certificates = anchors();
+            KeyStore store = null;
+            if (certificates != null && certificates.length > 0) {
+                store = KeyStore.getInstance("BKS");
+                store.load(null, null);
+                CertificateFactory factory = CertificateFactory.getInstance("X.509");
+                for (int i = 0; i < certificates.length; i++) {
+                    store.setCertificateEntry(
+                            "system-" + i,
+                            factory.generateCertificate(new ByteArrayInputStream(certificates[i])));
+                }
+                if (bundledFallback && trustStoreProp != null) {
+                    mergeFallbackStore(store, trustStoreProp);
+                }
+            } else if (HostOs.darwin()) {
+                throw new KeyStoreException("macOS returned no system trust anchors");
+            }
+            if (store != null) {
+                cachedTrustKey = key;
+                cachedDefaultStore = store;
+            }
+            return store;
+        }
+    }
     private static void mergeFallbackStore(KeyStore target, String path) {
         if (path == null || path.isEmpty()) return;
         String type = System.getProperty("javax.net.ssl.trustStoreType", KeyStore.getDefaultType());
@@ -71,22 +124,7 @@ public final class HostTrustProvider extends Provider {
                 boolean bundledFallback = "true".equals(System.getProperty("shiraz.hostTrustStoreFallback"));
                 boolean useApplicationDefault = store == null && (trustStoreProp == null || bundledFallback);
                 if (useApplicationDefault) {
-                    byte[][] certificates = anchors();
-                    if (certificates != null && certificates.length > 0) {
-                        store = KeyStore.getInstance("BKS");
-                        store.load(null, null);
-                        CertificateFactory factory = CertificateFactory.getInstance("X.509");
-                        for (int i = 0; i < certificates.length; i++)
-                            store.setCertificateEntry("system-" + i,
-                                factory.generateCertificate(new ByteArrayInputStream(certificates[i])));
-                        if (bundledFallback && trustStoreProp != null) {
-                            mergeFallbackStore(store, trustStoreProp);
-                        }
-                    } else if (HostOs.darwin()) {
-                        throw new KeyStoreException("macOS returned no system trust anchors");
-                    }
-                    // On Linux without a host /etc/ssl CA bundle (e.g. minimal sandbox),
-                    // leave store=null so wolfJSSE falls back to javax.net.ssl.trustStore.
+                    store = defaultAnchorStore(trustStoreProp, bundledFallback);
                 }
                 TrustManagerFactory next = TrustManagerFactory.getInstance("PKIX", "wolfJSSE");
                 next.init(store);

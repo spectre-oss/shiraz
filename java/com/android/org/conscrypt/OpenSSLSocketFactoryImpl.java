@@ -15,6 +15,6 @@ public final class OpenSSLSocketFactoryImpl extends SSLSocketFactory {
     public Socket createSocket(Socket socket,String host,int port,boolean close)throws IOException{return wrap(delegate.createSocket(socket,host,port,close),host);}
     public Socket createSocket(String host,int port)throws IOException{return wrap(delegate.createSocket(host,port),host);}
     public Socket createSocket(String host,int port,InetAddress local,int localPort)throws IOException{return wrap(delegate.createSocket(host,port,local,localPort),host);}
-    public Socket createSocket(InetAddress host,int port)throws IOException{return wrap(delegate.createSocket(host,port),host.getHostAddress());}
-    public Socket createSocket(InetAddress host,int port,InetAddress local,int localPort)throws IOException{return wrap(delegate.createSocket(host,port,local,localPort),host.getHostAddress());}
+    public Socket createSocket(InetAddress host,int port)throws IOException{String peer=(host==null?InetAddress.getLoopbackAddress():host).getHostAddress();return wrap(delegate.createSocket(peer,port),peer);}
+    public Socket createSocket(InetAddress host,int port,InetAddress local,int localPort)throws IOException{String peer=(host==null?InetAddress.getLoopbackAddress():host).getHostAddress();return wrap(delegate.createSocket(peer,port,local,localPort),peer);}
 }

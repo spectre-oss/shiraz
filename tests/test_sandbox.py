@@ -289,6 +289,7 @@ class SandboxPolicyTest(unittest.TestCase):
             snap = root / 'snaps/final.ppm'
             pres_snap = root / 'pres/frame.ppm'
             samples_dir = root / 'samples'
+            local_sock_dir = root / 'local-sockets'
             samples_val = f'{samples_dir / "samples.txt"},full_every=10'
             package = 'org.shiraz.sample'
             paths = _sandbox_extra_rw_paths(
@@ -297,6 +298,7 @@ class SandboxPolicyTest(unittest.TestCase):
                 {
                     'SHIRAZ_PRESENT_SNAPSHOT': str(pres_snap),
                     'SHIRAZ_PRESENT_SAMPLES': samples_val,
+                    'SHIRAZ_LOCAL_SOCKET_DIR': str(local_sock_dir),
                 },
                 system='Darwin',
                 package=package,
@@ -305,6 +307,7 @@ class SandboxPolicyTest(unittest.TestCase):
             self.assertIn(str(snap.resolve().parent), paths)
             self.assertIn(str(pres_snap.resolve().parent), paths)
             self.assertIn(str(samples_dir.resolve()), paths)
+            self.assertIn(str(local_sock_dir.resolve()), paths)
             if sys.platform == 'darwin':
                 cache_root = Path(os.confstr(65538)).resolve()
                 identity = hashlib.sha256(package.encode('utf-8')).hexdigest()[:24]

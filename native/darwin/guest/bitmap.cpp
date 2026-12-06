@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "shiraz/darwin/guest/bitmap.hpp"
 #include "shiraz/android_bitmap.h"
+#include "shiraz/hardware_buffer.h"
 #include "shiraz/native_window.h"
 #include "shiraz/darwin/guest/looper.hpp"
 #include <cstdio>
@@ -10,6 +11,8 @@
 
 static_assert(sizeof(off_t) == 8 && SEEK_SET == 0 && SEEK_CUR == 1 && SEEK_END == 2,
               "AAsset off_t/SEEK ABI requires 64-bit off_t and standard whence constants");
+static_assert(sizeof(AHardwareBuffer_Desc) == 40 && alignof(AHardwareBuffer_Desc) == 8,
+              "AHardwareBuffer_Desc layout must match Android NDK ABI");
 namespace shiraz::guest {
 Provider android_provider(const std::filesystem::path& directory, UnwrapEnvironment unwrap,
                           std::function<bool(const void*)> validate,
@@ -79,6 +82,19 @@ Provider android_provider(const std::filesystem::path& directory, UnwrapEnvironm
     add("AAsset_close", static_cast<void (*)(void*)>(nullptr), true);
     add("ATrace_beginSection", static_cast<void (*)(const char*)>(nullptr));
     add("ATrace_endSection", static_cast<void (*)()>(nullptr));
+    add("ASharedMemory_create", static_cast<int (*)(const char*, size_t)>(nullptr));
+    add("ASharedMemory_getSize", static_cast<size_t (*)(int)>(nullptr));
+    add("ASharedMemory_setProt", static_cast<int (*)(int, int)>(nullptr));
+    add("AHardwareBuffer_allocate",
+        static_cast<int (*)(const AHardwareBuffer_Desc*, AHardwareBuffer**)>(nullptr));
+    add("AHardwareBuffer_acquire", static_cast<void (*)(AHardwareBuffer*)>(nullptr));
+    add("AHardwareBuffer_release", static_cast<void (*)(AHardwareBuffer*)>(nullptr));
+    add("AHardwareBuffer_describe",
+        static_cast<void (*)(const AHardwareBuffer*, AHardwareBuffer_Desc*)>(nullptr));
+    add("AHardwareBuffer_lock",
+        static_cast<int (*)(AHardwareBuffer*, uint64_t, int32_t, const ARect*, void**)>(nullptr));
+    add("AHardwareBuffer_unlock", static_cast<int (*)(AHardwareBuffer*, int32_t*)>(nullptr));
+    add("AHardwareBuffer_isSupported", static_cast<int (*)(const AHardwareBuffer_Desc*)>(nullptr));
     for (bool asset : {false, true}) {
         const char* name = asset ? "AAssetManager_fromJava" : "ANativeWindow_fromSurface";
         auto function = reinterpret_cast<void* (*)(JNIEnv*, jobject)>(

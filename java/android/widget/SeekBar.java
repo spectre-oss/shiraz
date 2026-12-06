@@ -9,9 +9,9 @@ public class SeekBar extends AbsSeekBar {
   void onStopTrackingTouch(SeekBar seekBar);
  }
  private OnSeekBarChangeListener changeListener;
- public SeekBar(Context context){super(context);}
- public SeekBar(Context context,AttributeSet attrs){super(context,attrs);}
- public SeekBar(Context context,AttributeSet attrs,int defStyleAttr){super(context,attrs,defStyleAttr);}
+ public SeekBar(Context context){this(context,null);}
+ public SeekBar(Context context,AttributeSet attrs){this(context,attrs,0x0101007b);}
+ public SeekBar(Context context,AttributeSet attrs,int defStyleAttr){this(context,attrs,defStyleAttr,0);}
  public SeekBar(Context context,AttributeSet attrs,int defStyleAttr,int defStyleRes){super(context,attrs,defStyleAttr,defStyleRes);}
  public void setOnSeekBarChangeListener(OnSeekBarChangeListener l){changeListener=l;}
  @Override public void setProgress(int progress){

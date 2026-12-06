@@ -80,31 +80,31 @@ def fingerprint(directory):
     return digest.hexdigest()
 
 
-def probe_snapshot(report_path, source):
+def probe_snapshot(report_path, source, *, label=None, host=None, note=None):
     report = load_report(report_path)
     cases = catalog(source / "catalog.json")
     if fingerprint(source) != report.get("suiteFingerprint") or len(cases) != report.get(
         "catalogSize"
     ):
         raise ValueError("Probe report does not match its exact source snapshot")
-    definitions = {case["id"]: case for case in cases}
+    rows = {}
     for key, result in report["results"].items():
-        case = definitions.get(key)
+        case = {c["id"]: c for c in cases}.get(key)
         if not case or any(
             result.get(field) != case[field] for field in ("expected", "mode", "category")
         ):
             raise ValueError("Probe result definition mismatch")
-    rows = {}
     for case in cases:
         counts = rows.setdefault(case["category"], dict.fromkeys(STATUSES, 0))
         counts[report["results"].get(case["id"], {}).get("status", "NOT_RUN")] += 1
     return {
-        "label": "Historical targeted network run",
+        "label": label or "Historical targeted network run",
         "suiteVersion": report["suiteVersion"],
         "suiteFingerprint": report["suiteFingerprint"],
         "catalogSize": len(cases),
-        "host": "Host platform not recorded in the exported report",
-        "note": "This older targeted run is not the current full suite. Unrun cases are not passes or skips.",
+        "host": host or "Host platform not recorded in the exported report",
+        "note": note
+        or "This older targeted run is not the current full suite. Unrun cases are not passes or skips.",
         "categories": [{"name": name, "counts": counts} for name, counts in sorted(rows.items())],
     }
 
@@ -182,6 +182,9 @@ def main():
     )
     parser.add_argument("--probe-report", type=Path)
     parser.add_argument("--probe-source", type=Path)
+    parser.add_argument("--probe-label")
+    parser.add_argument("--probe-host")
+    parser.add_argument("--probe-note")
     args = parser.parse_args()
     if bool(args.probe_report) != bool(args.probe_source):
         parser.error("--probe-report requires --probe-source, and vice versa")
@@ -223,7 +226,13 @@ def main():
             "total": len(cases),
             "categories": sorted(groups.values(), key=lambda row: row["name"]),
         },
-        "probeSnapshot": probe_snapshot(args.probe_report, args.probe_source)
+        "probeSnapshot": probe_snapshot(
+            args.probe_report,
+            args.probe_source,
+            label=args.probe_label,
+            host=args.probe_host,
+            note=args.probe_note,
+        )
         if args.probe_report
         else previous.get("probeSnapshot"),
     }

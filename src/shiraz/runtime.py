@@ -1308,7 +1308,9 @@ def launch_command(
     gc_args = []
     if environ.get('SHIRAZ_FAST_GC') == '1':
         heap_mb_raw = environ.get('SHIRAZ_ART_HEAP_MB', '512')
-        heap_mb = int(heap_mb_raw) if heap_mb_raw.isdigit() and 128 <= int(heap_mb_raw) <= 1024 else 512
+        heap_mb = (
+            int(heap_mb_raw) if heap_mb_raw.isdigit() and 128 <= int(heap_mb_raw) <= 1024 else 512
+        )
         init_mb_raw = environ.get('SHIRAZ_ART_INIT_HEAP_MB', '96')
         init_mb = int(init_mb_raw) if init_mb_raw.isdigit() else 96
         init_mb = max(16, min(heap_mb, init_mb))
@@ -1833,6 +1835,8 @@ def _sandbox_extra_rw_paths(work, snapshot, env, *, system, package=None):
         if sample_path:
             extra_rw.append(str(Path(sample_path).resolve().parent))
     if system == 'Darwin':
+        if local_socket_dir := env.get('SHIRAZ_LOCAL_SOCKET_DIR'):
+            extra_rw.append(str(Path(local_socket_dir).resolve()))
         fc_cache = (ROOT / '.local/var/cache/fontconfig').resolve()
         extra_rw.append(str(fc_cache))
         try:

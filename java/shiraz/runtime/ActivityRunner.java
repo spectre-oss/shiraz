@@ -48,10 +48,11 @@ public final class ActivityRunner {
         private android.app.DownloadManager downloads;
         private android.os.storage.StorageManager storageManager;
         private android.app.usage.StorageStatsManager storageStatsManager;
-        private static final java.util.Set<String> ABSENT_SERVICES = new java.util.HashSet<String>(java.util.Arrays.asList("phone", "wifip2p", "bluetooth", "vibrator", "vibrator_manager", "usb", "nfc", "camera", "keyguard", "power", "batterymanager", "storage", "uimode", "media_session", "media_router", "mediaprojection", "launcherapps", "restrictions", "servicediscovery", "wallpaper", "search", "textservices", "textclassification", "captioning", "input", "usagestats", "role", "print", "dropbox", "consumer_ir", "tv_input", "locale", PERSISTENT_DATA_BLOCK_SERVICE));
         private android.view.accessibility.AccessibilityManager accessibility;
         private android.app.NotificationManager notifications;
         private android.content.pm.ShortcutManager shortcuts;
+        private android.hardware.camera2.CameraManager cameraManager;
+        private static final java.util.Set<String> ABSENT_SERVICES = new java.util.HashSet<String>(java.util.Arrays.asList("phone", "wifip2p", "bluetooth", "vibrator", "vibrator_manager", "usb", "nfc", "keyguard", "power", "batterymanager", "storage", "uimode", "media_session", "media_router", "mediaprojection", "launcherapps", "restrictions", "servicediscovery", "wallpaper", "search", "textservices", "textclassification", "captioning", "input", "usagestats", "role", "print", "dropbox", "consumer_ir", "tv_input", "locale", PERSISTENT_DATA_BLOCK_SERVICE));
         private HostBroadcasts broadcasts;
         final HostServices services;
         private final ActivityLaunchQueue launches;
@@ -161,6 +162,12 @@ public final class ActivityRunner {
             if (SENSOR_SERVICE.equals(service)) {
                 if (sensors == null) sensors = new HostSensorManager();
                 return sensors;
+            }
+            if (CAMERA_SERVICE.equals(service)) {
+                if (cameraManager == null) {
+                    cameraManager = new android.hardware.camera2.CameraManager(this);
+                }
+                return cameraManager;
             }
             if (CLIPBOARD_SERVICE.equals(service)) {
                 if (clipboard == null) clipboard = new android.content.ClipboardManager();
