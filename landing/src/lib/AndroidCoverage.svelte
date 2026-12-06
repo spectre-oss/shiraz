@@ -122,8 +122,9 @@
     .sort((a, b) => b.total - a.total);
   const maxProbeCat = Math.max(...probeCatalogSorted.map(c => c.total));
   const snapshotPass = snapshot ? total('PASS') : 0;
+  const snapshotSkip = snapshot ? total('SKIPPED') : 0;
   const snapshotNotRun = snapshot ? total('NOT_RUN') : 0;
-  const snapshotOther = snapshot ? snapshot.catalogSize - snapshotPass - snapshotNotRun : 0;
+  const snapshotFail = snapshot ? total('FAIL') + total('UNSUPPORTED') + total('TIMEOUT') : 0;
 </script>
 
 <section id="android-tracker" class="android-coverage" aria-labelledby="android-coverage-title">
@@ -504,15 +505,16 @@
       <div
         class="stacked-bar"
         role="img"
-        aria-label={`Historical probe run: ${snapshotPass} PASS, ${snapshotNotRun} NOT RUN out of ${snapshot.catalogSize} assertions`}
+        aria-label={`${snapshot.label}: ${snapshotPass} PASS, ${snapshotSkip} SKIPPED, ${snapshotFail} FAIL, ${snapshotNotRun} NOT RUN out of ${snapshot.catalogSize} assertions`}
       >
         <span class="seg-verified" style:width={pct(snapshotPass, snapshot.catalogSize)}></span>
-        {#if snapshotOther > 0}<span class="seg-blocked" style:width={pct(snapshotOther, snapshot.catalogSize)}></span>{/if}
+        {#if snapshotSkip > 0}<span class="seg-partial" style:width={pct(snapshotSkip, snapshot.catalogSize)}></span>{/if}
+        {#if snapshotFail > 0}<span class="seg-blocked" style:width={pct(snapshotFail, snapshot.catalogSize)}></span>{/if}
         <span class="seg-open" style:width={pct(snapshotNotRun, snapshot.catalogSize)}></span>
       </div>
       <figcaption>
-        <span>Verified in targeted run: {snapshotPass} PASS ({pct(snapshotPass, snapshot.catalogSize)})</span>
-        <span>Not run in this snapshot: {snapshotNotRun} ({pct(snapshotNotRun, snapshot.catalogSize)})</span>
+        <span>Verified: {snapshotPass} PASS ({pct(snapshotPass, snapshot.catalogSize)})</span>
+        <span>{#if snapshotNotRun > 0}Not run in this snapshot: {snapshotNotRun} ({pct(snapshotNotRun, snapshot.catalogSize)}){:else}Skipped (manual or absent hardware): {snapshotSkip} ({pct(snapshotSkip, snapshot.catalogSize)}){/if}</span>
       </figcaption>
     </figure>
     <ul class="coverage-totals" aria-label="Recorded probe status totals">
@@ -523,9 +525,9 @@
       {/each}
     </ul>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard access to horizontally scrollable table) -->
-    <div class="coverage-scroll" role="region" aria-describedby="android-table-hint" aria-label="Historical probe results" tabindex="0">
+    <div class="coverage-scroll" role="region" aria-describedby="android-table-hint" aria-label={`${snapshot.label} results`} tabindex="0">
       <table class="coverage-table coverage-numbers probe-results-table">
-        <caption class="visually-hidden">Historical assertion results, with unrun cases kept separate</caption>
+        <caption class="visually-hidden">{snapshot.label} assertion results by category</caption>
         <thead>
           <tr>
             <th scope="col">Category</th>

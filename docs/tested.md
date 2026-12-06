@@ -165,20 +165,27 @@ tests must not be relabeled as full Telegram support.
 ## Android coverage tracker — measurement boundaries
 
 The website's Android coverage table separates maintained subsystem notes from
-class inventory and behavioral assertions. Its initial development snapshot
-records 933 of 4,445 matching `android.*` class names against the pinned Android
+class inventory and behavioral assertions. Its API 35 class inventory records
+4,445 of 4,445 matching `android.*` class names against the pinned Android
 15 / API 35 SDK, excluding resource classes. This is a class-name inventory,
 not a percentage of Android behavior that works. The runtime advertises API 27;
 that declaration does not establish certification at either API level.
 
-The recorded development probe catalog defines 239 assertions. A separately imported,
-fingerprint-verified suite 0.333.2 snapshot contains 233 cases, with 49 Network
-passes and 184 cases not run. No failures in that targeted run does not mean the
-unrun areas passed. The exported report does not record the host platform, so
-none is inferred from its synthetic device model. The website retains explicit
-PASS, FAIL, UNSUPPORTED, SKIPPED, TIMEOUT and NOT_RUN counts and labels the snapshot
-historical. Later maintenance may change these counts; the versioned website
-inventory and exact source fingerprint identify each published measurement.
+The recorded development probe catalog defines 239 assertions. On 2026-12-06
+(Wave 6, suite version `0.371.0`), the full 239-case `api-probe` suite was
+executed live on Apple Silicon macOS under default Seatbelt isolation and
+`SHIRAZ_GUEST_LOADER=1` (`RUN ALL` interaction), recording **219 PASS**,
+**20 SKIPPED** (`17` interactive manual assertions not batch-driven plus `3`
+absent Darwin hardware probes: `hardware.camera_inventory`, `hardware.sensors`,
+`hardware.vibrator`), **0 FAIL**, **0 UNSUPPORTED**, **0 TIMEOUT**, and
+**0 NOT_RUN** across all 15 categories (with host-backed `EGL14`,
+`GLES20.glIsEnabled`/`glGetBufferParameteriv`, `HostServerSocket`,
+`ApplicationTrustManager` cause propagation, Darwin `Security.framework` RSA
+keygen, guest `ASharedMemory_*`/`AHardwareBuffer_*` exports, Seatbelt
+`LocalSocket` allowance, `CameraManager` wiring, and `SeekBar` fixes). The
+website retains explicit `PASS`, `FAIL`, `UNSUPPORTED`, `SKIPPED`, `TIMEOUT`,
+and `NOT_RUN` counts from each fingerprint-verified export without collapsing
+them into a single platform percentage.
 
 Framework/API work should update the maintained support notes and regenerate
 inventories using the workflow in `landing/README.md`. App-flow results stay in

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-24",
-  "runtimeVersion": "0.363.1",
-  "sourceCommit": "e2625defda60ae8d73403a5da450d8ee33bd884e",
+  "updated": "2026-12-06",
+  "runtimeVersion": "0.371.0",
+  "sourceCommit": "3c8e1b77de7ba063aba16df9ce9d801e60b8ec1b",
   "scope": "Development snapshot; includes local framework changes. Android 8.1 / API 27 is the runtime's advertised level, not a certification.",
   "inventory": {
     "apiLevel": 35,
@@ -341,66 +341,66 @@
     ]
   },
   "probeSnapshot": {
-    "label": "Historical targeted network run",
-    "suiteVersion": "0.333.2",
-    "suiteFingerprint": "4a36319f8e5f27347423db36683a57b74d68b159764abbbdfbb5bbbdc83e15c0",
-    "catalogSize": 233,
-    "host": "Host platform not recorded in the exported report",
-    "note": "This older targeted run is not the current full suite. Unrun cases are not passes or skips.",
+    "label": "Wave 6 live API probe run",
+    "suiteVersion": "0.371.0",
+    "suiteFingerprint": "dbf11f241dd590431d553d9581170c5048f67cf5ea533040e06e8f6c0ce39eaa",
+    "catalogSize": 239,
+    "host": "Apple Silicon macOS (Seatbelt sandbox + SHIRAZ_GUEST_LOADER=1)",
+    "note": "Full 239-case suite 0.371.0 executed live via RUN ALL: 219 PASS, 20 SKIPPED (17 interactive manual cases + 3 absent Darwin hardware: camera, sensors, vibrator), 0 FAIL, 0 UNSUPPORTED, 0 TIMEOUT, 0 NOT_RUN.",
     "categories": [
       {
         "name": "Crypto",
         "counts": {
-          "PASS": 0,
+          "PASS": 6,
           "FAIL": 0,
           "UNSUPPORTED": 0,
           "SKIPPED": 0,
           "TIMEOUT": 0,
-          "NOT_RUN": 6
+          "NOT_RUN": 0
         }
       },
       {
         "name": "Database",
         "counts": {
-          "PASS": 0,
+          "PASS": 11,
           "FAIL": 0,
           "UNSUPPORTED": 0,
           "SKIPPED": 0,
           "TIMEOUT": 0,
-          "NOT_RUN": 11
+          "NOT_RUN": 0
         }
       },
       {
         "name": "Graphics",
         "counts": {
-          "PASS": 0,
+          "PASS": 29,
           "FAIL": 0,
           "UNSUPPORTED": 0,
-          "SKIPPED": 0,
+          "SKIPPED": 2,
           "TIMEOUT": 0,
-          "NOT_RUN": 31
+          "NOT_RUN": 0
         }
       },
       {
         "name": "Hardware",
         "counts": {
-          "PASS": 0,
+          "PASS": 1,
           "FAIL": 0,
           "UNSUPPORTED": 0,
-          "SKIPPED": 0,
+          "SKIPPED": 6,
           "TIMEOUT": 0,
-          "NOT_RUN": 7
+          "NOT_RUN": 0
         }
       },
       {
         "name": "IPC",
         "counts": {
-          "PASS": 0,
+          "PASS": 9,
           "FAIL": 0,
           "UNSUPPORTED": 0,
-          "SKIPPED": 0,
+          "SKIPPED": 2,
           "TIMEOUT": 0,
-          "NOT_RUN": 11
+          "NOT_RUN": 0
         }
       },
       {
@@ -409,37 +409,37 @@
           "PASS": 0,
           "FAIL": 0,
           "UNSUPPORTED": 0,
-          "SKIPPED": 0,
+          "SKIPPED": 3,
           "TIMEOUT": 0,
-          "NOT_RUN": 3
+          "NOT_RUN": 0
         }
       },
       {
         "name": "Media",
         "counts": {
-          "PASS": 0,
+          "PASS": 3,
           "FAIL": 0,
           "UNSUPPORTED": 0,
-          "SKIPPED": 0,
+          "SKIPPED": 1,
           "TIMEOUT": 0,
-          "NOT_RUN": 4
+          "NOT_RUN": 0
         }
       },
       {
         "name": "Native",
         "counts": {
-          "PASS": 0,
+          "PASS": 12,
           "FAIL": 0,
           "UNSUPPORTED": 0,
           "SKIPPED": 0,
           "TIMEOUT": 0,
-          "NOT_RUN": 12
+          "NOT_RUN": 0
         }
       },
       {
         "name": "Network",
         "counts": {
-          "PASS": 49,
+          "PASS": 55,
           "FAIL": 0,
           "UNSUPPORTED": 0,
           "SKIPPED": 0,
@@ -450,67 +450,67 @@
       {
         "name": "Packages",
         "counts": {
-          "PASS": 0,
+          "PASS": 4,
           "FAIL": 0,
           "UNSUPPORTED": 0,
           "SKIPPED": 0,
           "TIMEOUT": 0,
-          "NOT_RUN": 4
+          "NOT_RUN": 0
         }
       },
       {
         "name": "Resources",
         "counts": {
-          "PASS": 0,
+          "PASS": 14,
           "FAIL": 0,
           "UNSUPPORTED": 0,
           "SKIPPED": 0,
           "TIMEOUT": 0,
-          "NOT_RUN": 14
+          "NOT_RUN": 0
         }
       },
       {
         "name": "Runtime",
         "counts": {
-          "PASS": 0,
+          "PASS": 31,
           "FAIL": 0,
           "UNSUPPORTED": 0,
           "SKIPPED": 0,
           "TIMEOUT": 0,
-          "NOT_RUN": 31
+          "NOT_RUN": 0
         }
       },
       {
         "name": "Storage",
         "counts": {
-          "PASS": 0,
+          "PASS": 16,
           "FAIL": 0,
           "UNSUPPORTED": 0,
           "SKIPPED": 0,
           "TIMEOUT": 0,
-          "NOT_RUN": 16
+          "NOT_RUN": 0
         }
       },
       {
         "name": "System",
         "counts": {
-          "PASS": 0,
+          "PASS": 6,
           "FAIL": 0,
           "UNSUPPORTED": 0,
-          "SKIPPED": 0,
+          "SKIPPED": 3,
           "TIMEOUT": 0,
-          "NOT_RUN": 9
+          "NOT_RUN": 0
         }
       },
       {
         "name": "UI",
         "counts": {
-          "PASS": 0,
+          "PASS": 22,
           "FAIL": 0,
           "UNSUPPORTED": 0,
-          "SKIPPED": 0,
+          "SKIPPED": 3,
           "TIMEOUT": 0,
-          "NOT_RUN": 25
+          "NOT_RUN": 0
         }
       }
     ]

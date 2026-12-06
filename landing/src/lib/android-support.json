@@ -53,8 +53,8 @@
       "name": "Networking and TLS",
       "scope": "Shared framework",
       "status": "Partial",
-      "verification": "Targeted probes",
-      "notes": "Guest sockets, TLS, DnsResolver, HttpEngine over HttpURLConnection and LinkProperties/IKEv2 models exist; a historical targeted network run records 49 passes while the full suite remains unrun.",
+      "verification": "App and behavioral probe",
+      "notes": "Guest sockets, TLS, DnsResolver, HostServerSocket (bypassing Darwin .app mDNS reverse-DNS stalls), ApplicationTrustManager CertificateException cause propagation (preventing OkHttp fallback retries onto ::1), LinkProperties/IKEv2 models, and Seatbelt LocalSocket paths pass all 55/55 Network assertions in the live 239-case 0.371.0 API probe on Apple Silicon; carrier telephony and real multi-interface OS routing policies remain bounded.",
       "evidence": "tests/api-probe/catalog.json"
     },
     {
@@ -72,7 +72,7 @@
       "scope": "Shared framework",
       "status": "Partial",
       "verification": "App and component tests",
-      "notes": "Real apps render through Skia Ganesh (including RuntimeShader AGSL SkRuntimeEffect shaders in GpuCanvasSmoke and RGB_565 Bitmap opacityDirty tracking) and host EGL/GLES paths alongside ColorSpace connectors, ImageDecoder, YuvImage and OpenGL Matrix/ETC1 helpers. Full hardware-accelerated RenderNode parity is not verified.",
+      "notes": "Real apps render through Skia Ganesh (including RuntimeShader AGSL SkRuntimeEffect shaders in GpuCanvasSmoke and RGB_565 Bitmap opacityDirty tracking), host-backed EGL14 (EGL10 delegation), GLES20 (including glIsEnabled and glGetBufferParameteriv) and host EGL/GLES paths alongside ColorSpace connectors, ImageDecoder, YuvImage and OpenGL Matrix/ETC1 helpers (29/29 automated Graphics API probe assertions pass live, with 2 manual surface/window cases skipped). Full hardware-accelerated RenderNode parity is not verified.",
       "evidence": "docs/tested.md"
     },
     {
@@ -108,7 +108,7 @@
       "scope": "Shared framework",
       "status": "Partial",
       "verification": "Component tests",
-      "notes": "Host keystore entries, ISO 18013-5 Identity Credential COSE/CBOR sessions, CredentialManager models and NFC Forum NDEF/BLE scan wire codecs work in-process; Secure Element, NFC RF and Bluetooth radios fail explicitly.",
+      "notes": "Host keystore entries (with Darwin SecKeyCreateRandomKey native RSA keygen wired into HostTrustProvider & HostRsaKeyPairGenerator; 6/6 Crypto API probe pass live), ISO 18013-5 Identity Credential COSE/CBOR sessions, CredentialManager models and NFC Forum NDEF/BLE scan wire codecs work in-process; Secure Element, NFC RF and Bluetooth radios fail explicitly.",
       "evidence": "docs/framework_final_goal.md"
     },
     {
@@ -126,7 +126,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "App and component tests",
-      "notes": "Opt-in guest loader (SHIRAZ_GUEST_LOADER=1) boots OsmAnd+ (7 native libs, 4,090 TPIDR rewrites, live Tehran vector maps, turn-by-turn pedestrian routing & 468 MB HTTPS downloads), F-Droid v2.0.2, Math (2 ARM64 libs), and Telegram (18 constructors, JNI_OnLoad), adds memfd_create, synthetic /proc/{self/maps,self/exe,cpuinfo,meminfo}, GDB/LLDB __jit_debug_register_code, complete 15-library guest NDK provider map (including libaaudio.so, libmediandk.so, libGLESv1_CM.so, libvulkan.so with MoltenVK v1.4.2), 10-function __system_property_* layout, powl/sqrtl, dynamic library admission, and unified 16 KB page-size policy. M5 strict hardened-runtime signing gate and full syscall coverage remain open.",
+      "notes": "Opt-in guest loader (SHIRAZ_GUEST_LOADER=1) boots OsmAnd+ (7 native libs, 4,090 TPIDR rewrites, live Tehran vector maps, turn-by-turn pedestrian routing & 468 MB HTTPS downloads), F-Droid v2.0.2, Math (2 ARM64 libs), and Telegram (18 constructors, JNI_OnLoad), adds memfd_create, synthetic /proc/{self/maps,self/exe,cpuinfo,meminfo}, GDB/LLDB __jit_debug_register_code, complete 15-library guest NDK provider map (including guest ASharedMemory_*/AHardwareBuffer_* exports passing 12/12 Native API probes live, libaaudio.so, libmediandk.so, libGLESv1_CM.so, libvulkan.so with MoltenVK v1.4.2), 10-function __system_property_* layout, powl/sqrtl, dynamic library admission, and unified 16 KB page-size policy. M5 strict hardened-runtime signing gate and full syscall coverage remain open.",
       "evidence": "docs/macos_final_goal.md"
     },
     {
