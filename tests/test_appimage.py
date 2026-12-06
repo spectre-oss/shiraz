@@ -304,3 +304,41 @@ assert str(Path(sys.argv[1]).resolve()) in Path('/proc/self/maps').read_text()
             (appdir / 'usr/android-lib/libwrong.so').write_bytes(make_elf(62))
             with self.assertRaisesRegex(RuntimeError, 'architecture mismatch'):
                 packaging.validate_bundle_architectures(appdir, 'x86_64', digitalis_enabled=True)
+
+    def test_libraries_prefers_art_host_liblog_over_ndk_build_liblog(self):
+        def make_elf(tag):
+            header = bytearray(64)
+            header[:6] = b'\x7fELF\x02\x01'
+            struct.pack_into('<HH', header, 16, 3, 62)
+            return bytes(header) + tag
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / 'build').mkdir()
+            (root / '.local/lib').mkdir(parents=True)
+            host_lib64 = root / 'host-art/lib64'
+            host_lib64.mkdir(parents=True)
+            ndk_log = root / 'build/liblog.so'
+            art_log = host_lib64 / 'liblog.so'
+            art_lib = host_lib64 / 'libart.so'
+            ndk_log.write_bytes(make_elf(b'ndk-log'))
+            art_log.write_bytes(make_elf(b'art-log'))
+            art_lib.write_bytes(make_elf(b'art'))
+            appdir = root / 'AppDir'
+            fake_ldd_out = f'\tliblog.so => {ndk_log} (0x00007f0000001000)\n'
+            with (
+                patch.object(packaging, 'ROOT', root),
+                patch.object(packaging, 'HOST', root / 'host-art'),
+                patch.object(
+                    packaging.subprocess,
+                    'run',
+                    return_value=SimpleNamespace(stdout=fake_ldd_out, returncode=0),
+                ),
+            ):
+                libraries = packaging.Libraries(appdir)
+                libraries.add(art_lib)
+                libraries.add(art_log)
+            self.assertEqual(
+                libraries.sources['liblog.so']['sha256'],
+                packaging.sha256(art_log),
+            )

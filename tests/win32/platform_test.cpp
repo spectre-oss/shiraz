@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -163,6 +164,21 @@ int main() {
     const bool angleReady = shiraz::win32_angle_d3d11_available();
     std::printf("WIN32_DPI_ANGLE aware=%d density=%d angle=%d\n", dpiAware ? 1 : 0, dpiDensity,
                 angleReady ? 1 : 0);
+    const char* prevEglEnv = std::getenv("SHIRAZ_EGL_LIBRARY");
+    const std::string savedEglEnv = prevEglEnv ? prevEglEnv : "";
+    const int setRc = _putenv_s("SHIRAZ_EGL_LIBRARY", "C:\\shiraz_nonexistent_angle_egl.dll");
+    assert(setRc == 0);
+    assert(!shiraz::win32_angle_d3d11_available());
+    const int restoreRc = _putenv_s("SHIRAZ_EGL_LIBRARY", savedEglEnv.c_str());
+    assert(restoreRc == 0);
+
+    shiraz::Win32D3d11SmokeResult d3dSmoke{};
+    assert(shiraz::win32_d3d11_window_render_smoke(&d3dSmoke));
+    assert(d3dSmoke.dpiDensity >= 80 && d3dSmoke.rgba[3] == 255);
+    std::printf("WIN32_D3D11_WINDOW_RENDER_OK driver=%s dpi=%d rgba=%u,%u,%u,%u\n", d3dSmoke.driver,
+                d3dSmoke.dpiDensity, static_cast<unsigned>(d3dSmoke.rgba[0]),
+                static_cast<unsigned>(d3dSmoke.rgba[1]), static_cast<unsigned>(d3dSmoke.rgba[2]),
+                static_cast<unsigned>(d3dSmoke.rgba[3]));
     {
         shiraz::Win32PowerGuard guard;
         assert(guard.active());

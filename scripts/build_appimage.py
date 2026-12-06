@@ -339,7 +339,10 @@ class Libraries:
         self.extra_sources = {}
         self.scanned = set()
         self.by_digest = {}
-        roots = [str(ROOT / 'build'), str(HOST / 'lib64'), str(ROOT / '.local/lib')]
+        # Scan ART's host lib64 before Shiraz's build/ NDK libraries so transitive
+        # dependencies on ART runtime libraries (such as liblog.so) keep the ART
+        # copy instead of triggering Conflicting library against NDK build/liblog.so.
+        roots = [str(HOST / 'lib64'), str(ROOT / 'build'), str(ROOT / '.local/lib')]
         roots += [p for p in os.environ.get('SHIRAZ_SYSTEM_LIBRARY_PATH', '').split(':') if p]
         self.env = dict(os.environ, LD_LIBRARY_PATH=':'.join(roots))
 

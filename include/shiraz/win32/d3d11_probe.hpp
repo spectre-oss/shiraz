@@ -95,6 +95,17 @@ class Win32PowerGuard {
   private:
     bool active_ = false;
 };
+
+struct Win32D3d11SmokeResult {
+    bool hardware = false;
+    int dpiDensity = 0;
+    std::uint8_t rgba[4] = {};
+    char driver[32] = {};
+};
+
+// Creates a hidden 64x64 Win32 HWND + D3D11 swapchain (Hardware or WARP), clears the backbuffer,
+// reads back pixel (32, 32) via a staging texture, presents once, and validates RGBA output + DPI.
+bool win32_d3d11_window_render_smoke(Win32D3d11SmokeResult* out);
 #endif
 
 } // namespace shiraz
