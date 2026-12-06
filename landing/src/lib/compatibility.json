@@ -89,6 +89,28 @@
       "source": "tested.md"
     },
     {
+      "id": "bobball",
+      "name": "BobBall",
+      "packageId": "org.bobstuff.bobball",
+      "version": "1.17",
+      "framework": "Android framework",
+      "status": "Partial",
+      "observed": "Live 2026-12-06 macOS ARM64 Metal/ANGLE walkthrough of unchanged BobBall v1.17 rendered its Main Menu (720×1280), navigated Single Player → Start into the JezzBall grid (Time Left: 1069, Lives: 2), drew an orange divider wall via horizontal swipe advancing % Cleared (0 → 1) and Lives (2 → 1) into the You are dead DrawerLayout overlay, survived 45 s landscape (1280×720, recreated=false, elapsed_ms=6) ↔ portrait resizes, and closed cleanly after eliminating RGB_565 per-draw opacity scans.",
+      "limitations": "Completing levels, multiplayer mode, settings persistence, and sound remain unverified.",
+      "source": "tested.md"
+    },
+    {
+      "id": "bouncy",
+      "name": "Bouncy",
+      "packageId": "io.github.ebraminio.bouncy",
+      "version": "0.0.1",
+      "framework": "Android framework",
+      "status": "Partial",
+      "observed": "Live 2026-12-06 macOS ARM64 Metal/ANGLE walkthrough of unchanged Bouncy v0.0.1 rendered its 720×1280 canvas circle, moved and bounced across repeated pointer drags/flings without crashing after adding AudioTrack.MODE_STATIC and legacy channel masks, resized across landscape (1280×720, recreated=false, elapsed_ms=2) ↔ portrait (720×1280, recreated=false, elapsed_ms=1), and exited cleanly on Shiraz's SDK 28 Canvas path.",
+      "limitations": "Ran on Shiraz's SDK 28 Canvas path (RuntimeShader GPU SkRuntimeEffect is verified separately in GpuCanvasSmoke rather than SDK>=33 in Bouncy); speaker audio timing remains unverified.",
+      "source": "tested.md"
+    },
+    {
       "id": "obtainium",
       "name": "Obtainium",
       "framework": "Flutter",

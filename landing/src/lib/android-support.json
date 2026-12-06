@@ -72,7 +72,7 @@
       "scope": "Shared framework",
       "status": "Partial",
       "verification": "App and component tests",
-      "notes": "Real apps render through software/host EGL/GLES paths alongside ColorSpace connectors, ImageDecoder, YuvImage and OpenGL Matrix/ETC1 helpers. Full hardware-accelerated RenderNode parity is not verified.",
+      "notes": "Real apps render through Skia Ganesh (including RuntimeShader AGSL SkRuntimeEffect shaders in GpuCanvasSmoke and RGB_565 Bitmap opacityDirty tracking) and host EGL/GLES paths alongside ColorSpace connectors, ImageDecoder, YuvImage and OpenGL Matrix/ETC1 helpers. Full hardware-accelerated RenderNode parity is not verified.",
       "evidence": "docs/tested.md"
     },
     {
@@ -135,7 +135,7 @@
       "scope": "macOS ARM64",
       "status": "Partial",
       "verification": "Component tests",
-      "notes": "AudioToolbox AudioQueue hardware AAudio and PCM output, OpenSL ES playback + SLRecordItf capture (AudioQueueNewInput & paced null backend) + SLBassBoostItf / SLEnvironmentalReverbItf / SLEffectSendItf effects, synchronized MediaPlayer H.264/AAC A/V Surface playback (avcC/hvcC/esds MP4 extraction + AudioTrack clock sync across OpenJDK & ART), WAV/AAC/Opus decode (AudioToolbox), AAC encode and timestamps tested with synthetic media and live CoreAudio output. Telegram voice messages and calls remain unverified.",
+      "notes": "AudioToolbox AudioQueue hardware AAudio, AudioTrack.MODE_STATIC (+ legacy channel masks verified in DarwinPlaybackSmoke & live Bouncy walkthrough), and PCM output, OpenSL ES playback + SLRecordItf capture (AudioQueueNewInput & paced null backend) + SLBassBoostItf / SLEnvironmentalReverbItf / SLEffectSendItf effects, synchronized MediaPlayer H.264/AAC A/V Surface playback (avcC/hvcC/esds MP4 extraction + AudioTrack clock sync across OpenJDK & ART), WAV/AAC/Opus decode (AudioToolbox), AAC encode and timestamps tested with synthetic media and live CoreAudio output. Telegram voice messages and calls remain unverified.",
       "evidence": "docs/macos_final_goal.md"
     },
     {
