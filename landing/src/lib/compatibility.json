@@ -67,6 +67,28 @@
       "source": "tested.md"
     },
     {
+      "id": "dodge-dozingcat",
+      "name": "Dodge",
+      "packageId": "com.dozingcatsoftware.dodge",
+      "version": "1.5.1",
+      "framework": "Android framework",
+      "status": "Partial",
+      "observed": "Live 2026-12-06 macOS ARM64 Metal/ANGLE walkthrough of unchanged Dodge v1.5.1 rendered its Welcome menu (720×1280), launched Level 1 via NEW GAME, moved the player dot via pointer drags into the arena triggering a real collision reset (Lives: 9 → 8), relaid out full-screen across landscape (640×360 / 1280×720) ↔ portrait (360×640 / 720×1280), and exited cleanly.",
+      "limitations": "Completing higher levels, Preferences/Free Play modes, and audio remain unverified.",
+      "source": "tested.md"
+    },
+    {
+      "id": "patolli",
+      "name": "Patolli",
+      "packageId": "ru.henridellal.patolli",
+      "version": "1.1",
+      "framework": "Android framework",
+      "status": "Partial",
+      "observed": "Live 2026-12-06 macOS ARM64 Metal/ANGLE walkthrough of unchanged Patolli v1.1 rendered its menu (720×1280), started One player mode, entered green stone #1 onto track space 4 with AI opponent response and bean cast update (4 → 2), relaid out across landscape (640×360 / 1280×720) ↔ portrait (360×640 / 720×1280 with Activity recreation), and exited cleanly.",
+      "limitations": "Full match completion, Two players/Settings/How-to-play screens, and mid-game orientation-change state persistence remain unverified.",
+      "source": "tested.md"
+    },
+    {
       "id": "obtainium",
       "name": "Obtainium",
       "framework": "Flutter",

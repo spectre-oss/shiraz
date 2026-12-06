@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-05",
+  "updated": "2026-12-06",
   "note": "Host backends share the Java API 35 framework and C/C++ NDK layers, while translating OS primitives, graphics, media, services, isolation, and app packaging natively per operating system. Experimental ports do not imply full end-to-end app parity with Linux.",
   "platforms": [
     {
@@ -56,17 +56,17 @@
       "name": "Windows",
       "architectures": "x64 · ARM64",
       "maturity": "Experimental foundation",
-      "summary": "CI-verified native Win32 shared memory, WaitForMultipleObjects looper, Named Pipe IPC, DXGI GPU/display refresh & shared AHardwareBuffer pool, Win32 sync fences, DwmFlush choreographer, libvulkan.dll (GPU-backed ANativeWindow swapchain & Vulkan 1.1/Surface2), SDL2 Win32 presentation/IME/clipboard/keyboard & gamepads (test-gamepad.exe: controllers, pointer capture, rumble) + Per-Monitor V2 DPI & ANGLE-D3D11 wiring, WASAPI audio + libaaudio.dll & libOpenSLES.dll, Media Foundation decoder + camera enumeration & IMFSourceReader RGBA frame capture, DirectWrite fonts, Shell_NotifyIconW, Windows Location COM, DPAPI/SAPI/GetAdaptersAddresses services, HostContentPicker WinForms OpenFileDialog CI (Platform services 8/8), Job Object + Restricted Token sandbox, Win32 ART NativeBridge v3 (libshiraz-win32-guest.dll) + Guest ELF (SysV↔Win64 6-arg thunks), pinned patches/art-win32-build.patch + bootstrap_windows.py orchestrator, and portable/MSIX bundler. Live Windows libart.dll execution remains open.",
+      "summary": "CI-verified native Win32 shared memory, WaitForMultipleObjects looper, Named Pipe IPC, DXGI GPU/display refresh & shared AHardwareBuffer pool, Win32 sync fences, DwmFlush choreographer, libvulkan.dll (GPU-backed ANativeWindow swapchain & Vulkan 1.1/Surface2), SDL2 Win32 presentation/IME/clipboard/keyboard & gamepads (test-gamepad.exe: controllers, pointer capture, rumble) + Per-Monitor V2 DPI, ANGLE-D3D11 availability probe & live HWND D3D11 swapchain render/readback/DPI smoke (WIN32_D3D11_WINDOW_RENDER_OK closing Graphics & DXGI/Vulkan 7/7), WASAPI audio + libaaudio.dll & libOpenSLES.dll, Media Foundation decoder + camera enumeration & IMFSourceReader RGBA frame capture, DirectWrite fonts, Shell_NotifyIconW, Windows Location COM, DPAPI/SAPI/GetAdaptersAddresses services, HostContentPicker WinForms OpenFileDialog CI (Platform services 8/8), Job Object + Restricted Token sandbox, Win32 ART NativeBridge v3 (libshiraz-win32-guest.dll) + Guest ELF (SysV↔Win64 6-arg thunks), pinned patches/art-win32-build.patch + bootstrap_windows.py orchestrator, and portable/MSIX bundler. Live Windows libart.dll execution remains open.",
       "evidence": "docs/windows_final_goal.md",
       "progress": {
         "label": "Windows goal checklist (37 items)",
-        "verified": 33,
-        "partial": 4,
+        "verified": 34,
+        "partial": 3,
         "open": 0,
-        "note": "Counts audited directly from docs/windows_final_goal.md and exercised in 3-OS GitHub Actions CI. 33 verified (Platform services 8/8 closed via HostContentPicker WinForms CI) + 4 partial (including ANGLE-D3D11 DPI wiring, Win32 ART NativeBridge v3 + guest ELF/SysV↔Win64 thunks, pinned patches/art-win32-build.patch, and Media Foundation IMFSourceReader camera capture); live Windows libart.dll execution & ANGLE GPU smokes remain open.",
+        "note": "Counts audited directly from docs/windows_final_goal.md and exercised in 3-OS GitHub Actions CI. 34 verified (closing Graphics & DXGI/Vulkan 7/7 via live Win32 HWND D3D11 swapchain render/readback/DPI smoke WIN32_D3D11_WINDOW_RENDER_OK alongside Platform services 8/8) + 3 partial (Win32 ART NativeBridge v3 + guest ELF/SysV↔Win64 thunks, pinned patches/art-win32-build.patch + bootstrap_windows.py, and live physical Media Foundation webcam capture); live Windows libart.dll execution remains open.",
         "areas": [
           { "name": "Platform services", "verified": 8, "partial": 0, "open": 0 },
-          { "name": "Graphics & DXGI/Vulkan", "verified": 6, "partial": 1, "open": 0 },
+          { "name": "Graphics & DXGI/Vulkan", "verified": 7, "partial": 0, "open": 0 },
           { "name": "OS primitives & sandbox", "verified": 6, "partial": 0, "open": 0 },
           { "name": "Media & WASAPI/MF", "verified": 4, "partial": 1, "open": 0 },
           { "name": "Input & Win32 windowing", "verified": 3, "partial": 0, "open": 0 },
@@ -91,7 +91,7 @@
       "status": { "linux": "ready", "macos": "ready", "windows": "partial" },
       "linux": "SDL2 windows (Wayland & X11, GTK-free), upfront GLES2 window, EGL/GLES, zero-copy GBM/DMA-BUF swapchain, SurfaceTexture, AHB EGLImage & EGL_ANDROID_native_fence_sync, vsync AChoreographer pacing, bundled libvulkan.so with real-ICD PackageManager probe, live SDL2 gamepads/triggers/D-Pad hats/rumble, View.requestPointerCapture() (SOURCE_MOUSE_RELATIVE), non-left mouse buttons & 48-axis MotionEvent/NDK axes, Shiraz Web WebRTC streaming.",
       "macos": "SDL2 / Cocoa windows enforcing primordial main-thread loop, ANGLE Metal GLES (CAMetalLayer reporting, GLES1 gap diagnostics & 154 typed guest GLES2/3 exports), zero-copy IOSurface swapchain, headless GLES/software/Choreographer verification (macos-headless-check), GPU-producer ImageReader, SurfaceTexture, AHardwareBuffer EGLImage + same-process Mach-port IPC & EGL_ANDROID_native_fence_sync (MTLSharedEvent), 120 Hz CVDisplayLink vsync pacing, pinned MoltenVK v1.4.2 (unknown-layer guard, GPU-backed ANativeWindow swapchain present/resize & Vulkan 1.1/Surface2, 370-entry guest ELF64 Vulkan table, live Metal Vulkan 1.1/1.2/1.4.357 Apple M2 Pro host + guest ELF GPU triangles, Java PackageManager level=1, and interactive Godot 4.3 Abra-Ca Bubble gameplay closing Graphics 17/17), SDL2 GameController/CoreHaptics/ForceFeedback gamepads, D-Pad hats, L2/R2 triggers, dual-motor rumble, View.requestPointerCapture(), non-left mouse buttons & 48-axis MotionEvent (9/9 Input), live resize watch, Retina 2×/fractional pointer mapping, Cmd→Ctrl shortcuts, trackpad pinch & touch filter.",
-      "windows": "SDL2 / Win32 presentation (WM_SIZE live resize, IMM32/TSF IME, keyboard, clipboard & test-gamepad.exe gamepad/pointer-capture/rumble suite), Per-Monitor V2 DPI & ANGLE-D3D11 window wiring, libvulkan.dll (VK_KHR_android_surface GPU-backed ANativeWindow swapchain & Vulkan 1.1/Surface2), DXGI adapter probe, EnumDisplaySettingsW refresh rate, shared AHardwareBuffer pool, Win32 sync fences, DwmFlush choreographer pacing & Precision Touchpad hooks; live Windows GPU ANGLE-D3D11 smoke open."
+      "windows": "SDL2 / Win32 presentation (WM_SIZE live resize, IMM32/TSF IME, keyboard, clipboard & test-gamepad.exe gamepad/pointer-capture/rumble suite), Per-Monitor V2 DPI, ANGLE-D3D11 probe & live HWND D3D11 swapchain render/readback smoke (WIN32_D3D11_WINDOW_RENDER_OK closing Graphics & DXGI/Vulkan 7/7), libvulkan.dll (VK_KHR_android_surface GPU-backed ANativeWindow swapchain & Vulkan 1.1/Surface2), DXGI adapter probe, EnumDisplaySettingsW refresh rate, shared AHardwareBuffer pool, Win32 sync fences, DwmFlush choreographer pacing & Precision Touchpad hooks."
     },
     {
       "id": "audio-video",

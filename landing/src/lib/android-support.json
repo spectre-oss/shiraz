@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-05",
+  "updated": "2026-12-06",
   "note": "Maintained subsystem notes describe bounded development support. Partial never means a whole subsystem is complete. Shared framework rows do not certify every host backend.",
   "areas": [
     {
@@ -207,7 +207,7 @@
       "scope": "Windows x64 / ARM64",
       "status": "Partial",
       "verification": "Windows CI native unit tests & HostOs smoke",
-      "notes": "33/37 goal checklist items CI-verified and 4 partial (0 open): CreateFileMappingW shared memory, WaitForMultipleObjects looper, Named Pipe IPC with peer PID lookup, DXGI GPU probe, EnumDisplaySettingsW refresh rate, Per-Monitor V2 DPI & ANGLE-D3D11 window wiring, DXGI shared AHardwareBuffer pool, Win32 sync fences, DwmFlush choreographer pacing, libvulkan.dll GPU-backed ANativeWindow swapchain & Vulkan 1.1/Surface2 bridge, SDL2 Win32 presentation/IME/clipboard/keyboard (test-presentation.exe), CreateProcessW spawning, SetThreadExecutionState, Job Object + Restricted Token sandbox, HostContentPicker WinForms OpenFileDialog CI verification (closing Platform services 8/8), Win32 ART NativeBridge v3 C ABI adapter (libshiraz-win32-guest.dll) + guest ELF loader with W^X VirtualAlloc & SysV↔Win64 thunks, pinned patches/art-win32-build.patch + bootstrap_windows.py ART orchestrator, and HostOs/rundll32 launchers. Live Win32 libart.dll execution remains open.",
+      "notes": "34/37 goal checklist items CI-verified and 3 partial (0 open): CreateFileMappingW shared memory, WaitForMultipleObjects looper, Named Pipe IPC with peer PID lookup, DXGI GPU probe, EnumDisplaySettingsW refresh rate, Per-Monitor V2 DPI, ANGLE-D3D11 availability probe & live HWND D3D11 swapchain render/readback/DPI smoke (WIN32_D3D11_WINDOW_RENDER_OK, closing Graphics & DXGI/Vulkan 7/7), DXGI shared AHardwareBuffer pool, Win32 sync fences, DwmFlush choreographer pacing, libvulkan.dll GPU-backed ANativeWindow swapchain & Vulkan 1.1/Surface2 bridge, SDL2 Win32 presentation/IME/clipboard/keyboard (test-presentation.exe), CreateProcessW spawning, SetThreadExecutionState, Job Object + Restricted Token sandbox, HostContentPicker WinForms OpenFileDialog CI verification (closing Platform services 8/8), Win32 ART NativeBridge v3 C ABI adapter (libshiraz-win32-guest.dll) + guest ELF loader with W^X VirtualAlloc & SysV↔Win64 thunks, pinned patches/art-win32-build.patch + bootstrap_windows.py ART orchestrator, and HostOs/rundll32 launchers. Live Win32 libart.dll execution remains open.",
       "evidence": "docs/windows_final_goal.md"
     },
     {

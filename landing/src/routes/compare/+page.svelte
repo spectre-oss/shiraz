@@ -115,7 +115,7 @@
       license: ['GPL-3.0-only.'],
       repo: [`spectre-oss/shiraz, version ${__SHIRAZ_VERSION__}.`],
       apps: [
-        '18 recorded apps across 8 engines: live Apple Silicon walkthroughs of OsmAnd+ (vector maps, offline search, turn-by-turn routing/navigation, 468 MB HTTPS downloads, resize, zoom persistence), F-Droid v2.0.2 (Material 3 Compose + two-pane landscape), Math (ARM64 native), Editor, Crossword, SolitaireCG (with restart persistence), 2048 (402 ms warm standby), Telegram 13.2.1 auth, plus Obtainium, Joplin, Unciv, Mindustry, SuperTux, Tiny Crate, Ember Quest & more, with open limits documented.',
+        '20 recorded apps across 8 engines: live Apple Silicon walkthroughs of OsmAnd+ (vector maps, offline search, turn-by-turn routing/navigation, 468 MB HTTPS downloads, resize, zoom persistence), F-Droid v2.0.2 (Material 3 Compose + two-pane landscape), Math (ARM64 native), Editor, Crossword, SolitaireCG (with restart persistence), 2048 (402 ms warm standby), Dodge, Patolli, Telegram 13.2.1 auth, plus Obtainium, Joplin, Unciv, Mindustry, SuperTux, Tiny Crate, Ember Quest & more, with open limits documented.',
         'warn'
       ]
     },
@@ -379,12 +379,12 @@
     'Complete API 35 Java class surface (4,445/4,445 across 49 packages) and all 15 tracked NDK C/C++ libraries (887/887 audited symbols).',
     'The only one that packages an APK into a standalone Linux AppImage, sandboxed Flatpak (.flatpak), or unmodified signed macOS .app sidecar zip directly in the browser, alongside CLI --digitalis, Windows MSIX and cross-OS install-desktop.',
     'The only one that streams a running Android app to any browser over WebRTC, with zero-copy GBM/DMA-BUF & IOSurface graphics, live MoltenVK v1.4.2 Metal Vulkan on Apple Silicon, and a warm ART standby pool on both Linux and macOS (2.67× faster launch).',
-    'No GTK, no Wayland-only lock-in, no kernel binder, and interactive walkthrough evidence across 18 recorded apps and 8 engines (Android, Flutter, React Native, Unity, libGDX, Godot, SDL, Arc).'
+    'No GTK, no Wayland-only lock-in, no kernel binder, and interactive walkthrough evidence across 20 recorded apps and 8 engines (Android, Flutter, React Native, Unity, libGDX, Godot, SDL, Arc).'
   ];
   const trails = [
     'Live Metal Vulkan 1.4.357 (MoltenVK v1.4.2) passes host, guest ELF64, and Java PackageManager probes on Apple Silicon, but end-to-end Vulkan game titles are still unverified.',
     'WebView uses an embedded pure-Java DOM/JS/contentEditable engine rather than a full Blink/V8 browser engine (Joplin CodeMirror 6 retesting remains open).',
-    'OsmAnd+, F-Droid v2.0.2, Math, Editor, Crossword, SolitaireCG and 2048 ran interactively on Apple Silicon, but building libart-compiler.so JIT, M5 hardened signing and Linux/Waydroid parity remain open.',
+    'OsmAnd+, F-Droid v2.0.2, Math, Editor, Crossword, SolitaireCG, Dodge, Patolli and 2048 ran interactively on Apple Silicon, but building libart-compiler.so JIT, M5 hardened signing and Linux/Waydroid parity remain open.',
     'No 32-bit ARM support, published browser bases do not ship Digitalis or macOS signed bases yet, and live Win32 libart.dll execution is still in progress.',
     'Fewer fully verified end-to-end apps than Mac.apk (52/66) or apklayer (40+) report.'
   ];
