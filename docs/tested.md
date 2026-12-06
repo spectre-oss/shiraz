@@ -8,8 +8,8 @@ changes matter. New framework experiments run only in a separate test VM.
 
 | App | Evidence available | Limitations |
 | --- | --- | --- |
-| OsmAnd | On 2026-11-23–24, unchanged OsmAnd+ (`net.osmand.plus_541003.apk`) was walked interactively on Apple Silicon macOS (ANGLE Metal + Skia Ganesh at 120 Hz, zero-copy IOSurface): native `libosmand.so` rendered the Tehran vector map with Persian RTL labels and POIs, ran offline search (`Azadi` → 185 results) and result bottom-sheet actions, opened Configure Map, ran end-to-end turn-by-turn pedestrian routing & navigation (`499 ms` native C++ route, polyline + turn arrow + maneuver countdown `126 m` → `58 m`, live mock GPS updates, TTS prompts, arrival sheet, clean `NavigationService` teardown), completed live HTTPS offline map downloads from `download.osmand.net` via `wolfJSSE` + `Security.framework` (`World_basemap.obf` 468 MB and `World_altitude_correction_WW15MGH.extra` 2.0 MB with APFS free-space updates and green installed badges), relaid out across portrait (`540×960`) ↔ landscape (`960×540`) ↔ portrait resizes, and persisted zoom (`500 m` → `200 m`) across restart. On 2026-12-01, reproducible Metal/`skia-ganesh` benchmarks via `scripts/benchmark_startup.py` measured first-frame medians of `12,768.45 ms` cold, `13,176.46 ms` warm, and `8,133.42 ms` (`min=7,640.69 ms`, standby boot `658.82 ms`) via `WarmArtPool` with `0/6` failures. Earlier Linux walkthroughs also observed maps, navigation drawer, route details, and packaged landscape resizing. | Partial evidence; building `libart-compiler.so` for ART JIT (beyond `MAP_JIT` code cache/remap/fault primitives), M5 hardened-runtime signing gates, Linux/Waydroid parity comparison, and full Android visual parity remain open. See [macos_final_goal.md](macos_final_goal.md). |
-| F-Droid | On 2026-11-24, unchanged F-Droid v2.0.2 (`org.fdroid.fdroid`, Jetpack Compose + WorkManager + Room SQLite + `arm64-v8a` native lib) was walked interactively on Apple Silicon macOS (ANGLE Metal + Skia Ganesh at 120 Hz) after enabling active-session `AlarmManager` wakeup delivery: rendered Material 3 Discover, Search, My apps, and Repositories screens (toggle + help dialog + `+` FAB), transitioned to two-pane tablet landscape (`844×412` with left navigation rail + detail pane) and back to portrait, and triggered `RepoUpdateWorker` via `Fetch repositories`. On 2026-12-01, fixing an AB-BA lock inversion between Room's `ProcessLock` and `SQLiteDatabase.lock` (`java/android/database/sqlite/SQLiteDatabase.java`, `macos-sqlite-deadlock-smoke`) eliminated the post-`onDestroy` hang: both fresh and persisted Metal/`skia-ganesh` launches (`--frames 30`) exited `0`, and `scripts/benchmark_startup.py` (`--frames 5`) measured first-frame medians of `10,311.62 ms` cold, `4,518.43 ms` warm, and `2,632.24 ms` (`min=2,452.17 ms`, standby boot `581.03 ms`) via `WarmArtPool`. Earlier Linux web-runner testing also rendered the main screen. | Partial evidence. Full `index-v2` repository ingestion did not finish within 50 s under `-Xint` (and abrupt external kills mid-sync can still leave SQLite WAL files); APK installation via F-Droid remains unverified. |
+| OsmAnd | On 2026-11-23–24, unchanged OsmAnd+ (`net.osmand.plus_541003.apk`) was walked interactively on Apple Silicon macOS (ANGLE Metal + Skia Ganesh at 120 Hz, zero-copy IOSurface): native `libosmand.so` rendered the Tehran vector map with Persian RTL labels and POIs, ran offline search (`Azadi` → 185 results) and result bottom-sheet actions, opened Configure Map, ran end-to-end turn-by-turn pedestrian routing & navigation (`499 ms` native C++ route, polyline + turn arrow + maneuver countdown `126 m` → `58 m`, live mock GPS updates, TTS prompts, arrival sheet, clean `NavigationService` teardown), completed live HTTPS offline map downloads from `download.osmand.net` via `wolfJSSE` + `Security.framework` (`World_basemap.obf` 468 MB and `World_altitude_correction_WW15MGH.extra` 2.0 MB with APFS free-space updates and green installed badges), relaid out across portrait (`540×960`) ↔ landscape (`960×540`) ↔ portrait resizes, and persisted zoom (`500 m` → `200 m`) across restart. On 2026-12-06 (Wave 7, after enabling `darwin-arm64` `mterp` and guest `FUTEX_WAKE_OP`), reproducible Metal/`skia-ganesh` benchmarks via `scripts/benchmark_startup.py` (`--frames 3`, `SHIRAZ_GUEST_LOADER=1`) measured first-frame medians of `10,978.10 ms` cold (`min=10,734.14 ms`), `9,832.26 ms` warm (`min=9,787.29 ms`), and `4,575.33 ms` (`min=4,552.50 ms`, standby boot `457.53 ms`) via `WarmArtPool` with `0/6` failures (down from 2026-12-01 switch-interpreter medians of `12,768.45 ms` cold / `13,176.46 ms` warm / `8,133.42 ms` standby). Earlier Linux walkthroughs also observed maps, navigation drawer, route details, and packaged landscape resizing. | Partial evidence; building `libart-compiler.so` for ART JIT (beyond `MAP_JIT` code cache/remap/fault primitives), M5 hardened-runtime signing gates, Linux/Waydroid parity comparison, and full Android visual parity remain open. See [macos_final_goal.md](macos_final_goal.md). |
+| F-Droid | On 2026-11-24, unchanged F-Droid v2.0.2 (`org.fdroid.fdroid`, Jetpack Compose + WorkManager + Room SQLite + `arm64-v8a` native lib) was walked interactively on Apple Silicon macOS (ANGLE Metal + Skia Ganesh at 120 Hz) after enabling active-session `AlarmManager` wakeup delivery: rendered Material 3 Discover, Search, My apps, and Repositories screens (toggle + help dialog + `+` FAB), transitioned to two-pane tablet landscape (`844×412` with left navigation rail + detail pane) and back to portrait, and triggered `RepoUpdateWorker` via `Fetch repositories`. On 2026-12-01, fixing an AB-BA lock inversion between Room's `ProcessLock` and `SQLiteDatabase.lock` (`java/android/database/sqlite/SQLiteDatabase.java`, `macos-sqlite-deadlock-smoke`) eliminated the post-`onDestroy` hang, and on 2026-12-06 (Wave 7 under `darwin-arm64` `mterp`) sandboxed `F-Droid.apk` (`--frames 10`) exited `0` with `scripts/benchmark_startup.py` (`--frames 5`) measuring Metal/`skia-ganesh` first-frame medians of `2,896.66 ms` cold (`min=2,847.46 ms`), `2,627.69 ms` warm (`min=2,587.67 ms`), and `1,711.07 ms` (`min=1,572.12 ms`, standby boot `416.00 ms`) via `WarmArtPool` with `0/6` failures (down from `10,311.62 ms` / `4,518.43 ms` / `2,632.24 ms`). Earlier Linux web-runner testing also rendered the main screen. | Partial evidence. Full `index-v2` repository ingestion did not finish within 50 s under `-Xint` (and abrupt external kills mid-sync can still leave SQLite WAL files); APK installation via F-Droid remains unverified. |
 | Math (`hpl.apps.android.math` v1.0.2) | On 2026-11-24, unchanged Math v1.0.2 (Material 3 scientific calculator & unit converter with 2 `arm64-v8a` native libraries) was walked interactively on Apple Silicon macOS (ANGLE Metal + Skia Ganesh): evaluated `7×6 = 42` via live pointer taps, switched to the Unit Converter tab, relaid out cleanly across 3-column portrait (`360×640`) ↔ 5-column landscape (`640×360`) ↔ portrait (`15–19 ms`), and exited cleanly (`rc=0`). | Partial evidence; full scientific/function-graphing coverage and restart persistence remain unverified. |
 | Editor (`org.billthefarmer.editor` v1.98) | On 2026-11-24, unchanged Editor v1.98 was walked interactively on Apple Silicon macOS (ANGLE Metal + Skia Ganesh): dismissed the Files permission dialog, accepted live UTF-8 keyboard text entry (`Hello Shiraz on macOS!`), relaid out across portrait (`360×640`) ↔ landscape (`640×360`) ↔ portrait, and exited cleanly (`rc=0`). | Partial evidence; file save/open round-trips and full menu actions remain unverified. |
 | Crossword (`org.billthefarmer.crossword` v1.26) | On 2026-11-24, unchanged Crossword v1.26 was walked interactively on Apple Silicon macOS (ANGLE Metal + Skia Ganesh): accepted pattern input (`123s567`), ran dictionary lookup returning matching words (`abasers`, `abashed`, `abashes`, `abasing`, `abusage`, `abusers`, `abusing`), relaid out across portrait ↔ landscape ↔ portrait, and exited cleanly (`rc=0`). | Partial evidence; anagram/clue solver modes and navigation drawer actions remain unverified. |
@@ -65,10 +65,14 @@ it can be dismissed to continue offline play. The Undo control also restored the
 previous board and score while retaining the high score.
 
 These are bounded gameplay observations, not complete app certification. On
-2026-11-24 and 2026-12-01, `2048` v1.3.3 was also measured on Apple Silicon macOS
+2026-11-24 and 2026-12-01, `2048` v1.3.3 was measured on Apple Silicon macOS
 on the Metal/`skia-ganesh` path via `scripts/benchmark_startup.py`: first-frame
 medians of `3,505.3 ms` cold, `2,181.64 ms` warm, and `413.87 ms` (`min=380.63 ms`,
-standby boot `1,535.0 ms`) via wired `WarmArtPool` (`0/6` failures).
+standby boot `1,535.0 ms`) via wired `WarmArtPool` (`0/6` failures). On
+2026-12-06 (Wave 7, after enabling `darwin-arm64` `mterp`), Metal/`skia-ganesh`
+first-frame medians measured `2,560.15 ms` cold (`min=1,451.54 ms`), `1,119.99 ms`
+warm (`min=1,112.75 ms`), and `406.46 ms` (`min=392.78 ms`, standby boot `1,738.56 ms`)
+via `WarmArtPool` (`0/6` failures).
 Long games, reaching 2048, Play services features and the current Play Store
 build remain unverified. The separate starsep Unity variant was removed from
 the web catalog at the user's request; its older experiment report remains
@@ -172,20 +176,24 @@ not a percentage of Android behavior that works. The runtime advertises API 27;
 that declaration does not establish certification at either API level.
 
 The recorded development probe catalog defines 239 assertions. On 2026-12-06
-(Wave 6, suite version `0.371.0`), the full 239-case `api-probe` suite was
-executed live on Apple Silicon macOS under default Seatbelt isolation and
-`SHIRAZ_GUEST_LOADER=1` (`RUN ALL` interaction), recording **219 PASS**,
-**20 SKIPPED** (`17` interactive manual assertions not batch-driven plus `3`
-absent Darwin hardware probes: `hardware.camera_inventory`, `hardware.sensors`,
-`hardware.vibrator`), **0 FAIL**, **0 UNSUPPORTED**, **0 TIMEOUT**, and
-**0 NOT_RUN** across all 15 categories (with host-backed `EGL14`,
-`GLES20.glIsEnabled`/`glGetBufferParameteriv`, `HostServerSocket`,
-`ApplicationTrustManager` cause propagation, Darwin `Security.framework` RSA
-keygen, guest `ASharedMemory_*`/`AHardwareBuffer_*` exports, Seatbelt
-`LocalSocket` allowance, `CameraManager` wiring, and `SeekBar` fixes). The
-website retains explicit `PASS`, `FAIL`, `UNSUPPORTED`, `SKIPPED`, `TIMEOUT`,
-and `NOT_RUN` counts from each fingerprint-verified export without collapsing
-them into a single platform percentage.
+(Wave 7, commit `7565cacc` / runtime `0.372.0`), the full 239-case `api-probe`
+suite was executed live on Apple Silicon macOS under `darwin-arm64` `mterp`,
+default Seatbelt isolation (including `(allow device-camera)`), and
+`SHIRAZ_GUEST_LOADER=1` (`RUN ALL` interaction), recording **220 PASS**,
+**19 SKIPPED** (`17` interactive manual assertions not batch-driven plus `2`
+absent Darwin hardware probes: `hardware.sensors`, `hardware.vibrator`), **0 FAIL**,
+**0 UNSUPPORTED**, **0 TIMEOUT**, and **0 NOT_RUN** across all 15 categories
+(with `CameraManager` host camera enumeration via `NativeCapture.cameraCount()`
+turning `hardware.camera_inventory` to **PASS**, guest Linux `FUTEX_WAKE_OP`,
+and Wave 6's host-backed `EGL14`, `GLES20.glIsEnabled`/`glGetBufferParameteriv`,
+`HostServerSocket`, `ApplicationTrustManager` cause propagation, Darwin
+`Security.framework` RSA keygen, guest `ASharedMemory_*`/`AHardwareBuffer_*`,
+Seatbelt `LocalSocket`, and `SeekBar` fixes). Sum of probe durations under
+`mterp` measured `6.30 s` (`6,296 ms`; wall-clock `102.95 s` including
+`ProbeActivity` polling). The website retains explicit `PASS`, `FAIL`,
+`UNSUPPORTED`, `SKIPPED`, `TIMEOUT`, and `NOT_RUN` counts from each
+fingerprint-verified export without collapsing them into a single platform
+percentage.
 
 Framework/API work should update the maintained support notes and regenerate
 inventories using the workflow in `landing/README.md`. App-flow results stay in

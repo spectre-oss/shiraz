@@ -83,7 +83,7 @@
       url: 'https://github.com/spectre-oss/shiraz',
       tagline: 'This project',
       stack: [
-        { stage: 'App code', title: 'Standalone ART', detail: 'Warm standby pool on Linux & macOS (2.67×); MAP_JIT/remap' },
+        { stage: 'App code', title: 'Standalone ART', detail: 'mterp + warm standby on Linux & macOS; MAP_JIT/remap' },
         { stage: 'Framework', title: '4,445 API 35 classes', detail: '49/49 packages in Java + JNI (bounded behavior)' },
         { stage: 'Native ABI', title: '15 NDK libs · 887 syms', detail: 'Host ELF, Digitalis, macOS guest loader, Win32 NativeBridge v3' },
         { stage: 'Graphics', title: 'GLES · Metal · Vulkan', detail: 'Zero-copy GBM/IOSurface, live MoltenVK 1.4.2 Metal Vulkan' },
@@ -94,10 +94,10 @@
         `Three native desktop OSes: Linux x86-64 & ARM64 (primary), Apple Silicon macOS (${macHost.progress.verified}/${macTotal} goal items verified, ${macHost.progress.partial} partial, ${macHost.progress.open} open), and Windows x64 & ARM64 (${winHost.progress.verified}/${winTotal} CI-verified, ${winHost.progress.partial} partial, ${winHost.progress.open} open).`,
         'good'
       ],
-      code: ['Standalone ART with WarmArtPool standby daemon wired on both Linux and macOS (2.67× faster launch on 2048), AOT/page-cache pre-warming on Linux, and verified Darwin MAP_JIT, mach_vm_remap & ARM64 fault-handler primitives (-Xint until libart-compiler.so lands).'],
+      code: ['Standalone ART with ARM64 assembly mterp on Apple Silicon (0x10000000000 heap-ref decompression), WarmArtPool standby daemon wired on both Linux and macOS (2.76× warm / 6.30× cold faster standby launch on 2048), AOT/page-cache pre-warming on Linux, and verified Darwin MAP_JIT, mach_vm_remap & ARM64 fault-handler primitives (libart-compiler.so JIT/AOT open on Darwin).'],
       framework: ['All 4,445 Android™ API 35 class surfaces across 49 packages in Java + C++ JNI (bounded subsystem behavior), plus attributed AOSP code.'],
       native: [
-        'All 15 tracked API 35 NDK libraries (887/887 audited symbols) built for Linux and macOS ARM64; ALSA/PipeWire AAudio on Linux; opt-in macOS guest ELF/Bionic loader (memfd_create, synthetic /proc/*, GDB/LLDB __jit_debug_register_code, guest ASharedMemory_*/AHardwareBuffer_* exports, all 15 guest NDK providers including libaaudio.so, libmediandk.so, libGLESv1_CM.so & pinned MoltenVK v1.4.2 libvulkan.so) boots OsmAnd+, F-Droid v2.0.2, Math & Telegram (219 PASS / 20 SKIPPED / 0 FAIL across 239 API probe cases on 0.371.0); CoreAudio/AudioToolbox/VideoToolbox/libvpx VP8/CoreLocation/Metal + synchronized MediaPlayer A/V & Mach-O __DATA,__interpose shims on macOS; CI-verified Win32 WASAPI (AAudio & OpenSL ES), Media Foundation (decode + IMFSourceReader capture), DirectWrite, DXGI & Win32 ART NativeBridge v3 / guest ELF SysV↔Win64 thunks on Windows.'
+        'All 15 tracked API 35 NDK libraries (887/887 audited symbols) built for Linux and macOS ARM64; ALSA/PipeWire AAudio on Linux; opt-in macOS guest ELF/Bionic loader (FUTEX_WAKE_OP, memfd_create, synthetic /proc/*, GDB/LLDB __jit_debug_register_code, guest ASharedMemory_*/AHardwareBuffer_* exports, all 15 guest NDK providers including libaaudio.so, libmediandk.so, libGLESv1_CM.so & pinned MoltenVK v1.4.2 libvulkan.so) boots OsmAnd+, F-Droid v2.0.2, Math & Telegram (220 PASS / 19 SKIPPED / 0 FAIL across 239 API probe cases on 7565cacc, including hardware.camera_inventory); CoreAudio/AudioToolbox/VideoToolbox/libvpx VP8/CoreLocation/Metal + synchronized MediaPlayer A/V & Mach-O __DATA,__interpose shims on macOS; CI-verified Win32 WASAPI (AAudio & OpenSL ES), Media Foundation (decode + IMFSourceReader capture), DirectWrite, DXGI & Win32 ART NativeBridge v3 / guest ELF SysV↔Win64 thunks on Windows.'
       ],
       arm: ['Digitalis ARM64-on-x86_64 bridge works in CLI runs, CLI --digitalis AppImage/Flatpak builds, and browser WASM assembly (when the base includes Digitalis); native ARM64 on Apple Silicon and Linux ARM64. No 32-bit ARM; published browser bases do not bundle Digitalis yet.', 'warn'],
       graphics: [
@@ -378,7 +378,7 @@
     'Default-on OS process sandboxing across CLI, desktop launchers, macOS Launcher, daemon, AppImages and Flatpaks (--no-sandbox opt-out) via Landlock/seccomp, Seatbelt, and Win32 Job Objects.',
     'Complete API 35 Java class surface (4,445/4,445 across 49 packages) and all 15 tracked NDK C/C++ libraries (887/887 audited symbols).',
     'The only one that packages an APK into a standalone Linux AppImage, sandboxed Flatpak (.flatpak), or unmodified signed macOS .app sidecar zip directly in the browser, alongside CLI --digitalis, Windows MSIX and cross-OS install-desktop.',
-    'The only one that streams a running Android app to any browser over WebRTC, with zero-copy GBM/DMA-BUF & IOSurface graphics, live MoltenVK v1.4.2 Metal Vulkan on Apple Silicon, and a warm ART standby pool on both Linux and macOS (2.67× faster launch).',
+    'The only one that streams a running Android app to any browser over WebRTC, with zero-copy GBM/DMA-BUF & IOSurface graphics, live MoltenVK v1.4.2 Metal Vulkan on Apple Silicon, and Darwin ARM64 mterp + warm ART standby pool on both Linux and macOS (406.46 ms 2048 / 1.71 s F-Droid / 4.58 s OsmAnd+ standby medians).',
     'No GTK, no Wayland-only lock-in, no kernel binder, and interactive walkthrough evidence across 22 recorded apps and 8 engines (Android, Flutter, React Native, Unity, libGDX, Godot, SDL, Arc).'
   ];
   const trails = [

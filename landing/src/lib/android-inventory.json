@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "updated": "2026-12-06",
-  "runtimeVersion": "0.371.0",
-  "sourceCommit": "3c8e1b77de7ba063aba16df9ce9d801e60b8ec1b",
+  "runtimeVersion": "0.372.0",
+  "sourceCommit": "7565cacc9e4b13dec3e93211a4140a5dc66406d9",
   "scope": "Development snapshot; includes local framework changes. Android 8.1 / API 27 is the runtime's advertised level, not a certification.",
   "inventory": {
     "apiLevel": 35,
@@ -341,12 +341,12 @@
     ]
   },
   "probeSnapshot": {
-    "label": "Wave 6 live API probe run",
+    "label": "Live macOS Apple Silicon probe (Wave 7: mterp + CameraManager + FUTEX_WAKE_OP)",
     "suiteVersion": "0.371.0",
     "suiteFingerprint": "dbf11f241dd590431d553d9581170c5048f67cf5ea533040e06e8f6c0ce39eaa",
     "catalogSize": 239,
-    "host": "Apple Silicon macOS (Seatbelt sandbox + SHIRAZ_GUEST_LOADER=1)",
-    "note": "Full 239-case suite 0.371.0 executed live via RUN ALL: 219 PASS, 20 SKIPPED (17 interactive manual cases + 3 absent Darwin hardware: camera, sensors, vibrator), 0 FAIL, 0 UNSUPPORTED, 0 TIMEOUT, 0 NOT_RUN.",
+    "host": "Apple Silicon macOS (M2 Pro, darwin-arm64, Seatbelt + SHIRAZ_GUEST_LOADER=1 + mterp)",
+    "note": "Live interactive 239-case RUN ALL walkthrough on 0.371.0/0.372.0 (7565cacc) under mterp, Seatbelt (with device-camera), and SHIRAZ_GUEST_LOADER=1: 220 PASS, 19 SKIPPED (17 manual interactive assertions not batch-driven + 2 absent Darwin hardware probes: hardware.sensors, hardware.vibrator), 0 FAIL, 0 UNSUPPORTED, 0 TIMEOUT, 0 NOT_RUN; hardware.camera_inventory now PASS.",
     "categories": [
       {
         "name": "Crypto",
@@ -384,10 +384,10 @@
       {
         "name": "Hardware",
         "counts": {
-          "PASS": 1,
+          "PASS": 2,
           "FAIL": 0,
           "UNSUPPORTED": 0,
-          "SKIPPED": 6,
+          "SKIPPED": 5,
           "TIMEOUT": 0,
           "NOT_RUN": 0
         }
