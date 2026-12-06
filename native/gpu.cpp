@@ -10,6 +10,7 @@
 #include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkGradientShader.h"
 #include "include/effects/SkImageFilters.h"
+#include "include/effects/SkRuntimeEffect.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
@@ -28,6 +29,7 @@
 #include <list>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include <vector>
 namespace {
@@ -46,6 +48,7 @@ struct Engine {
     sk_sp<GrDirectContext> context;
     sk_sp<SkSurface> presentation;
     std::unordered_map<jlong, Surface> surfaces;
+    std::unordered_map<std::string, sk_sp<SkRuntimeEffect>> runtimeEffects;
     jlong displayed = 0;
     uint64_t revision = 0;
     size_t bytes = 0;
@@ -309,6 +312,7 @@ void gpu_shutdown() {
         }
     }
     engine.surfaces.clear();
+    engine.runtimeEffects.clear();
     engine.bytes = 0;
     engine.displayed = 0;
     engine.presentation.reset();
@@ -740,7 +744,6 @@ JNI(valid)
 jboolean JNICALL Java_shiraz_runtime_NativeGpu_valid(JNIEnv*, jclass, jlong h) {
     return engine.surfaces.count(h) != 0;
 }
-#include "include/effects/SkRuntimeEffect.h"
 JNI(ripple)
 void JNICALL Java_shiraz_runtime_NativeGpu_ripple(JNIEnv* e, jclass, jlong h, jfloatArray geometry,
                                                   jint color, jint sparkle) {
@@ -794,6 +797,122 @@ void JNICALL Java_shiraz_runtime_NativeGpu_ripple(JNIEnv* e, jclass, jlong h, jf
         s.target->getCanvas()->drawRect(SkRect::MakeLTRB(v[7] - v[9] - .5f, v[8] - v[9] - .5f,
                                                          v[7] + v[9] + .5f, v[8] + v[9] + .5f),
                                         paint);
+    }
+    CATCH
+}
+
+namespace {
+
+std::vector<std::string> stringArray(JNIEnv* e, jobjectArray arr) {
+    if (!arr)
+        return {};
+    const jsize n = e->GetArrayLength(arr);
+    if (n < 0 || n > 256)
+        throw std::invalid_argument("RuntimeShader uniform count");
+    std::vector<std::string> out;
+    out.reserve(static_cast<size_t>(n));
+    for (jsize i = 0; i < n; ++i) {
+        auto s = static_cast<jstring>(e->GetObjectArrayElement(arr, i));
+        if (!s)
+            throw std::invalid_argument("Null RuntimeShader uniform name");
+        const char* utf = e->GetStringUTFChars(s, nullptr);
+        if (!utf) {
+            e->DeleteLocalRef(s);
+            throw std::runtime_error("RuntimeShader uniform UTF-8 conversion");
+        }
+        out.emplace_back(utf);
+        e->ReleaseStringUTFChars(s, utf);
+        e->DeleteLocalRef(s);
+    }
+    return out;
+}
+
+template <typename T>
+void bindNumericUniforms(SkRuntimeShaderBuilder& builder, const SkRuntimeEffect* effect,
+                         const std::vector<std::string>& names, const std::vector<jint>& counts,
+                         const std::vector<T>& values, const char* kind) {
+    if (names.size() != counts.size())
+        throw std::invalid_argument("RuntimeShader uniform metadata mismatch");
+    size_t offset = 0;
+    for (size_t i = 0; i < names.size(); ++i) {
+        const jint count = counts[i];
+        if (count < 1 || count > 16 || offset + static_cast<size_t>(count) > values.size())
+            throw std::invalid_argument(std::string("RuntimeShader ") + kind + " uniform count");
+        if (const auto* u = effect->findUniform(names[i])) {
+            if (u->sizeInBytes() != static_cast<size_t>(count) * sizeof(T))
+                throw std::invalid_argument(std::string("RuntimeShader ") + kind + " uniform size");
+            builder.uniform(names[i].c_str()).set(values.data() + offset, count);
+        }
+        offset += static_cast<size_t>(count);
+    }
+    if (offset != values.size())
+        throw std::invalid_argument(std::string("RuntimeShader ") + kind + " uniform length");
+}
+
+} // namespace
+
+JNI(runtimeShader)
+void JNICALL Java_shiraz_runtime_NativeGpu_runtimeShader(
+    JNIEnv* e, jclass, jlong h, jstring sksl, jfloatArray sm, jobjectArray floatNamesArr,
+    jintArray floatCountsArr, jfloatArray floatValuesArr, jobjectArray intNamesArr,
+    jintArray intCountsArr, jintArray intValuesArr, jobjectArray colorNamesArr,
+    jintArray colorValuesArr) {
+    TRY {
+        if (!sksl)
+            throw std::invalid_argument("Null RuntimeShader source");
+        const jsize utfLen = e->GetStringUTFLength(sksl);
+        if (utfLen <= 0 || utfLen > 65536)
+            throw std::invalid_argument("RuntimeShader source length");
+        const char* utf = e->GetStringUTFChars(sksl, nullptr);
+        if (!utf)
+            throw std::runtime_error("RuntimeShader source UTF-8 conversion");
+        std::string source(utf, static_cast<size_t>(utfLen));
+        e->ReleaseStringUTFChars(sksl, utf);
+
+        auto& state = surface(h);
+        sk_sp<SkRuntimeEffect> effect;
+        if (auto it = engine.runtimeEffects.find(source); it != engine.runtimeEffects.end()) {
+            effect = it->second;
+        } else {
+            auto result = SkRuntimeEffect::MakeForShader(SkString(source));
+            if (!result.effect)
+                throw std::invalid_argument(result.errorText.c_str());
+            if (engine.runtimeEffects.size() >= 64)
+                engine.runtimeEffects.clear();
+            effect = result.effect;
+            engine.runtimeEffects.emplace(std::move(source), effect);
+        }
+
+        SkRuntimeShaderBuilder builder(effect);
+        bindNumericUniforms(builder, effect.get(), stringArray(e, floatNamesArr),
+                            ints(e, floatCountsArr), floats(e, floatValuesArr), "float");
+        bindNumericUniforms(builder, effect.get(), stringArray(e, intNamesArr),
+                            ints(e, intCountsArr), ints(e, intValuesArr), "int");
+
+        auto colorNames = stringArray(e, colorNamesArr);
+        auto colorValues = ints(e, colorValuesArr);
+        if (colorNames.size() != colorValues.size())
+            throw std::invalid_argument("RuntimeShader color uniform mismatch");
+        for (size_t i = 0; i < colorNames.size(); ++i) {
+            if (const auto* u = effect->findUniform(colorNames[i])) {
+                if (u->sizeInBytes() != 4 * sizeof(float))
+                    throw std::invalid_argument("RuntimeShader color uniform size");
+                builder.uniform(colorNames[i].c_str()) =
+                    SkColor4f::FromColor(static_cast<SkColor>(colorValues[i]));
+            }
+        }
+
+        SkMatrix local;
+        const SkMatrix* localPtr = nullptr;
+        if (sm) {
+            local = matrix(fixedFloats<9>(e, sm));
+            localPtr = &local;
+        }
+        auto sh = builder.makeShader(localPtr);
+        if (!sh)
+            throw std::runtime_error("RuntimeShader creation failed");
+        state.paint.setShader(std::move(sh));
+        state.simplePaintValid = false;
     }
     CATCH
 }

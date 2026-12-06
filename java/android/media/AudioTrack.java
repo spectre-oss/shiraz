@@ -85,14 +85,21 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
     }
 
     private long handle;
-    private final int streamType;
-    private final int rate;
-    private final int mask;
-    private final int channels;
-    private final int buffer;
-    private final int session;
-    private final AudioAttributes attributes;
-    private final AudioFormat format;
+    private int streamType;
+    private int rate;
+    private int mask;
+    private int channels;
+    private int buffer;
+    private int session;
+    private AudioAttributes attributes;
+    private AudioFormat format;
+    private int mode;
+    private byte[] staticData;
+    private int staticLength;
+    private int staticPlayOffset;
+    private boolean staticQueued;
+    private boolean staticPlayed;
+    private int staticEpoch;
     private int state = PLAYSTATE_STOPPED;
     private float volume = 1;
     private float shaperVolume = 1;
@@ -112,27 +119,17 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
 
     public AudioTrack(int stream, int rate, int mask, int encoding, int bytes, int mode, int session)
             throws IllegalArgumentException {
-        if (getMinBufferSize(rate, mask, encoding) < 0
-                || bytes < 2
-                || bytes > 4 * 1024 * 1024
-                || mode != MODE_STREAM
-                || session < 0) {
-            throw new IllegalArgumentException("PCM streaming AudioTrack configuration");
-        }
-        this.streamType = stream;
-        this.rate = rate;
-        this.mask = mask;
-        this.channels = mask == 4 ? 1 : 2;
-        this.buffer = bytes;
-        this.session = session == 0 ? 1 : session;
-        this.attributes = new AudioAttributes.Builder().setLegacyStreamType(stream).build();
-        this.format = new AudioFormat.Builder()
-                .setSampleRate(rate)
-                .setChannelMask(mask)
-                .setEncoding(encoding)
-                .build();
-        this.startThresholdFrames = bytes / (channels * 2);
-        this.handle = NativePlayback.trackOpen(rate, channels, bytes);
+        init(
+                stream,
+                new AudioAttributes.Builder().setLegacyStreamType(stream).build(),
+                new AudioFormat.Builder()
+                        .setSampleRate(rate)
+                        .setChannelMask(normalizeChannelMask(mask))
+                        .setEncoding(encoding)
+                        .build(),
+                bytes,
+                mode,
+                session);
     }
 
     public AudioTrack(
@@ -141,32 +138,66 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
         if (attributes == null || format == null) {
             throw new IllegalArgumentException("Null AudioAttributes or AudioFormat");
         }
-        int rate = format.getSampleRate();
-        int mask = format.getChannelMask();
+        init(AudioManager.STREAM_MUSIC, attributes, format, bytes, mode, session);
+    }
+
+    private static int normalizeChannelMask(int mask) {
+        if (mask == AudioFormat.CHANNEL_OUT_MONO
+                || mask == AudioFormat.CHANNEL_CONFIGURATION_MONO
+                || mask == AudioFormat.CHANNEL_CONFIGURATION_DEFAULT) {
+            return AudioFormat.CHANNEL_OUT_MONO;
+        }
+        if (mask == AudioFormat.CHANNEL_OUT_STEREO
+                || mask == AudioFormat.CHANNEL_CONFIGURATION_STEREO) {
+            return AudioFormat.CHANNEL_OUT_STEREO;
+        }
+        return 0;
+    }
+
+    private void init(
+            int streamType,
+            AudioAttributes attributes,
+            AudioFormat format,
+            int bytes,
+            int mode,
+            int session) {
+        int sampleRate = format.getSampleRate();
+        int normalizedMask = normalizeChannelMask(format.getChannelMask());
         int encoding = format.getEncoding();
-        if (getMinBufferSize(rate, mask, encoding) < 0
+        if (sampleRate < 8000
+                || sampleRate > 192000
+                || normalizedMask == 0
+                || encoding != AudioFormat.ENCODING_PCM_16BIT
                 || bytes < 2
                 || bytes > 4 * 1024 * 1024
-                || mode != MODE_STREAM
+                || (mode != MODE_STREAM && mode != MODE_STATIC)
                 || session < 0) {
-            throw new IllegalArgumentException("PCM streaming AudioTrack configuration");
+            throw new IllegalArgumentException("Invalid PCM AudioTrack configuration");
         }
-        this.streamType = AudioManager.STREAM_MUSIC;
-        this.rate = rate;
-        this.mask = mask;
-        this.channels = mask == 4 ? 1 : 2;
+        this.streamType = streamType;
+        this.rate = sampleRate;
+        this.mask = normalizedMask;
+        this.channels = normalizedMask == AudioFormat.CHANNEL_OUT_MONO ? 1 : 2;
         this.buffer = bytes;
         this.session = session == 0 ? 1 : session;
         this.attributes = attributes;
-        this.format = format;
+        this.format =
+                format.getChannelMask() == normalizedMask
+                        ? format
+                        : new AudioFormat.Builder(format).setChannelMask(normalizedMask).build();
+        this.mode = mode;
+        this.staticData = mode == MODE_STATIC ? new byte[bytes] : null;
         this.startThresholdFrames = bytes / (channels * 2);
-        this.handle = NativePlayback.trackOpen(rate, channels, bytes);
+        this.handle = NativePlayback.trackOpen(sampleRate, channels, bytes);
     }
 
     public static int getMinBufferSize(int rate, int mask, int encoding) {
-        return rate < 8000 || rate > 192000 || (mask != 4 && mask != 12) || encoding != 2
+        int normalized = normalizeChannelMask(mask);
+        return rate < 8000 || rate > 192000 || normalized == 0 || encoding != 2
                 ? ERROR_BAD_VALUE
-                : Math.max(1024, rate / 10 * (mask == 4 ? 1 : 2) * 2);
+                : Math.max(
+                        1024,
+                        rate / 10 * (normalized == AudioFormat.CHANNEL_OUT_MONO ? 1 : 2) * 2);
     }
 
     public static int getNativeOutputSampleRate(int stream) {
@@ -187,8 +218,83 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
 
     public synchronized void play() throws IllegalStateException {
         live();
+        if (mode == MODE_STATIC) {
+            if (staticLength == 0) {
+                throw new IllegalStateException("AudioTrack has no static data");
+            }
+            if (staticQueued
+                    && staticPlayOffset >= staticLength
+                    && state == PLAYSTATE_PLAYING
+                    && getPlaybackHeadPosition() >= staticLength / (channels * 2)) {
+                staticEpoch++;
+                NativePlayback.control(handle, 0);
+                staticQueued = false;
+                staticPlayOffset = 0;
+            }
+            staticPlayed = true;
+            NativePlayback.control(handle, 2);
+            state = PLAYSTATE_PLAYING;
+            if (!staticQueued || staticPlayOffset < staticLength) {
+                staticQueued = true;
+                startStaticPlayback();
+            }
+            return;
+        }
         NativePlayback.control(handle, 2);
         state = PLAYSTATE_PLAYING;
+    }
+
+    private void startStaticPlayback() {
+        int epoch = ++staticEpoch;
+        int remaining = staticLength - staticPlayOffset;
+        if (remaining <= 0) return;
+        float gain = volume * shaperVolume;
+        int wrote =
+                NativePlayback.write(
+                        handle, staticData, staticPlayOffset, remaining, false, gain);
+        if (wrote > 0) staticPlayOffset += wrote;
+        if (staticPlayOffset >= staticLength) return;
+        long trackHandle = handle;
+        byte[] data = staticData;
+        int end = staticLength;
+        Thread feeder =
+                new Thread(
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                feedStatic(trackHandle, data, end, epoch);
+                            }
+                        },
+                        "shiraz-static-audio");
+        feeder.setDaemon(true);
+        feeder.start();
+    }
+
+    private void feedStatic(long trackHandle, byte[] data, int end, int epoch) {
+        while (true) {
+            int offset;
+            float currentGain;
+            synchronized (this) {
+                if (handle != trackHandle || staticEpoch != epoch || state != PLAYSTATE_PLAYING) {
+                    return;
+                }
+                offset = staticPlayOffset;
+                if (offset >= end) return;
+                currentGain = volume * shaperVolume;
+            }
+            int wrote;
+            try {
+                wrote = NativePlayback.write(trackHandle, data, offset, end - offset, true, currentGain);
+            } catch (RuntimeException ignored) {
+                return;
+            }
+            if (wrote < 0) return;
+            if (wrote == 0) continue;
+            synchronized (this) {
+                if (handle != trackHandle || staticEpoch != epoch) return;
+                staticPlayOffset += wrote;
+            }
+        }
     }
 
     public synchronized void shirazStartPending() {
@@ -198,20 +304,27 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
 
     public synchronized void pause() throws IllegalStateException {
         live();
+        staticEpoch++;
         NativePlayback.control(handle, 1);
         state = PLAYSTATE_PAUSED;
     }
 
     public synchronized void stop() throws IllegalStateException {
         live();
+        staticEpoch++;
         NativePlayback.control(handle, 0);
         state = PLAYSTATE_STOPPED;
+        staticQueued = false;
+        staticPlayOffset = 0;
     }
 
     public synchronized void release() {
+        staticEpoch++;
         if (handle != 0) NativePlayback.close(handle);
         handle = 0;
         state = PLAYSTATE_STOPPED;
+        staticQueued = false;
+        staticPlayOffset = 0;
     }
 
     @Override
@@ -220,7 +333,12 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
     }
 
     public synchronized void flush() {
-        if (handle != 0 && state != PLAYSTATE_PLAYING) NativePlayback.control(handle, 0);
+        if (handle != 0 && state != PLAYSTATE_PLAYING) {
+            staticEpoch++;
+            NativePlayback.control(handle, 0);
+            staticQueued = false;
+            staticPlayOffset = 0;
+        }
     }
 
     public int write(byte[] bytes, int offset, int length) {
@@ -236,6 +354,23 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
                 || length > 4 * 1024 * 1024
                 || (mode != 0 && mode != 1)) {
             return ERROR_BAD_VALUE;
+        }
+        if (this.mode == MODE_STATIC) {
+            if (length == 0) return 0;
+            if (state == PLAYSTATE_STOPPED && staticPlayed) {
+                staticLength = 0;
+                staticPlayOffset = 0;
+                staticQueued = false;
+                staticPlayed = false;
+            }
+            int space = staticData.length - staticLength;
+            if (space <= 0) return 0;
+            int count = Math.min(length, space);
+            count -= count % (channels * 2);
+            if (count <= 0) return 0;
+            System.arraycopy(bytes, offset, staticData, staticLength, count);
+            staticLength += count;
+            return count;
         }
         return NativePlayback.write(handle, bytes, offset, length, mode == 0, volume * shaperVolume);
     }
@@ -291,8 +426,16 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
         return write(bytes, length, mode);
     }
 
-    public int reloadStaticData() {
-        return ERROR_INVALID_OPERATION;
+    public synchronized int reloadStaticData() {
+        if (mode != MODE_STATIC || handle == 0 || staticLength == 0) {
+            return ERROR_INVALID_OPERATION;
+        }
+        staticEpoch++;
+        NativePlayback.control(handle, 0);
+        state = PLAYSTATE_STOPPED;
+        staticQueued = false;
+        staticPlayOffset = 0;
+        return SUCCESS;
     }
 
     public int attachAuxEffect(int effectId) {
@@ -304,7 +447,8 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
     }
 
     public synchronized int getState() {
-        return handle == 0 ? STATE_UNINITIALIZED : STATE_INITIALIZED;
+        if (handle == 0) return STATE_UNINITIALIZED;
+        return mode == MODE_STATIC && staticLength == 0 ? STATE_NO_STATIC_DATA : STATE_INITIALIZED;
     }
 
     @Deprecated
@@ -393,8 +537,20 @@ public class AudioTrack implements AudioRouting, VolumeAutomation {
         return SUCCESS;
     }
 
-    public int setPlaybackHeadPosition(int positionInFrames) {
-        return ERROR_INVALID_OPERATION;
+    public synchronized int setPlaybackHeadPosition(int positionInFrames) {
+        if (handle == 0 || mode != MODE_STATIC || state == PLAYSTATE_PLAYING) {
+            return ERROR_INVALID_OPERATION;
+        }
+        int frameBytes = channels * 2;
+        int maxFrames = staticLength / frameBytes;
+        if (positionInFrames < 0 || positionInFrames > maxFrames) {
+            return ERROR_BAD_VALUE;
+        }
+        staticEpoch++;
+        NativePlayback.control(handle, 0);
+        staticQueued = false;
+        staticPlayOffset = positionInFrames * frameBytes;
+        return SUCCESS;
     }
 
     public int setLoopPoints(int startInFrames, int endInFrames, int loopCount) {

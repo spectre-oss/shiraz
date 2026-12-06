@@ -47,6 +47,7 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
       shader.getLocalMatrix(localMatrix);
       localMatrix.getValues(shaderMatrix);
     }
+    RuntimeShader runtimeShader = null;
     if (shader instanceof BitmapShader) {
       BitmapShader b = (BitmapShader)shader;
       image = b.bitmap.shirazGpuImage();
@@ -62,6 +63,10 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
       RadialGradient g = (RadialGradient)shader;
       colors = g.colors; positions = g.positions; points = g.points;
       tx = ty = g.tile.ordinal();
+    } else if (shader instanceof RuntimeShader) {
+      runtimeShader = (RuntimeShader)shader;
+      if (runtimeShader.shirazHasChildShaders())
+        throw new UnsupportedOperationException("GPU RuntimeShader child shaders");
     } else if (shader != null)
       throw new UnsupportedOperationException("GPU shader type");
     ColorFilter filter = p.getColorFilter();
@@ -86,8 +91,21 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
     paintScalars[5] = p.getShadowLayerDy();
     NativeGpu.paint(handle, matrix, paintValues, paintScalars,
                     ColorFilter.shirazMatrix(filter), image,
-                    shader == null ? null : shaderMatrix, colors, positions,
-                    points, dash == null ? null : dash.shirazIntervals());
+                    (shader == null || runtimeShader != null) ? null : shaderMatrix,
+                    colors, positions, points,
+                    dash == null ? null : dash.shirazIntervals());
+    if (runtimeShader != null) {
+      NativeGpu.runtimeShader(
+          handle, runtimeShader.shirazSource(), shaderMatrix,
+          runtimeShader.shirazFloatUniformNames(),
+          runtimeShader.shirazFloatUniformCounts(),
+          runtimeShader.shirazFloatUniformValues(),
+          runtimeShader.shirazIntUniformNames(),
+          runtimeShader.shirazIntUniformCounts(),
+          runtimeShader.shirazIntUniformValues(),
+          runtimeShader.shirazColorUniformNames(),
+          runtimeShader.shirazColorUniformValues());
+    }
   }
   @Override
   public boolean shirazPatternRipple(float[] geometry, int color, int sparkle,

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package android.graphics;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Programmable AGSL shader holding validated source, uniforms, and child shaders/buffers. */
 public class RuntimeShader extends Shader {
     private final String sksl;
-    private final Map<String, float[]> floatUniforms = new HashMap<String, float[]>();
-    private final Map<String, int[]> intUniforms = new HashMap<String, int[]>();
-    private final Map<String, Integer> colorUniforms = new HashMap<String, Integer>();
-    private final Map<String, Shader> inputShaders = new HashMap<String, Shader>();
-    private final Map<String, BitmapShader> inputBuffers = new HashMap<String, BitmapShader>();
+    private final Map<String, float[]> floatUniforms = new LinkedHashMap<String, float[]>();
+    private final Map<String, int[]> intUniforms = new LinkedHashMap<String, int[]>();
+    private final Map<String, Integer> colorUniforms = new LinkedHashMap<String, Integer>();
+    private final Map<String, Shader> inputShaders = new LinkedHashMap<String, Shader>();
+    private final Map<String, BitmapShader> inputBuffers = new LinkedHashMap<String, BitmapShader>();
 
     public RuntimeShader(String sksl) {
         if (sksl == null) {
@@ -128,6 +128,98 @@ public class RuntimeShader extends Shader {
 
     String shirazSource() {
         return sksl;
+    }
+
+    boolean shirazHasChildShaders() {
+        return !inputShaders.isEmpty() || !inputBuffers.isEmpty();
+    }
+
+    String[] shirazFloatUniformNames() {
+        return floatUniforms.isEmpty()
+                ? null
+                : floatUniforms.keySet().toArray(new String[floatUniforms.size()]);
+    }
+
+    int[] shirazFloatUniformCounts() {
+        if (floatUniforms.isEmpty()) {
+            return null;
+        }
+        int[] counts = new int[floatUniforms.size()];
+        int i = 0;
+        for (float[] value : floatUniforms.values()) {
+            counts[i++] = value.length;
+        }
+        return counts;
+    }
+
+    float[] shirazFloatUniformValues() {
+        if (floatUniforms.isEmpty()) {
+            return null;
+        }
+        int total = 0;
+        for (float[] value : floatUniforms.values()) {
+            total += value.length;
+        }
+        float[] flat = new float[total];
+        int at = 0;
+        for (float[] value : floatUniforms.values()) {
+            System.arraycopy(value, 0, flat, at, value.length);
+            at += value.length;
+        }
+        return flat;
+    }
+
+    String[] shirazIntUniformNames() {
+        return intUniforms.isEmpty()
+                ? null
+                : intUniforms.keySet().toArray(new String[intUniforms.size()]);
+    }
+
+    int[] shirazIntUniformCounts() {
+        if (intUniforms.isEmpty()) {
+            return null;
+        }
+        int[] counts = new int[intUniforms.size()];
+        int i = 0;
+        for (int[] value : intUniforms.values()) {
+            counts[i++] = value.length;
+        }
+        return counts;
+    }
+
+    int[] shirazIntUniformValues() {
+        if (intUniforms.isEmpty()) {
+            return null;
+        }
+        int total = 0;
+        for (int[] value : intUniforms.values()) {
+            total += value.length;
+        }
+        int[] flat = new int[total];
+        int at = 0;
+        for (int[] value : intUniforms.values()) {
+            System.arraycopy(value, 0, flat, at, value.length);
+            at += value.length;
+        }
+        return flat;
+    }
+
+    String[] shirazColorUniformNames() {
+        return colorUniforms.isEmpty()
+                ? null
+                : colorUniforms.keySet().toArray(new String[colorUniforms.size()]);
+    }
+
+    int[] shirazColorUniformValues() {
+        if (colorUniforms.isEmpty()) {
+            return null;
+        }
+        int[] values = new int[colorUniforms.size()];
+        int i = 0;
+        for (Integer value : colorUniforms.values()) {
+            values[i++] = value.intValue();
+        }
+        return values;
     }
 
     Bitmap rasterFallback(int width, int height, float[] canvasMatrix) {

@@ -140,6 +140,48 @@ public final class GpuCanvasSmoke {
        check(vLeft<255&&Math.abs(vLeft-vRight)<=2,"View tinted GradientDrawable shadow symmetric on GPU/CPU");
       }finally{shadowBmp.recycle();}
      }
+     if(frame==0&&canvas.isHardwareAccelerated()){
+      Bitmap rtBmp=Bitmap.createBitmap(80,80,Bitmap.Config.ARGB_8888);
+      try{
+       Canvas rc=Canvas.shirazScreen(rtBmp);
+       RuntimeShader rs=new RuntimeShader(
+           "uniform float2 center;\n"
+           +"uniform float radius;\n"
+           +"uniform int mode;\n"
+           +"layout(color) uniform vec4 color;\n"
+           +"float4 main(float2 p) {\n"
+           +"  return (mode == 1 && distance(p, center) < radius) ? color : vec4(0, 0, 1, 1);\n"
+           +"}\n");
+       rs.setFloatUniform("center",40f,40f);
+       rs.setFloatUniform("radius",18f);
+       rs.setIntUniform("mode",1);
+       rs.setColorUniform("color",Color.RED);
+       Paint rp=new Paint();rp.setShader(rs);
+       rc.drawRect(0,0,80,80,rp);
+       check(rtBmp.getPixel(40,40)==Color.RED,"GPU RuntimeShader interior pixel");
+       check(rtBmp.getPixel(5,5)==Color.BLUE,"GPU RuntimeShader background pixel");
+       rp.setShader(null);rp.setColor(Color.GREEN);
+       rc.drawRect(0,0,20,20,rp);
+       check(rtBmp.getPixel(10,10)==Color.GREEN,"GPU simple paint clears RuntimeShader");
+      }finally{rtBmp.recycle();}
+     }
+     if(frame==0){
+      Bitmap opaqueBmp=Bitmap.createBitmap(720,1150,Bitmap.Config.RGB_565);
+      try{
+       Canvas oc=new Canvas(opaqueBmp);
+       Paint op=new Paint();op.setColor(0xff224466);
+       long t0=System.nanoTime();
+       for(int row=0;row<40;row++)for(int col=0;col<30;col++)
+        oc.drawRect(col*24,row*28,col*24+20,row*28+24,op);
+       long elapsedMs=(System.nanoTime()-t0)/1000000L;
+       check(elapsedMs<5000,"RGB_565 drawRect loop must avoid O(W*H) scans: "+elapsedMs+" ms");
+       int px=opaqueBmp.getPixel(10,10);
+       check((px>>>24)==255,"RGB_565 drawn pixel remains opaque");
+       op.setColor(0);op.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+       oc.drawRect(0,0,8,8,op);
+       check((opaqueBmp.getPixel(2,2)>>>24)==255,"RGB_565 remains opaque after transfer clear");
+      }finally{opaqueBmp.recycle();}
+     }
      bitmap.shirazPostToSurface(surface);frame++;
      if(frame==4){retained[0]=bitmap;retained[1]=Bitmap.createBitmap(4,4,Bitmap.Config.ARGB_8888);Canvas.shirazScreen(retained[1]).drawColor(Color.RED);new Canvas(retained[1]).drawColor(Color.BLUE);}
      return true;

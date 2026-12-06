@@ -27,6 +27,11 @@ public final class NativeGpu {
                                   float[] shaderMatrix, int[] colors,
                                   float[] positions, float[] points,
                                   float[] dash);
+  public static native void runtimeShader(long surface, String sksl, float[] shaderMatrix,
+                                          String[] floatNames, int[] floatCounts,
+                                          float[] floatValues, String[] intNames,
+                                          int[] intCounts, int[] intValues,
+                                          String[] colorNames, int[] colorValues);
   public static native void layer(long surface, float[] bounds);
   public static native void shape(long surface, int kind, float left, float top,
                                   float right, float bottom, float rx,

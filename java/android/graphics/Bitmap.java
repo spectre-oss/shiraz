@@ -68,8 +68,9 @@ public final class Bitmap implements android.os.Parcelable {
     private long gpu;
     private boolean gpuDirty;
     private Thread gpuThread;
-    private void cpuRead(){if(gpu!=0&&gpuThread!=Thread.currentThread()){if(gpuDirty)throw new IllegalStateException("GPU screen bitmap used outside its render thread");releaseGpu();gpu=0;}if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}if(gpuDirty){shiraz.runtime.NativeGpu.read(gpu,pixels);}normalizeOpacity();}
-    private void cpuWrite(){cpuRead();changed();if(gpu!=0){releaseGpu();gpu=0;gpuDirty=false;}}
+    private void cpuRead(){if(gpu!=0&&gpuThread!=Thread.currentThread()){if(gpuDirty)throw new IllegalStateException("GPU screen bitmap used outside its render thread");releaseGpu();gpu=0;}if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}if(gpuDirty){shiraz.runtime.NativeGpu.read(gpu,pixels);opacityDirty=true;}normalizeOpacity();}
+    private void cpuWrite(){cpuWrite(false);}
+    private void cpuWrite(boolean preservesOpacity){cpuRead();changed();if(gpu!=0){releaseGpu();gpu=0;gpuDirty=false;}if(!preservesOpacity&&!hasAlpha&&config!=Config.ALPHA_8){opacityDirty=true;}}
     long shirazGpuImage(){requireLive();if(gpu!=0&&gpuThread!=Thread.currentThread()){if(gpuDirty)throw new IllegalStateException("GPU screen bitmap used outside its render thread");releaseGpu();gpu=0;}if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}if(gpu==0){normalizeOpacity();gpu=shiraz.runtime.NativeGpu.create(width,height,pixels);gpuLease=new GpuLease(gpu);gpuThread=Thread.currentThread();}return gpu;}
     long shirazGpuTarget(){long result=shirazGpuImage();changed();gpuDirty=true;return result;}
     public void shirazPrepareNativePixels(){requireLive();cpuWrite();}
@@ -87,8 +88,9 @@ public final class Bitmap implements android.os.Parcelable {
     private long allocationBytes;
     private boolean mutable=true;
     private boolean hasAlpha=true;
+    private boolean opacityDirty;
     private boolean premultiplied=true;
-    private void normalizeOpacity(){if(!hasAlpha&&config!=Config.ALPHA_8)for(int i=0;i<pixels.length;i++)pixels[i]|=0xff000000;}
+    private void normalizeOpacity(){if(!hasAlpha&&config!=Config.ALPHA_8&&opacityDirty){shiraz.runtime.NativeBitmap.opaque(pixels,false);opacityDirty=false;}}
     private Config config=Config.ARGB_8888;
     private static volatile int defaultDensity=160;
     /** Host display density for newly allocated bitmaps; existing bitmaps retain theirs. */
@@ -159,7 +161,7 @@ public final class Bitmap implements android.os.Parcelable {
     public static Bitmap createBitmap(int width, int height, Config config) {
         Config storage=storageConfig(config);
         if(storage==Config.HARDWARE)throw new IllegalArgumentException("can't create mutable bitmap with Config.HARDWARE");
-        Bitmap result=new Bitmap(width,height);result.config=storage;if(storage==Config.RGB_565){result.hasAlpha=false;result.normalizeOpacity();}return result;
+        Bitmap result=new Bitmap(width,height);result.config=storage;if(storage==Config.RGB_565){result.hasAlpha=false;shiraz.runtime.NativeBitmap.clear(result.pixels,0xff000000);result.opacityDirty=false;}return result;
     }
     /** Pixel storage stays int ARGB; RGB_565 is opaque and quantized on every logical read/write. */
     private static Config storageConfig(Config config){
@@ -184,7 +186,7 @@ public final class Bitmap implements android.os.Parcelable {
     public ColorSpace getColorSpace(){requireLive();return config==Config.ALPHA_8?null:ColorSpace.get(ColorSpace.Named.SRGB);}
     public void prepareToDraw(){requireLive();}
     public boolean hasAlpha(){requireLive();return hasAlpha;}
-    public void setHasAlpha(boolean value){requireLive();if(config==Config.RGB_565||value==hasAlpha)return;cpuWrite();hasAlpha=value;normalizeOpacity();}
+    public void setHasAlpha(boolean value){requireLive();if(config==Config.RGB_565||value==hasAlpha)return;cpuWrite();hasAlpha=value;if(!hasAlpha&&config!=Config.ALPHA_8){opacityDirty=true;normalizeOpacity();}}
     static Bitmap fromPixels(int width,int height,int[] pixels) {
         if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || (long)width*height > 16*1024*1024 || pixels == null || (long)width*height != pixels.length) throw new IllegalArgumentException("Decoded bitmap dimensions");
         return new Bitmap(width,height,pixels);
@@ -192,6 +194,7 @@ public final class Bitmap implements android.os.Parcelable {
     private Bitmap(int width,int height,int[] pixels) { this.width=width; this.height=height; this.pixels=pixels; }
     void freeze() { mutable=false; }
     void requireMutable() { requireLive(); cpuWrite(); if (!mutable) throw new IllegalStateException("Bitmap is immutable"); }
+    void requireMutablePreserveOpacity() { requireLive(); cpuWrite(true); if (!mutable) throw new IllegalStateException("Bitmap is immutable"); }
     public boolean isMutable() { return mutable && !isRecycled(); }
     public void reconfigure(int newWidth,int newHeight,Config newConfig){
         requireMutable();
@@ -205,7 +208,7 @@ public final class Bitmap implements android.os.Parcelable {
         // Android keeps an opaque request across reconfigure, except that RGB_565 is always opaque.
         if(storage==Config.RGB_565)hasAlpha=false;else if(config==Config.RGB_565)hasAlpha=true;
         if(storage!=Config.ARGB_8888)premultiplied=true;
-        width=newWidth;height=newHeight;config=storage;normalizeOpacity();
+        width=newWidth;height=newHeight;config=storage;opacityDirty=!hasAlpha&&config!=Config.ALPHA_8;normalizeOpacity();
     }
     public void setPremultiplied(boolean value){
         requireLive();
@@ -287,7 +290,7 @@ public final class Bitmap implements android.os.Parcelable {
         if(!onGpu)cpuRead();
         Bitmap copy=new Bitmap(width,height,onGpu?new int[pixels.length]:pixels.clone());
         if(onGpu)shiraz.runtime.NativeGpu.copyInto(gpu,copy.shirazGpuTarget());
-        copy.config=config;copy.hasAlpha=config!=Config.RGB_565&&hasAlpha;copy.premultiplied=(!onGpu&&config==Config.ARGB_8888)?premultiplied:true;
+        copy.config=config;copy.hasAlpha=config!=Config.RGB_565&&hasAlpha;copy.opacityDirty=false;copy.premultiplied=(!onGpu&&config==Config.ARGB_8888)?premultiplied:true;
         if(this.config==Config.ALPHA_8||config==Config.ALPHA_8)for(int i=0;i<copy.pixels.length;i++)copy.pixels[i]&=0xff000000;
         else if(this.config==Config.RGB_565||config==Config.RGB_565)for(int i=0;i<copy.pixels.length;i++)copy.pixels[i]=copy.logicalColor(logicalColor(copy.pixels[i]));
         copy.mutable=mutable;copy.density=density;copy.ninePatchChunk=getNinePatchChunk();copy.gainmap=gainmap==null?null:new Gainmap(gainmap,gainmap.getGainmapContents());return copy;
@@ -342,10 +345,10 @@ public final class Bitmap implements android.os.Parcelable {
         return y * width + x;
     }
     public int getPixel(int x, int y) { cpuRead(); return logicalColor(pixels[index(x, y)]); }
-    public void setPixel(int x, int y, int color) { requireMutable(); pixels[index(x, y)] = logicalColor(color); }
+    public void setPixel(int x, int y, int color) { requireMutablePreserveOpacity(); pixels[index(x, y)] = logicalColor(color); }
     /** Shiraz surface post: force opaque pixels (optionally RGB_565-quantized) in one native pass. */
-    public void shirazOpaque(boolean rgb565){requireLive();if(!mutable)throw new IllegalStateException("Bitmap is immutable");cpuWrite();shiraz.runtime.NativeBitmap.opaque(pixels,rgb565);}
-    public void eraseColor(int color) { requireLive();if(!mutable)throw new IllegalStateException("Bitmap is immutable");if(gpuDirty&&gpuThread==Thread.currentThread()&&shiraz.runtime.NativeGpu.valid(gpu)){changed();shiraz.runtime.NativeGpu.clear(gpu,logicalColor(color));}else {cpuWrite();shiraz.runtime.NativeBitmap.clear(pixels,logicalColor(color));} }
+    public void shirazOpaque(boolean rgb565){requireLive();if(!mutable)throw new IllegalStateException("Bitmap is immutable");cpuWrite(true);shiraz.runtime.NativeBitmap.opaque(pixels,rgb565);opacityDirty=false;}
+    public void eraseColor(int color) { requireLive();if(!mutable)throw new IllegalStateException("Bitmap is immutable");if(gpuDirty&&gpuThread==Thread.currentThread()&&shiraz.runtime.NativeGpu.valid(gpu)){changed();shiraz.runtime.NativeGpu.clear(gpu,logicalColor(color));}else {cpuWrite(true);shiraz.runtime.NativeBitmap.clear(pixels,logicalColor(color));} }
     public void setPixels(int[] source,int offset,int stride,int x,int y,int w,int h) {
         requireMutable();if(source==null)throw new NullPointerException("source");
         if(stride<0)throw new UnsupportedOperationException("Negative row strides are not implemented");

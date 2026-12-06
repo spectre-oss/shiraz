@@ -327,6 +327,10 @@ public class Canvas {
         if (bitmap == null) throw new IllegalStateException("Canvas has no bitmap");
         bitmap.requireMutable(); return bitmap;
     }
+    private Bitmap targetPreserveOpacity() {
+        if (bitmap == null) throw new IllegalStateException("Canvas has no bitmap");
+        bitmap.requireMutablePreserveOpacity(); return bitmap;
+    }
     public float shirazScaleX() { return (float)Math.hypot(state.sx,state.ky); }
     public float shirazScaleY() { return (float)Math.hypot(state.kx,state.sy); }
     public int getDensity() { return bitmap != null ? bitmap.getDensity() : (customDensity >= 0 ? customDensity : 0); }
@@ -541,7 +545,7 @@ public class Canvas {
     public void drawCircle(float cx,float cy,float radius,Paint paint){if(paint==null)throw new NullPointerException("paint");Path p=new Path();p.addCircle(cx,cy,radius,Path.Direction.CW);drawPath(p,paint);}
     public void drawColor(final int color) {
         if(clipped(new ClipDraw(){public void draw(){drawColor(color);}}))return;
-        Bitmap b = target();
+        Bitmap b = ((color >>> 24) == 255) ? targetPreserveOpacity() : target();
         shiraz.runtime.NativeBitmap.fillRect(b.pixels,b.width,b.height,state.left,state.top,state.right,state.bottom,color,false,state.left,state.top,state.right,state.bottom);
     }
     public void drawColor(final int color,final PorterDuff.Mode mode) {
@@ -556,7 +560,7 @@ public class Canvas {
         if(paint!=null&&paint.getShader()!=null&&(paint.getColorFilter()!=null&&!(paint.getShader() instanceof BitmapShader)&&!(paint.getShader() instanceof ComposeShader)||paint.hasShadowLayer()||paint.getXfermode()!=null))return;
         if(clipped(new ClipDraw(){public void draw(){drawRect(left,top,right,bottom,paint);}}))return;
         if(paint!=null&&(paint.getXfermode()!=null||paint.hasShadowLayer())&&transfer(paint,new TransferDraw(){public void draw(Canvas c,Paint p,boolean mask){c.drawRect(left,top,right,bottom,p);}}))return;
-        Bitmap b = target();
+        Bitmap b = targetPreserveOpacity();
         if (paint == null) throw new NullPointerException("paint");
         for (float value : new float[]{left, top, right, bottom})
             if (Float.isNaN(value) || Float.isInfinite(value)) throw new IllegalArgumentException("Non-finite rectangle");
