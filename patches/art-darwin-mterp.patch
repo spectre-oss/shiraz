@@ -1,0 +1,352 @@
+diff --git a/art/build/Android.common_build.mk b/art/build/Android.common_build.mk
+index c26f18a..5272185 100644
+--- a/art/build/Android.common_build.mk
++++ b/art/build/Android.common_build.mk
+@@ -204,8 +204,7 @@ ifeq ($(HOST_OS)-$(HOST_ARCH),darwin-arm64)
+   art_cflags += -DART_STACK_OVERFLOW_GAP_arm=16384 -DART_STACK_OVERFLOW_GAP_arm64=16384 \
+     -DART_STACK_OVERFLOW_GAP_mips=16384 -DART_STACK_OVERFLOW_GAP_mips64=16384 \
+     -DART_STACK_OVERFLOW_GAP_x86=16384 -DART_STACK_OVERFLOW_GAP_x86_64=16384
+-  # Only the C++ switch interpreter runs; mterp is assembled and linked but never entered.
+-  art_cflags += -DART_USE_CXX_INTERPRETER=1
++  # darwin-arm64 uses mterp with kHeapReferenceBase (0x10000000000) decompression.
+   # Vendored musl <elf.h> (MIT, see art/darwin/include/LICENSE.musl); the SDK has none.
+   art_cflags += -Iart/darwin/include
+ endif
+diff --git a/art/runtime/Android.mk b/art/runtime/Android.mk
+index dd2d734..f0a8363 100644
+--- a/art/runtime/Android.mk
++++ b/art/runtime/Android.mk
+@@ -62,7 +62,7 @@ GENERATED_SRC_DIR = $(call local-generated-sources-dir)
+ libart_mterp.arm64_GEN = $$(addprefix $$(GENERATED_SRC_DIR)/,$(libart_mterp.arm64_OUT))
+ 
+ $$(libart_mterp.arm64_GEN): PRIVATE_CUSTOM_TOOL = art/runtime/interpreter/mterp/gen_mterp.py $$@ $(LOCAL_PATH)/$(libart_mterp.arm64_SRCS)
+-$$(libart_mterp.arm64_GEN):
++$$(libart_mterp.arm64_GEN): $$(wildcard $(LOCAL_PATH)/$(libart_mterp.arm64_SRCS))
+ 	$$(transform-generated-source)
+ LOCAL_GENERATED_SOURCES += $$(libart_mterp.arm64_GEN)
+ 
+diff --git a/art/runtime/interpreter/interpreter.cc b/art/runtime/interpreter/interpreter.cc
+index 44d7496..f67b152 100644
+--- a/art/runtime/interpreter/interpreter.cc
++++ b/art/runtime/interpreter/interpreter.cc
+@@ -247,9 +247,8 @@ static constexpr InterpreterImplKind kInterpreterImplKind = kSwitchImplKind;
+ #else
+ static constexpr InterpreterImplKind kInterpreterImplKind = kMterpImplKind;
+ #endif
+-#if defined(__APPLE__)
+-// Darwin's use_mterp flag only gates fast invokes; mterp itself must never be entered.
+-static_assert(kInterpreterImplKind == kSwitchImplKind, "mterp cannot run on the Darwin heap");
++#if defined(__APPLE__) && defined(__aarch64__)
++static_assert(kInterpreterImplKind == kMterpImplKind, "darwin-arm64 uses mterp");
+ #endif
+ 
+ static inline JValue ExecuteImpl(
+diff --git a/art/runtime/interpreter/interpreter_common.h b/art/runtime/interpreter/interpreter_common.h
+index 7105588..83f4ba1 100644
+--- a/art/runtime/interpreter/interpreter_common.h
++++ b/art/runtime/interpreter/interpreter_common.h
+@@ -120,12 +120,6 @@ void RecordArrayElementsInTransaction(ObjPtr<mirror::Array> array, int32_t count
+ // Invokes the given method. This is part of the invocation support and is used by DoInvoke,
+ // DoFastInvoke and DoInvokeVirtualQuick functions.
+ // Returns true on success, otherwise throws an exception and returns false.
+-#if defined(__APPLE__)
+-// Darwin executes only the C++ switch interpreter (see CanUseMterp in mterp/mterp.cc).
+-static constexpr bool kIsTargetDarwinSwitchInterpreter = true;
+-#else
+-static constexpr bool kIsTargetDarwinSwitchInterpreter = false;
+-#endif
+ 
+ template<bool is_range, bool do_assignability_check>
+ bool DoCall(ArtMethod* called_method, Thread* self, ShadowFrame& shadow_frame,
+@@ -201,12 +195,11 @@ NO_INLINE static bool DoFastInvoke(Thread* self,
+   DCheckStaticState(self, called_method);
+   while (true) {
+     // Mterp does not support all instrumentation/debugging.
+-    if (kIsTargetDarwinSwitchInterpreter || !self->UseMterp()) {
++    if (!self->UseMterp()) {
+       *result =
+           ExecuteSwitchImpl<false, false>(self, accessor, *new_shadow_frame, *result, false);
+       break;
+     }
+-#if !defined(__APPLE__)
+     if (ExecuteMterpImpl(self, accessor.Insns(), new_shadow_frame, result)) {
+       break;
+     } else {
+@@ -216,7 +209,6 @@ NO_INLINE static bool DoFastInvoke(Thread* self,
+         break;  // Single-stepped a return or an exception not handled locally.
+       }
+     }
+-#endif  // !__APPLE__
+   }
+   self->PopShadowFrame();
+ 
+@@ -311,10 +303,7 @@ static ALWAYS_INLINE bool DoInvoke(Thread* self,
+   // If the bit is not set, we explicitly recheck all the conditions.
+   // If any of the conditions get falsified, it is important to clear the bit.
+   bool use_fast_path = false;
+-  // Darwin runs only the switch interpreter; use_mterp there means fast invokes are allowed
+-  // (no instrumentation, debugger or non-standard exits; see CanUseMterp).
+-  constexpr bool kSwitchFastInvoke = kIsTargetDarwinSwitchInterpreter && !do_access_check;
+-  if ((is_mterp || kSwitchFastInvoke) && self->UseMterp()) {
++  if (is_mterp && self->UseMterp()) {
+     use_fast_path = called_method->UseFastInterpreterToInterpreterInvoke();
+     if (!use_fast_path) {
+       use_fast_path = UseFastInterpreterToInterpreterInvoke(called_method);
+diff --git a/art/runtime/interpreter/mterp/mterp.cc b/art/runtime/interpreter/mterp/mterp.cc
+index 1a02335..fcfde00 100644
+--- a/art/runtime/interpreter/mterp/mterp.cc
++++ b/art/runtime/interpreter/mterp/mterp.cc
+@@ -46,6 +46,10 @@ void CheckMterpAsmConstants() {
+       LOG(FATAL) << "ERROR: unexpected asm interp size " << interp_size
+                  << "(did an instruction handler exceed " << width << " bytes?)";
+   }
++#if defined(__APPLE__) && defined(__aarch64__)
++  static_assert(kHeapReferenceBase == 0x10000000000ull,
++                "mterp/arm64 DECOMPRESS_HEAP_REF assumes kHeapReferenceBase == 0x10000000000");
++#endif
+ }
+ 
+ void InitMterpTls(Thread* self) {
+@@ -145,12 +149,8 @@ extern "C" ssize_t MterpDoPackedSwitch(const uint16_t* switchData, int32_t testV
+ 
+ bool CanUseMterp()
+     REQUIRES_SHARED(Locks::mutator_lock_) {
+-  // Darwin: mterp is assembled and linked but never executed. Its arm64 handlers use 32-bit
+-  // vregs as absolute object addresses, which is wrong once the Java heap lives above 4 GiB.
+-  // The C++ switch interpreter (ART_USE_CXX_INTERPRETER) is used instead, and the mterp entry
+-  // points are compiled out (interpreter.cc, interpreter_common.h). The thread's use_mterp flag
+-  // still reports these conditions there: it gates the interpreter-to-interpreter fast invoke,
+-  // which needs the same absence of instrumentation, debugging and non-standard exits.
++  // darwin-arm64 executes mterp with 32-bit compressed heap references decoded
++  // against kHeapReferenceBase (0x10000000000).
+   const Runtime* const runtime = Runtime::Current();
+   return
+       runtime->IsStarted() &&
+diff --git a/art/runtime/interpreter/mterp/arm64/control_flow.S b/art/runtime/interpreter/mterp/arm64/control_flow.S
+index 2751bcb..1b6bfa8 100644
+--- a/art/runtime/interpreter/mterp/arm64/control_flow.S
++++ b/art/runtime/interpreter/mterp/arm64/control_flow.S
+@@ -137,7 +137,7 @@
+     sxtw    xINST, w0
+     b       MterpCommonTakenBranchNoFlags
+ 
+-%def op_return():
++%def op_return(is_object=False):
+     /*
+      * Return a 32-bit value.
+      *
+@@ -153,13 +153,16 @@
+ L(${opcode}_return):
+     lsr     w2, wINST, #8               // r2<- AA
+     GET_VREG w0, w2                     // r0<- vAA
++%  if is_object:
++    DECOMPRESS_HEAP_REF x0, w0
++%  #endif
+     b       MterpReturn
+ L(${opcode}_check):
+     bl      MterpSuspendCheck           // (self)
+     b       L(${opcode}_return)
+ 
+ %def op_return_object():
+-%  op_return()
++%  op_return(is_object=True)
+ 
+ %def op_return_void():
+     .extern MterpThreadFenceForConstructor
+@@ -219,5 +222,6 @@ L(${opcode}_check):
+     lsr      w2, wINST, #8               // r2<- AA
+     GET_VREG w1, w2                      // r1<- vAA (exception object)
+     cbz      w1, common_errNullObject
++    DECOMPRESS_HEAP_REF_NONNULL x1
+     str      x1, [xSELF, #THREAD_EXCEPTION_OFFSET]  // thread->exception<- obj
+     b        MterpException
+diff --git a/art/runtime/interpreter/mterp/arm64/main.S b/art/runtime/interpreter/mterp/arm64/main.S
+index 4ccba73..b510dc6 100644
+--- a/art/runtime/interpreter/mterp/arm64/main.S
++++ b/art/runtime/interpreter/mterp/arm64/main.S
+@@ -430,6 +430,25 @@ L\name:
+ #endif  // USE_HEAP_POISONING
+ .endm
+ 
++// Decompress a 32-bit heap reference offset into the Darwin 4 GiB heap window
++// at kHeapReferenceBase (0x10000000000). Must not clobber flags or other registers;
++// uses an assembler-temporary L-prefixed label so Mach-O CFI stays in one atom.
++#if defined(__APPLE__) && defined(__aarch64__)
++.macro DECOMPRESS_HEAP_REF xreg, wreg
++    cbz     \wreg, L_darwin_decomp_\@
++    orr     \xreg, \xreg, #0x10000000000
++L_darwin_decomp_\@:
++.endm
++.macro DECOMPRESS_HEAP_REF_NONNULL xreg
++    orr     \xreg, \xreg, #0x10000000000
++.endm
++#else
++.macro DECOMPRESS_HEAP_REF xreg, wreg
++.endm
++.macro DECOMPRESS_HEAP_REF_NONNULL xreg
++.endm
++#endif
++
+ %def entry():
+ /*
+  * Copyright (C) 2016 The Android Open Source Project
+diff --git a/art/runtime/interpreter/mterp/arm64/object.S b/art/runtime/interpreter/mterp/arm64/object.S
+index cdf5537..a3c2155 100644
+--- a/art/runtime/interpreter/mterp/arm64/object.S
++++ b/art/runtime/interpreter/mterp/arm64/object.S
+@@ -44,6 +44,7 @@
+ %  slow_path_label = add_helper(lambda: field(helper))
+    b.ne     ${slow_path_label}            // cache miss
+    cbz      w2, common_errNullObject      // null object
++   DECOMPRESS_HEAP_REF_NONNULL x2
+ %  if is_wide:
+      ldr      x0, [x2, x1]                // x0<- obj.field
+ %  else:
+@@ -57,6 +58,7 @@
+      cbnz   w1, L(_${opcode}_mark)         // GC is active.
+ L(_${opcode}_marked):
+ # else
++     DECOMPRESS_HEAP_REF x0, w0
+      bl artReadBarrierMark                // x0 <- artReadBarrierMark(x0)
+ # endif
+ #endif
+@@ -75,6 +77,7 @@ L(_${opcode}_marked):
+ %  if is_object:
+ #if defined(USE_READ_BARRIER) && defined(USE_BAKER_READ_BARRIER)
+ L(_${opcode}_mark):
++     DECOMPRESS_HEAP_REF x0, w0
+      bl artReadBarrierMark                // x0 <- artReadBarrierMark(x0)
+      b L(_${opcode}_marked)
+ #endif
+@@ -108,11 +111,12 @@ L(_${opcode}_mark):
+     FETCH w1, 1                         // w1<- field byte offset
+     EXPORT_PC
+     GET_VREG w0, w2                     // w0<- object we're operating on
++    DECOMPRESS_HEAP_REF x0, w0
+     bl      artIGetObjectFromMterp      // (obj, offset)
+     ldr     x3, [xSELF, #THREAD_EXCEPTION_OFFSET]
+     ubfx    w2, wINST, #8, #4           // w2<- A
+     PREFETCH_INST 2
+-    cbnz    w3, MterpPossibleException      // bail out
++    cbnz    x3, MterpPossibleException      // bail out
+     SET_VREG_OBJECT w0, w2              // fp[A]<- w0
+     ADVANCE 2                           // advance rPC
+     GET_INST_OPCODE ip                  // extract opcode from wINST
+@@ -126,6 +130,7 @@ L(_${opcode}_mark):
+     GET_VREG w3, w2                     // w3<- object we're operating on
+     ubfx    w2, wINST, #8, #4           // w2<- A
+     cbz     w3, common_errNullObject    // object was null
++    DECOMPRESS_HEAP_REF_NONNULL x3
+     $load   w0, [x3, x1]                // w0<- obj.field
+     FETCH_ADVANCE_INST 2                // advance rPC, load rINST
+     $extend
+@@ -149,6 +154,7 @@ L(_${opcode}_mark):
+     GET_VREG w3, w2                     // w3<- object we're operating on
+     ubfx    w2, wINST, #8, #4           // w2<- A
+     cbz     w3, common_errNullObject    // object was null
++    DECOMPRESS_HEAP_REF_NONNULL x3
+     ldr     x0, [x3, x4]                // x0<- obj.field
+     FETCH_ADVANCE_INST 2                // advance rPC, load wINST
+     SET_VREG_WIDE_UXTX x0, x2
+@@ -222,6 +228,7 @@ L(_${opcode}_mark):
+     GET_VREG w3, w2                     // w3<- fp[B], the object pointer
+     ubfx    w2, wINST, #8, #4           // w2<- A
+     cbz     w3, common_errNullObject    // object was null
++    DECOMPRESS_HEAP_REF_NONNULL x3
+     GET_VREG w0, w2                     // w0<- fp[A]
+     FETCH_ADVANCE_INST 2                // advance rPC, load rINST
+     $store     w0, [x3, x1]             // obj.field<- w0
+@@ -244,6 +251,7 @@ L(_${opcode}_mark):
+     GET_VREG w2, w2                     // w2<- fp[B], the object pointer
+     ubfx    w0, wINST, #8, #4           // w0<- A
+     cbz     w2, common_errNullObject    // object was null
++    DECOMPRESS_HEAP_REF_NONNULL x2
+     GET_VREG_WIDE x0, x0                // x0<- fp[A]
+     FETCH_ADVANCE_INST 2                // advance rPC, load wINST
+     str     x0, [x2, x3]                // obj.field<- x0
+diff --git a/art/runtime/interpreter/mterp/arm64/array.S b/art/runtime/interpreter/mterp/arm64/array.S
+index bc39c60..d246ce3 100644
+--- a/art/runtime/interpreter/mterp/arm64/array.S
++++ b/art/runtime/interpreter/mterp/arm64/array.S
+@@ -17,6 +17,7 @@
+     GET_VREG w0, w2                     // w0<- vBB (array object)
+     GET_VREG w1, w3                     // w1<- vCC (requested index)
+     cbz     x0, common_errNullObject    // bail if null array object.
++    DECOMPRESS_HEAP_REF_NONNULL x0
+     ldr     w3, [x0, #MIRROR_ARRAY_LENGTH_OFFSET]    // w3<- arrayObj->length
+     add     x0, x0, w1, uxtw #$shift    // w0<- arrayObj + index*width
+     cmp     w1, w3                      // compare unsigned index, length
+@@ -48,11 +49,12 @@
+     EXPORT_PC
+     GET_VREG w0, w2                     // w0<- vBB (array object)
+     GET_VREG w1, w3                     // w1<- vCC (requested index)
++    DECOMPRESS_HEAP_REF x0, w0
+     bl       artAGetObjectFromMterp     // (array, index)
+     ldr      x1, [xSELF, #THREAD_EXCEPTION_OFFSET]
+     lsr      w2, wINST, #8               // w9<- AA
+     PREFETCH_INST 2
+-    cbnz     w1, MterpException
++    cbnz     x1, MterpException
+     SET_VREG_OBJECT w0, w2
+     ADVANCE 2
+     GET_INST_OPCODE ip
+@@ -74,6 +76,7 @@
+     GET_VREG w0, w2                     // w0<- vBB (array object)
+     GET_VREG w1, w3                     // w1<- vCC (requested index)
+     cbz     w0, common_errNullObject        // yes, bail
++    DECOMPRESS_HEAP_REF_NONNULL x0
+     ldr     w3, [x0, #MIRROR_ARRAY_LENGTH_OFFSET]    // w3<- arrayObj->length
+     add     x0, x0, x1, uxtx #3          // w0<- arrayObj + index*width
+     cmp     w1, w3                      // compare unsigned index, length
+@@ -103,6 +106,7 @@
+     GET_VREG w0, w2                     // w0<- vBB (array object)
+     GET_VREG w1, w3                     // w1<- vCC (requested index)
+     cbz     w0, common_errNullObject    // bail if null
++    DECOMPRESS_HEAP_REF_NONNULL x0
+     ldr     w3, [x0, #MIRROR_ARRAY_LENGTH_OFFSET]     // w3<- arrayObj->length
+     add     x0, x0, x1, uxtx #$shift     // w0<- arrayObj + index*width
+     cmp     w1, w3                      // compare unsigned index, length
+@@ -153,6 +157,7 @@
+     GET_VREG w0, w2                     // w0<- vBB (array object)
+     GET_VREG w1, w3                     // w1<- vCC (requested index)
+     cbz     w0, common_errNullObject    // bail if null
++    DECOMPRESS_HEAP_REF_NONNULL x0
+     ldr     w3, [x0, #MIRROR_ARRAY_LENGTH_OFFSET]    // w3<- arrayObj->length
+     add     x0, x0, x1, uxtx #3          // w0<- arrayObj + index*width
+     cmp     w1, w3                      // compare unsigned index, length
+@@ -171,6 +176,7 @@
+     ubfx    w2, wINST, #8, #4           // w2<- A
+     GET_VREG w0, w1                     // w0<- vB (object ref)
+     cbz     w0, common_errNullObject    // yup, fail
++    DECOMPRESS_HEAP_REF_NONNULL x0
+     FETCH_ADVANCE_INST 1                // advance rPC, load rINST
+     ldr     w3, [x0, #MIRROR_ARRAY_LENGTH_OFFSET]    // w3<- array length
+     GET_INST_OPCODE ip                  // extract opcode from rINST
+@@ -185,6 +191,7 @@
+     lsr     w3, wINST, #8               // w3<- AA
+     orr     x1, x0, x1, lsl #16         // x1<- ssssssssBBBBbbbb
+     GET_VREG w0, w3                     // w0<- vAA (array object)
++    DECOMPRESS_HEAP_REF x0, w0
+     add     x1, xPC, x1, lsl #1         // x1<- PC + ssssssssBBBBbbbb*2 (array data off.)
+     bl      MterpFillArrayData          // (obj, payload)
+     cbz     w0, MterpPossibleException      // exception?
+diff --git a/art/runtime/interpreter/mterp/arm64/other.S b/art/runtime/interpreter/mterp/arm64/other.S
+index 6fda670..287eded 100644
+--- a/art/runtime/interpreter/mterp/arm64/other.S
++++ b/art/runtime/interpreter/mterp/arm64/other.S
+@@ -142,6 +142,7 @@
+     EXPORT_PC
+     lsr      w2, wINST, #8               // w2<- AA
+     GET_VREG w0, w2                      // w0<- vAA (object)
++    DECOMPRESS_HEAP_REF x0, w0
+     mov      x1, xSELF                   // w1<- self
+     bl       artLockObjectFromCode
+     cbnz     w0, MterpException
+@@ -163,6 +164,7 @@
+     EXPORT_PC
+     lsr      w2, wINST, #8              // w2<- AA
+     GET_VREG w0, w2                     // w0<- vAA (object)
++    DECOMPRESS_HEAP_REF x0, w0
+     mov      x1, xSELF                  // w0<- self
+     bl       artUnlockObjectFromCode    // w0<- success for unlock(self, obj)
+     cbnz     w0, MterpException

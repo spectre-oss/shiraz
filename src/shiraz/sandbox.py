@@ -135,6 +135,9 @@ def build_macos_seatbelt_profile(policy: SandboxPolicy) -> str:
         '(allow signal (target self))',
         '(allow mach-lookup)',
         '(allow iokit-open)',
+        # Permit AVCaptureDevice camera inventory discovery; NativeCapture.cameraOpen still
+        # enforces Android CAMERA permission and macOS TCC host consent.
+        '(allow device-camera)',
         '(allow ipc-posix-shm)',
         '(allow sysctl-read)',
         '(allow file-read-metadata)',

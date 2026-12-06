@@ -78,13 +78,24 @@ class Process {
     };
     std::mutex futex_mutex_;
     std::list<std::shared_ptr<Waiter>> waiters_;
+    long wake_waiters(uint32_t* target, int32_t limit, uint32_t mask) {
+        long woken = 0;
+        for (const auto& waiter : waiters_)
+            if (woken < limit && waiter->address == target && (waiter->mask & mask) &&
+                !waiter->ready) {
+                waiter->ready = true;
+                ++woken;
+                waiter->condition.notify_one();
+            }
+        return woken;
+    }
     long futex(CallCursor& arguments) {
         auto* address = arguments.read<uint32_t*>();
         unsigned operation = arguments.read<unsigned>();
         uint32_t value = arguments.read<uint32_t>();
-        auto* timeout = arguments.read<const int64_t*>();
-        (void)arguments.read<void*>();
-        uint32_t mask = arguments.read<uint32_t>();
+        uint64_t val2_raw = arguments.read<uint64_t>();
+        auto* address2 = arguments.read<uint32_t*>();
+        uint32_t val3 = arguments.read<uint32_t>();
         if (!address)
             return failure(EFAULT);
         if (uintptr_t(address) & 3)
@@ -92,29 +103,95 @@ class Process {
         if (operation & ~0x1ffu)
             return failure(ENOSYS);
         unsigned command = operation & 0x7f;
-        if (command != 0 && command != 1 && command != 9 && command != 10)
+        if (command != 0 && command != 1 && command != 5 && command != 9 && command != 10)
             return failure(ENOSYS);
         bool bitset = command == 9 || command == 10;
+        uint32_t mask = bitset ? val3 : UINT32_MAX;
         if (bitset && !mask)
             return failure(EINVAL);
-        if (!bitset)
-            mask = UINT32_MAX;
         if ((operation & 256) && command != 9)
             return failure(ENOSYS);
-        std::unique_lock<std::mutex> lock(futex_mutex_);
         if (command == 1 || command == 10) {
             if (int32_t(value) < 0)
                 return failure(EINVAL);
-            long woken = 0;
-            for (const auto& waiter : waiters_)
-                if (woken < value && waiter->address == address && (waiter->mask & mask) &&
-                    !waiter->ready) {
-                    waiter->ready = true;
-                    ++woken;
-                    waiter->condition.notify_one();
+            std::unique_lock<std::mutex> lock(futex_mutex_);
+            return wake_waiters(address, int32_t(value), mask);
+        }
+        if (command == 5) {
+            if (!address2)
+                return failure(EFAULT);
+            if (uintptr_t(address2) & 3)
+                return failure(EINVAL);
+            int32_t nr_wake = int32_t(value);
+            int32_t nr_wake2 = int32_t(uint32_t(val2_raw));
+            if (nr_wake < 0 || nr_wake2 < 0)
+                return failure(EINVAL);
+            auto sign_extend_12 = [](uint32_t bits) -> int32_t {
+                bits &= 0xfffu;
+                return int32_t(bits) - (bits & 0x800u ? 0x1000 : 0);
+            };
+            unsigned op = (val3 >> 28) & 0xfu;
+            unsigned cmp = (val3 >> 24) & 0xfu;
+            int32_t oparg = sign_extend_12(val3 >> 12);
+            int32_t cmparg = sign_extend_12(val3);
+            if (op & 8u) {
+                oparg = int32_t(1u << (uint32_t(oparg) & 31u));
+                op &= 7u;
+            }
+            if (op > 4u || cmp > 5u)
+                return failure(ENOSYS);
+            std::unique_lock<std::mutex> lock(futex_mutex_);
+            uint32_t oldval = __atomic_load_n(address2, __ATOMIC_SEQ_CST);
+            uint32_t newval = oldval;
+            do {
+                switch (op) {
+                case 0:
+                    newval = uint32_t(oparg);
+                    break;
+                case 1:
+                    newval = oldval + uint32_t(oparg);
+                    break;
+                case 2:
+                    newval = oldval | uint32_t(oparg);
+                    break;
+                case 3:
+                    newval = oldval & ~uint32_t(oparg);
+                    break;
+                case 4:
+                    newval = oldval ^ uint32_t(oparg);
+                    break;
                 }
+            } while (!__atomic_compare_exchange_n(address2, &oldval, newval, false,
+                                                  __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+            long woken = wake_waiters(address, nr_wake, UINT32_MAX);
+            int32_t signed_old = int32_t(oldval);
+            bool matched = false;
+            switch (cmp) {
+            case 0:
+                matched = signed_old == cmparg;
+                break;
+            case 1:
+                matched = signed_old != cmparg;
+                break;
+            case 2:
+                matched = signed_old < cmparg;
+                break;
+            case 3:
+                matched = signed_old <= cmparg;
+                break;
+            case 4:
+                matched = signed_old > cmparg;
+                break;
+            case 5:
+                matched = signed_old >= cmparg;
+                break;
+            }
+            if (matched)
+                woken += wake_waiters(address2, nr_wake2, UINT32_MAX);
             return woken;
         }
+        auto* timeout = reinterpret_cast<const int64_t*>(uintptr_t(val2_raw));
+        std::unique_lock<std::mutex> lock(futex_mutex_);
         // Checking and queueing under the same mutex as WAKE prevents lost wakes.
         if (__atomic_load_n(address, __ATOMIC_SEQ_CST) != value)
             return failure(EAGAIN);

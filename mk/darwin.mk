@@ -2643,7 +2643,13 @@ macos-jvm-native: $(MACOS_OUT)/libshiraz-capture.so
 macos-capture-api-smoke: macos-framework macos-jvm-native
 	uv run --no-project python scripts/java_framework_smoke.py DarwinCaptureConsentSmoke --marker DARWIN_CAPTURE_CONSENT_OK
 	uv run --no-project python scripts/java_framework_smoke.py CameraJpegSmoke --marker CAMERA_JPEG_ROTATION_OK
+	uv run --no-project python scripts/java_framework_smoke.py CameraManagerSmoke --marker CAMERA_MANAGER_SMOKE_OK
 	PYTHONPATH=src uv run --no-project python -m unittest discover -s tests -p test_darwin_app.py
+
+.PHONY: macos-mterp-smoke
+macos-mterp-smoke: macos-framework
+	uv run --no-project python scripts/java_framework_smoke.py MterpHeapRefSmoke --marker MTERP_HEAP_REF_SMOKE_OK
+macos-check: macos-mterp-smoke
 media-probe-apk:
 	PYTHONPATH=src uv run --no-project python scripts/build_media_probe.py
 

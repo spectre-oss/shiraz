@@ -515,6 +515,21 @@ PATCHES_DARWIN = {
                 'art/runtime/arch/arm64/fault_handler_arm64.cc': 'b6eecc26ec242b5731555e822c39c4cbc685835c64e33949947b1ea5ad162349',
             },
         ),
+        (
+            'art-darwin-mterp.patch',
+            {
+                'art/build/Android.common_build.mk': 'cbceacf4609d75db6df01451171ff2397ae2db681aae78c7939673242bda8b4a',
+                'art/runtime/Android.mk': '25e49e3fe933c4a3af5863e8ea0e4f757ef613ef74c9e837427c3c9a647aa22d',
+                'art/runtime/interpreter/interpreter.cc': 'e672925cc91285274cc5c4acb187016b790f321d738335eab9d824dc39416122',
+                'art/runtime/interpreter/interpreter_common.h': '37c3718b779619098c5dd653a07d9162bf3d05b7e3fc84e99fd79b187c6d4cfc',
+                'art/runtime/interpreter/mterp/mterp.cc': 'c5ec2827a8ab1cbd8a9e977dce9f8a4931156541dbe2d154bc8a5f600361baae',
+                'art/runtime/interpreter/mterp/arm64/control_flow.S': 'b698b577e6ec466cb999abb5e10b110a07286b5f3fdb7e9f824a8c0fb9642e12',
+                'art/runtime/interpreter/mterp/arm64/main.S': '22ca3a484cab4c50974b7b7561263d6c28294546b8546ef4082154ceff4d28c5',
+                'art/runtime/interpreter/mterp/arm64/object.S': '744e28bbbe2df054d3daa5b83489214f090e3774f3ee1f6fff641068bf1b3129',
+                'art/runtime/interpreter/mterp/arm64/array.S': '6d818a0f07ab1a6793f9843326a02f15d7587a8d438967c7771881a8f1c599a8',
+                'art/runtime/interpreter/mterp/arm64/other.S': '8f9e0b7424f58621ed9aade8334a47531cc52ec78ada849169051b07ac09a39a',
+            },
+        ),
     ],
 }
 BSD_VERSION = '0.12.2'

@@ -309,6 +309,79 @@ int main(int argc, char** argv) {
         waiter.join();
         require(woken == 1 && waited == 0, "real futex wait/wake without lost wake");
         require(raw_with(98, {futex_address, 129, 1, 0, 0, 0}) == 0, "wake counts actual waiters");
+        auto wake_op_val3 = [](unsigned op, unsigned cmp, int oparg, int cmparg) -> uint32_t {
+            return (uint32_t(op & 0xfu) << 28) | (uint32_t(cmp & 0xfu) << 24) |
+                   ((uint32_t(oparg) & 0xfffu) << 12) | (uint32_t(cmparg) & 0xfffu);
+        };
+        uint32_t wake_op_word1 = 7, wake_op_word2 = 1;
+        uint64_t wake_op_addr1 = uintptr_t(&wake_op_word1);
+        uint64_t wake_op_addr2 = uintptr_t(&wake_op_word2);
+        require(raw_with(98, {wake_op_addr1, 133, 1, 1, 0, 0x21000000u}) == -14,
+                "FUTEX_WAKE_OP rejects null uaddr2 with EFAULT");
+        require(raw_with(98, {wake_op_addr1, 133, 1, 1, wake_op_addr2 + 1, 0x21000000u}) == -22,
+                "FUTEX_WAKE_OP rejects misaligned uaddr2 with EINVAL");
+        require(raw_with(98, {wake_op_addr1, 133, uint32_t(-1), 1, wake_op_addr2, 0x21000000u}) ==
+                    -22,
+                "FUTEX_WAKE_OP rejects negative nr_wake");
+        require(raw_with(98, {wake_op_addr1, 133, 1, uint32_t(-1), wake_op_addr2, 0x21000000u}) ==
+                    -22,
+                "FUTEX_WAKE_OP rejects negative nr_wake2");
+        require(raw_with(98, {wake_op_addr1, 133, 1, 1, wake_op_addr2, wake_op_val3(5, 0, 0, 0)}) ==
+                    -38,
+                "FUTEX_WAKE_OP rejects unknown op with ENOSYS");
+        require(raw_with(98, {wake_op_addr1, 133, 1, 1, wake_op_addr2, wake_op_val3(0, 6, 0, 0)}) ==
+                    -38,
+                "FUTEX_WAKE_OP rejects unknown cmp with ENOSYS");
+        // Exact Qt5 QSemaphore::release(1) pattern: OR 0, CMP_NE 0 (val3 = 0x21000000).
+        std::atomic<bool> qt_ready1{false}, qt_ready2{false};
+        std::atomic<int64_t> qt_wait1{-999}, qt_wait2{-999};
+        std::thread qt_waiter1([&] {
+            int64_t timeout[2] = {2, 0};
+            qt_ready1 = true;
+            qt_wait1 = raw_with(98, {wake_op_addr1, 128, 7, uintptr_t(timeout), 0, 0});
+        });
+        std::thread qt_waiter2([&] {
+            int64_t timeout[2] = {2, 0};
+            qt_ready2 = true;
+            qt_wait2 = raw_with(98, {wake_op_addr2, 128, 1, uintptr_t(timeout), 0, 0});
+        });
+        while (!qt_ready1 || !qt_ready2)
+            std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        int64_t qt_woken = 0;
+        limit = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (std::chrono::steady_clock::now() < limit && qt_woken < 2) {
+            qt_woken += raw_with(98, {wake_op_addr1, 133, 1, 1, wake_op_addr2, 0x21000000u});
+            if (qt_woken < 2)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        qt_waiter1.join();
+        qt_waiter2.join();
+        require(qt_woken == 2 && qt_wait1 == 0 && qt_wait2 == 0 && wake_op_word2 == 1,
+                "FUTEX_WAKE_OP wakes uaddr1 and uaddr2 on Qt5 QSemaphore release pattern");
+        // Mutating ops: negative 12-bit ADD, CMP miss vs hit, and OPARG_SHIFT OR.
+        wake_op_word2 = 5;
+        std::atomic<bool> op_ready{false};
+        std::atomic<int64_t> op_wait{-999};
+        std::thread op_waiter([&] {
+            int64_t timeout[2] = {2, 0};
+            op_ready = true;
+            op_wait = raw_with(98, {wake_op_addr2, 128, 5, uintptr_t(timeout), 0, 0});
+        });
+        while (!op_ready)
+            std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        require(raw_with(
+                    98, {wake_op_addr1, 133, 0, 1, wake_op_addr2, wake_op_val3(1, 0, -2, 99)}) == 0,
+                "FUTEX_WAKE_OP cmp miss leaves waiter sleeping");
+        require(wake_op_word2 == 3 && op_wait == -999,
+                "FUTEX_WAKE_OP ADD(-2) updates uaddr2 before comparison");
+        require(raw_with(98, {wake_op_addr1, 133, 0, 1, wake_op_addr2,
+                              wake_op_val3(2 | 8, 0, 3, 3)}) == 1,
+                "FUTEX_WAKE_OP OPARG_SHIFT OR(1<<3) and CMP_EQ(3) wakes uaddr2");
+        op_waiter.join();
+        require(op_wait == 0 && wake_op_word2 == 11,
+                "FUTEX_WAKE_OP woke waiter and stored 3 | 8 == 11");
         int descriptors[2];
         require(!::pipe(descriptors), "syscall I/O test pipe");
         const char payload[] = "raw Linux syscall";

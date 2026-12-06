@@ -87,6 +87,7 @@ class SandboxPolicyTest(unittest.TestCase):
         profile = build_macos_seatbelt_profile(policy)
         self.assertIn('(version 1)', profile)
         self.assertIn('(deny default)', profile)
+        self.assertIn('(allow device-camera)', profile)
         self.assertIn('(deny network*)', profile)
         self.assertIn('(subpath "/tmp/shiraz/data/org.shiraz.sample")', profile)
         self.assertIn('(subpath "/opt/shiraz/runtime")', profile)
