@@ -10,6 +10,7 @@ use std::os::unix::net::UnixStream;
 use std::process::Command;
 
 use shiraz_sandbox::linux_landlock::landlock_abi_version;
+use shiraz_sandbox::linux_namespaces::probe_user_namespaces;
 
 fn bin_path() -> &'static str {
     env!("CARGO_BIN_EXE_shiraz-sandbox-exec")
@@ -139,4 +140,184 @@ fn live_landlock_seccomp_and_inherited_fd_preservation() {
     let n = parent_sock.read(&mut buf).unwrap();
     assert_eq!(&buf[..n], b"ping");
     let _ = parent_sock.write_all(b"pong");
+}
+
+#[test]
+fn linux_namespaces_env_isolation_and_net_isolation() {
+    if !cfg!(target_os = "linux") || !probe_user_namespaces() {
+        eprintln!(
+            "skipping linux_namespaces_env_isolation_and_net_isolation: unprivileged userns unavailable"
+        );
+        return;
+    }
+
+    let parent_user = fs::read_link("/proc/self/ns/user").unwrap();
+    let parent_uts = fs::read_link("/proc/self/ns/uts").unwrap();
+    let parent_ipc = fs::read_link("/proc/self/ns/ipc").unwrap();
+    let parent_net = fs::read_link("/proc/self/ns/net").unwrap();
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let mut ro_paths = vec![
+        "/usr".to_owned(),
+        "/lib".to_owned(),
+        "/lib64".to_owned(),
+        "/bin".to_owned(),
+        "/etc".to_owned(),
+        "/proc".to_owned(),
+        "/sys".to_owned(),
+        "/dev".to_owned(),
+    ];
+    if std::path::Path::new("/nix/store").is_dir() {
+        ro_paths.push("/nix/store".to_owned());
+    }
+
+    // 1. allow_network = false (seccomp_deny_network = true) via SHIRAZ_SANDBOX_NAMESPACES=1
+    let offline_plan = root.join("offline_plan.json");
+    let offline_json = serde_json::json!({
+        "backend": "landlock-seccomp",
+        "no_new_privs": true,
+        "read_only_paths": ro_paths,
+        "read_write_paths": [],
+        "seccomp_deny_network": true,
+    });
+    fs::write(&offline_plan, offline_json.to_string()).unwrap();
+
+    let probe = "\
+        printf 'user=%s\\n' \"$(readlink /proc/self/ns/user)\"; \
+        printf 'uts=%s\\n' \"$(readlink /proc/self/ns/uts)\"; \
+        printf 'ipc=%s\\n' \"$(readlink /proc/self/ns/ipc)\"; \
+        printf 'net=%s\\n' \"$(readlink /proc/self/ns/net)\"; \
+        printf 'host=%s\\n' \"$(cat /proc/sys/kernel/hostname)\"; \
+        printf 'ifaces=%s\\n' \"$(awk -F: 'NR>2 {gsub(/ /,\"\",$1); printf \"%s,\",$1}' /proc/net/dev)\"; \
+        printf 'if6=%s\\n' \"$(wc -l < /proc/net/if_inet6)\"; \
+        printf 'routes=%s\\n' \"$(wc -l < /proc/net/route)\"";
+
+    let mut cmd = Command::new(bin_path());
+    cmd.env("SHIRAZ_SANDBOX_NAMESPACES", "1");
+    if landlock_abi_version() <= 0 {
+        cmd.env("SHIRAZ_SANDBOX_ALLOW_FALLBACK", "1");
+    }
+    let out = cmd
+        .args([offline_plan.to_str().unwrap(), "--", "/bin/sh", "-c", probe])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "offline namespaced exec failed ({:?}): {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let get = |key: &str| -> String {
+        stdout
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{key}=")))
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    assert_ne!(get("user"), parent_user.to_string_lossy());
+    assert_ne!(get("uts"), parent_uts.to_string_lossy());
+    assert_ne!(get("ipc"), parent_ipc.to_string_lossy());
+    assert_ne!(get("net"), parent_net.to_string_lossy());
+    assert_eq!(get("host"), "shiraz-app");
+    assert_eq!(get("ifaces"), "lo,");
+    assert_eq!(
+        get("if6"),
+        "0",
+        "expected no IPv6 addresses (lo down) in isolated netns"
+    );
+    let route_lines: usize = get("routes").parse().unwrap();
+    assert!(
+        route_lines <= 1,
+        "expected no routes in /proc/net/route (got {route_lines} lines)"
+    );
+
+    // 2. allow_network = true (seccomp_deny_network = false) via SHIRAZ_SANDBOX_NAMESPACES=1
+    let online_plan = root.join("online_plan.json");
+    let online_json = serde_json::json!({
+        "backend": "landlock-seccomp",
+        "no_new_privs": true,
+        "read_only_paths": ro_paths,
+        "read_write_paths": [],
+        "seccomp_deny_network": false,
+    });
+    fs::write(&online_plan, online_json.to_string()).unwrap();
+
+    let mut online_cmd = Command::new(bin_path());
+    online_cmd.env("SHIRAZ_SANDBOX_NAMESPACES", "1");
+    if landlock_abi_version() <= 0 {
+        online_cmd.env("SHIRAZ_SANDBOX_ALLOW_FALLBACK", "1");
+    }
+    let online_out = online_cmd
+        .args([online_plan.to_str().unwrap(), "--", "/bin/sh", "-c", probe])
+        .output()
+        .unwrap();
+    assert!(
+        online_out.status.success(),
+        "online namespaced exec failed ({:?}): {}",
+        online_out.status.code(),
+        String::from_utf8_lossy(&online_out.stderr)
+    );
+    let online_stdout = String::from_utf8(online_out.stdout).unwrap();
+    let get_online = |key: &str| -> String {
+        online_stdout
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{key}=")))
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    assert_ne!(get_online("user"), parent_user.to_string_lossy());
+    assert_ne!(get_online("uts"), parent_uts.to_string_lossy());
+    assert_ne!(get_online("ipc"), parent_ipc.to_string_lossy());
+    assert_eq!(get_online("net"), parent_net.to_string_lossy());
+    assert_eq!(get_online("host"), "shiraz-app");
+
+    // 3. Explicit plan.namespaces without env var
+    let explicit_plan = root.join("explicit_ns_plan.json");
+    let explicit_json = serde_json::json!({
+        "backend": "landlock-seccomp",
+        "namespaces": { "user": true, "uts": true, "ipc": true, "net": true },
+        "no_new_privs": true,
+        "read_only_paths": ro_paths,
+        "read_write_paths": [],
+        "seccomp_deny_network": false,
+    });
+    fs::write(&explicit_plan, explicit_json.to_string()).unwrap();
+
+    let mut explicit_cmd = Command::new(bin_path());
+    explicit_cmd.env_remove("SHIRAZ_SANDBOX_NAMESPACES");
+    if landlock_abi_version() <= 0 {
+        explicit_cmd.env("SHIRAZ_SANDBOX_ALLOW_FALLBACK", "1");
+    }
+    let explicit_out = explicit_cmd
+        .args([
+            explicit_plan.to_str().unwrap(),
+            "--",
+            "/bin/sh",
+            "-c",
+            probe,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        explicit_out.status.success(),
+        "explicit namespaces exec failed ({:?}): {}",
+        explicit_out.status.code(),
+        String::from_utf8_lossy(&explicit_out.stderr)
+    );
+    let explicit_stdout = String::from_utf8(explicit_out.stdout).unwrap();
+    let get_explicit = |key: &str| -> String {
+        explicit_stdout
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{key}=")))
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    assert_ne!(get_explicit("user"), parent_user.to_string_lossy());
+    assert_ne!(get_explicit("net"), parent_net.to_string_lossy());
+    assert_eq!(get_explicit("ifaces"), "lo,");
 }

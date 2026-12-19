@@ -202,7 +202,7 @@ pub fn native_build_environment(
     machine: &str,
 ) -> BTreeMap<String, String> {
     let defaults: [(&str, String); 18] = [
-        ("model", "Shiraz Linux Runtime".to_owned()),
+        ("model", "Shiraz Linux".to_owned()),
         ("manufacturer", "Shiraz".to_owned()),
         ("brand", "Shiraz".to_owned()),
         ("device", "linux".to_owned()),

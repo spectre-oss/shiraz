@@ -88,15 +88,23 @@ impl ClockBoost {
             }
         }
         let now = Instant::now();
-        Self { state, start: now, window_start: now, window_presents: 0, watchdog: Mutex::new(false) }
+        Self {
+            state,
+            start: now,
+            window_start: now,
+            window_presents: 0,
+            watchdog: Mutex::new(false),
+        }
     }
 
     /// Call once per presented frame.
     pub fn on_present(&mut self) {
         let Some(st) = self.state.clone() else { return };
         let now = Instant::now();
-        st.last_present_ms
-            .store(now.duration_since(self.start).as_millis() as u64 + 1, Ordering::Relaxed);
+        st.last_present_ms.store(
+            now.duration_since(self.start).as_millis() as u64 + 1,
+            Ordering::Relaxed,
+        );
         self.window_presents += 1;
         let elapsed = now.duration_since(self.window_start);
         if elapsed < Duration::from_millis(300) {
@@ -105,16 +113,17 @@ impl ClockBoost {
         let fps = self.window_presents as f64 / elapsed.as_secs_f64();
         self.window_start = now;
         self.window_presents = 0;
-        if fps >= 20.0 && !st.active.load(Ordering::Relaxed) {
-            if set_min_freq(&st.dir, st.target).is_some() {
-                st.active.store(true, Ordering::Relaxed);
-                self.ensure_watchdog(st);
-            }
+        if fps >= 20.0
+            && !st.active.load(Ordering::Relaxed)
+            && set_min_freq(&st.dir, st.target).is_some()
+        {
+            st.active.store(true, Ordering::Relaxed);
+            self.ensure_watchdog(st);
         }
     }
 
     fn ensure_watchdog(&self, st: Arc<State>) {
-        let mut started = self.watchdog.lock().unwrap();
+        let mut started = self.watchdog.lock().unwrap_or_else(|e| e.into_inner());
         if *started {
             return;
         }
@@ -137,7 +146,9 @@ impl ClockBoost {
     }
 
     pub fn restore(&self) {
-        if let Some(st) = &self.state && st.active.swap(false, Ordering::Relaxed) {
+        if let Some(st) = &self.state
+            && st.active.swap(false, Ordering::Relaxed)
+        {
             let _ = set_min_freq(&st.dir, st.original);
         }
     }

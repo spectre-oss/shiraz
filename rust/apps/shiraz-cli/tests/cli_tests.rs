@@ -334,9 +334,12 @@ fn cli_version_help_and_error_exit_codes() {
     let fdroid = Command::new(cli_bin())
         .args([
             "fdroid",
-            "sync",
+            "fetch",
+            "org.example.missing",
             "--cache",
             &tmp.path().join("fd").to_string_lossy(),
+            "--output",
+            &tmp.path().join("missing.apk").to_string_lossy(),
         ])
         .output()
         .unwrap();

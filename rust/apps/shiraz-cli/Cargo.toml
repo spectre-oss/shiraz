@@ -21,6 +21,7 @@ shiraz-aot.workspace = true
 shiraz-art.workspace = true
 shiraz-broker.workspace = true
 shiraz-session.workspace = true
+shiraz-pkg.workspace = true
 clap.workspace = true
 libc.workspace = true
 rustix.workspace = true

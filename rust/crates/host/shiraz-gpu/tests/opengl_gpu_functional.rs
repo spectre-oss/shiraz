@@ -72,8 +72,10 @@ impl HeadlessEgl {
                     std::mem::transmute::<*mut c_void, $ty>(p)
                 }};
             }
-            let get_display =
-                sym!("eglGetDisplay", unsafe extern "C" fn(*mut c_void) -> EglDisplay);
+            let get_display = sym!(
+                "eglGetDisplay",
+                unsafe extern "C" fn(*mut c_void) -> EglDisplay
+            );
             let initialize = sym!(
                 "eglInitialize",
                 unsafe extern "C" fn(EglDisplay, *mut i32, *mut i32) -> c_uint
@@ -81,7 +83,13 @@ impl HeadlessEgl {
             let bind_api = sym!("eglBindAPI", unsafe extern "C" fn(c_uint) -> c_uint);
             let choose_config = sym!(
                 "eglChooseConfig",
-                unsafe extern "C" fn(EglDisplay, *const i32, *mut EglConfig, i32, *mut i32) -> c_uint
+                unsafe extern "C" fn(
+                    EglDisplay,
+                    *const i32,
+                    *mut EglConfig,
+                    i32,
+                    *mut i32,
+                ) -> c_uint
             );
             let create_pbuffer = sym!(
                 "eglCreatePbufferSurface",
@@ -117,12 +125,21 @@ impl HeadlessEgl {
                 if p.is_null() {
                     None
                 } else {
-                    Some(std::mem::transmute(p))
+                    Some(std::mem::transmute::<
+                        *mut c_void,
+                        unsafe extern "C" fn(c_uint, *mut c_void, *const isize) -> EglDisplay,
+                    >(p))
                 }
             };
             const EGL_PLATFORM_SURFACELESS_MESA: c_uint = 0x31DD;
             let mut display = get_platform_display
-                .map(|f| f(EGL_PLATFORM_SURFACELESS_MESA, std::ptr::null_mut(), std::ptr::null()))
+                .map(|f| {
+                    f(
+                        EGL_PLATFORM_SURFACELESS_MESA,
+                        std::ptr::null_mut(),
+                        std::ptr::null(),
+                    )
+                })
                 .unwrap_or(std::ptr::null_mut());
             if display.is_null() {
                 display = get_display(std::ptr::null_mut());
@@ -265,7 +282,12 @@ fn opengl_2d_gpu_renders_shapes_gradients_paths_clips_colorfilters_and_textures(
     }
     let buf = unsafe { gl.read_target_rgba(&mut target) };
     approx_px(px(&buf, w, 20, 25), [255, 0, 0, 255], 1, "solid red rect");
-    approx_px(px(&buf, w, 40, 25), [128, 128, 0, 255], 3, "50% green SrcOver red");
+    approx_px(
+        px(&buf, w, 40, 25),
+        [128, 128, 0, 255],
+        3,
+        "50% green SrcOver red",
+    );
 
     // 3. Rounded rect via tessellation
     let rrect_mesh =
@@ -287,7 +309,12 @@ fn opengl_2d_gpu_renders_shapes_gradients_paths_clips_colorfilters_and_textures(
     }
     let buf = unsafe { gl.read_target_rgba(&mut target) };
     approx_px(px(&buf, w, 100, 30), [255, 255, 0, 255], 1, "rrect center");
-    approx_px(px(&buf, w, 81, 11), [16, 32, 48, 255], 1, "rrect outer corner");
+    approx_px(
+        px(&buf, w, 81, 11),
+        [16, 32, 48, 255],
+        1,
+        "rrect outer corner",
+    );
 
     // 4. Linear gradient
     let lin_grad = GlPaintFill::LinearGradient {
@@ -314,7 +341,12 @@ fn opengl_2d_gpu_renders_shapes_gradients_paths_clips_colorfilters_and_textures(
         );
     }
     let buf = unsafe { gl.read_target_rgba(&mut target) };
-    approx_px(px(&buf, w, 50, 70), [128, 0, 128, 255], 8, "linear grad mid");
+    approx_px(
+        px(&buf, w, 50, 70),
+        [128, 0, 128, 255],
+        8,
+        "linear grad mid",
+    );
 
     // 5. GPU Stencil-Then-Cover: square with inner hole (EvenOdd) at [10, 86, 46, 122]
     let mut pb = PathBuilder::new();
@@ -337,8 +369,18 @@ fn opengl_2d_gpu_renders_shapes_gradients_paths_clips_colorfilters_and_textures(
         );
     }
     let buf = unsafe { gl.read_target_rgba(&mut target) };
-    approx_px(px(&buf, w, 14, 104), [0, 255, 255, 255], 1, "donut ring filled");
-    approx_px(px(&buf, w, 28, 104), [16, 32, 48, 255], 1, "donut inner hole untouched");
+    approx_px(
+        px(&buf, w, 14, 104),
+        [0, 255, 255, 255],
+        1,
+        "donut ring filled",
+    );
+    approx_px(
+        px(&buf, w, 28, 104),
+        [16, 32, 48, 255],
+        1,
+        "donut inner hole untouched",
+    );
 
     // 6. Hardware GPU Stencil Path Clip: clip to triangle [54, 86] -> [94, 86] -> [74, 122],
     //    then draw a white rect covering [50, 82, 98, 126] -> only inside triangle turns white!
@@ -366,8 +408,18 @@ fn opengl_2d_gpu_renders_shapes_gradients_paths_clips_colorfilters_and_textures(
         gl.clear_stencil_clip(&target);
     }
     let buf = unsafe { gl.read_target_rgba(&mut target) };
-    approx_px(px(&buf, w, 74, 96), [255, 255, 255, 255], 1, "inside stencil clip");
-    approx_px(px(&buf, w, 56, 118), [16, 32, 48, 255], 1, "outside stencil clip");
+    approx_px(
+        px(&buf, w, 74, 96),
+        [255, 255, 255, 255],
+        1,
+        "inside stencil clip",
+    );
+    approx_px(
+        px(&buf, w, 56, 118),
+        [16, 32, 48, 255],
+        1,
+        "outside stencil clip",
+    );
 
     // 7. GPU ColorFilter::SrcIn on a texture (tinted Material icon fast path!)
     let icon = unsafe { gl.create_target(8, 8, false) }.expect("create icon tex");
@@ -418,24 +470,50 @@ fn opengl_2d_gpu_renders_shapes_gradients_paths_clips_colorfilters_and_textures(
         let x = 4.0 + i as f32 * 20.0;
         unsafe {
             gl.draw_texture_rect(
-                Some(fbo), w, h, true, t.tex, [x, 4.0, x + 16.0, 20.0], [0.0, 0.0, 1.0, 1.0],
-                &Matrix::IDENTITY, false, false, 1.0, GlColorFilter::None, BlendMode::SrcOver,
-                true, None, false,
+                Some(fbo),
+                w,
+                h,
+                true,
+                t.tex,
+                [x, 4.0, x + 16.0, 20.0],
+                [0.0, 0.0, 1.0, 1.0],
+                &Matrix::IDENTITY,
+                false,
+                false,
+                1.0,
+                GlColorFilter::None,
+                BlendMode::SrcOver,
+                true,
+                None,
+                false,
             );
         }
     }
     // Overlapping SDF rrect drawn after the textures must end up on top.
     unsafe {
         gl.draw_rrect(
-            &mut target, Rect::new(28.0, 4.0, 40.0, 20.0), 3.0, 3.0, &Matrix::IDENTITY, &paint,
-            &GlPaintFill::Solid(Color4f::new(1.0, 1.0, 1.0, 1.0)), GlColorFilter::None, None, false,
+            &mut target,
+            Rect::new(28.0, 4.0, 40.0, 20.0),
+            3.0,
+            3.0,
+            &Matrix::IDENTITY,
+            &paint,
+            &GlPaintFill::Solid(Color4f::new(1.0, 1.0, 1.0, 1.0)),
+            GlColorFilter::None,
+            None,
+            false,
         );
     }
     let buf = unsafe { gl.read_target_rgba(&mut target) };
     approx_px(px(&buf, w, 8, 12), [255, 0, 0, 255], 1, "multitex slot0");
     approx_px(px(&buf, w, 26, 12), [0, 255, 0, 255], 1, "multitex slot1");
     approx_px(px(&buf, w, 52, 12), [0, 0, 255, 255], 1, "multitex slot2");
-    approx_px(px(&buf, w, 34, 12), [255, 255, 255, 255], 1, "rrect over textures (order)");
+    approx_px(
+        px(&buf, w, 34, 12),
+        [255, 255, 255, 255],
+        1,
+        "rrect over textures (order)",
+    );
     for t in texs {
         unsafe { gl.destroy_target(t) };
     }
@@ -463,18 +541,51 @@ fn opengl_2d_analytic_stroked_circle_and_rrect() {
     let fill = GlPaintFill::Solid(Color4f::new(1.0, 0.0, 0.0, 1.0));
     unsafe {
         // circle r=20 centred (40,40); ring covers radius 17..23
-        gl.draw_oval(&mut target, Rect::new(20.0, 20.0, 60.0, 60.0), &Matrix::IDENTITY,
-            &paint, &fill, GlColorFilter::None, None, false);
+        gl.draw_oval(
+            &mut target,
+            Rect::new(20.0, 20.0, 60.0, 60.0),
+            &Matrix::IDENTITY,
+            &paint,
+            &fill,
+            GlColorFilter::None,
+            None,
+            false,
+        );
         // rrect 70..120 x 70..120 radius 10, stroke 6
-        gl.draw_rrect(&mut target, Rect::new(70.0, 70.0, 120.0, 120.0), 10.0, 10.0,
-            &Matrix::IDENTITY, &paint, &fill, GlColorFilter::None, None, false);
+        gl.draw_rrect(
+            &mut target,
+            Rect::new(70.0, 70.0, 120.0, 120.0),
+            10.0,
+            10.0,
+            &Matrix::IDENTITY,
+            &paint,
+            &fill,
+            GlColorFilter::None,
+            None,
+            false,
+        );
     }
     let buf = unsafe { gl.read_target_rgba(&mut target) };
-    approx_px(px(&buf, w, 60, 40), [255, 0, 0, 255], 8, "circle ring right (x=60 -> r=20)");
-    approx_px(px(&buf, w, 40, 40), [0, 0, 0, 255], 1, "circle centre untouched");
+    approx_px(
+        px(&buf, w, 60, 40),
+        [255, 0, 0, 255],
+        8,
+        "circle ring right (x=60 -> r=20)",
+    );
+    approx_px(
+        px(&buf, w, 40, 40),
+        [0, 0, 0, 255],
+        1,
+        "circle centre untouched",
+    );
     approx_px(px(&buf, w, 40, 70), [0, 0, 0, 255], 1, "outside circle");
     approx_px(px(&buf, w, 95, 70), [255, 0, 0, 255], 8, "rrect top edge");
-    approx_px(px(&buf, w, 95, 95), [0, 0, 0, 255], 1, "rrect centre untouched");
+    approx_px(
+        px(&buf, w, 95, 95),
+        [0, 0, 0, 255],
+        1,
+        "rrect centre untouched",
+    );
     approx_px(px(&buf, w, 95, 60), [0, 0, 0, 255], 1, "outside rrect");
 }
 
@@ -502,8 +613,16 @@ fn opengl_2d_batched_linear_gradient_strips_match_stops() {
     };
     let paint = Paint::new();
     unsafe {
-        gl.draw_rect(&mut target, Rect::new(0.0, 20.0, 128.0, 60.0), &Matrix::IDENTITY,
-            &paint, &fill, GlColorFilter::None, None, false);
+        gl.draw_rect(
+            &mut target,
+            Rect::new(0.0, 20.0, 128.0, 60.0),
+            &Matrix::IDENTITY,
+            &paint,
+            &fill,
+            GlColorFilter::None,
+            None,
+            false,
+        );
     }
     let buf = unsafe { gl.read_target_rgba(&mut target) };
     approx_px(px(&buf, w, 3, 40), [255, 0, 0, 255], 2, "clamp left");
@@ -538,8 +657,16 @@ fn opengl_2d_cpu_path_mask_matches_gpu_atlas() {
         gl.set_cpu_masks(cpu);
         unsafe { gl.clear(Some(fbo), w, h, 0xFF00_0000) };
         unsafe {
-            gl.draw_path(&mut target, &path, &Matrix::IDENTITY, &paint, &fill,
-                GlColorFilter::None, None, false);
+            gl.draw_path(
+                &mut target,
+                &path,
+                &Matrix::IDENTITY,
+                &paint,
+                &fill,
+                GlColorFilter::None,
+                None,
+                false,
+            );
         }
         images.push(unsafe { gl.read_target_rgba(&mut target) });
     }
@@ -548,8 +675,12 @@ fn opengl_2d_cpu_path_mask_matches_gpu_atlas() {
     let mut bad = 0;
     for i in 0..(w * h) as usize {
         let (gr, cr) = (g[i * 4] as i32, c[i * 4] as i32);
-        if gr > 200 { covered += 1; }
-        if (gr - cr).abs() > 40 { bad += 1; }
+        if gr > 200 {
+            covered += 1;
+        }
+        if (gr - cr).abs() > 40 {
+            bad += 1;
+        }
     }
     assert!(covered > 2000, "shape not drawn (covered={covered})");
     assert!(bad <= 40, "CPU mask differs from GPU atlas on {bad} pixels");
@@ -580,8 +711,16 @@ fn opengl_2d_cpu_stroke_mask_matches_mesh_stroke() {
         gl.set_cpu_masks(cpu);
         unsafe { gl.clear(Some(fbo), w, h, 0xFF00_0000) };
         unsafe {
-            gl.draw_path(&mut target, &path, &Matrix::IDENTITY, &paint, &fill,
-                GlColorFilter::None, None, false);
+            gl.draw_path(
+                &mut target,
+                &path,
+                &Matrix::IDENTITY,
+                &paint,
+                &fill,
+                GlColorFilter::None,
+                None,
+                false,
+            );
         }
         images.push(unsafe { gl.read_target_rgba(&mut target) });
     }
@@ -589,9 +728,16 @@ fn opengl_2d_cpu_stroke_mask_matches_mesh_stroke() {
     let (mut covered, mut bad) = (0, 0);
     for i in 0..(w * h) as usize {
         let (gr, cr) = (g[i * 4] as i32, c[i * 4] as i32);
-        if gr > 200 { covered += 1; }
-        if (gr - cr).abs() > 70 { bad += 1; }
+        if gr > 200 {
+            covered += 1;
+        }
+        if (gr - cr).abs() > 70 {
+            bad += 1;
+        }
     }
     assert!(covered > 800, "stroke not drawn (covered={covered})");
-    assert!(bad <= 60, "CPU stroke mask differs from mesh stroke on {bad} pixels");
+    assert!(
+        bad <= 60,
+        "CPU stroke mask differs from mesh stroke on {bad} pixels"
+    );
 }

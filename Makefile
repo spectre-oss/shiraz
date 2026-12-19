@@ -2010,3 +2010,37 @@ parcel-byte-array-slice-smoke: macos-framework
 pending-intent-snapshot-smoke: macos-framework
 	uv run --no-project --python 3.12 python scripts/java_framework_smoke.py shiraz.runtime.PendingIntentSnapshotSmoke --marker PENDING_INTENT_SNAPSHOT_OK
 	uv run --no-project --python 3.12 python scripts/java_framework_smoke.py shiraz.runtime.ParcelOwnedCopySmoke --marker PARCEL_OWNED_COPY_OK --runtime art
+
+CARGO ?= cargo
+RUST_MANIFEST ?= rust/Cargo.toml
+
+.PHONY: rust-build rust-release rust-check rust-clippy rust-fmt rust-test rust-wasm-check rust-parity rust-e2e rust-warm-pool rust-android-fonts rust-android-process
+rust-build:
+	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace
+rust-release:
+	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace --release
+rust-check:
+	$(CARGO) check --manifest-path $(RUST_MANIFEST) --workspace --all-targets
+rust-clippy:
+	$(CARGO) clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings
+rust-fmt:
+	$(CARGO) fmt --manifest-path $(RUST_MANIFEST) --all -- --check
+rust-test:
+	$(CARGO) test --manifest-path $(RUST_MANIFEST) --workspace
+rust-wasm-check:
+	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown -p shiraz-types -p shiraz-wire -p shiraz-apk -p shiraz-verify -p shiraz-ostree
+	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown --no-default-features -p shiraz-pkg
+	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown --no-default-features -p shiraz-fdroid
+rust-parity:
+	@for s in rust/tests/parity/part*.py; do \
+		echo "==> $$s"; \
+		python3 "$$s" || exit 1; \
+	done
+rust-e2e:
+	python3 rust/tests/e2e/runner.py --tier all --mode rust
+rust-warm-pool:
+	$(CARGO) build --manifest-path $(RUST_MANIFEST) -p shiraz-warm-pool-jni
+rust-android-fonts:
+	$(CARGO) build --manifest-path $(RUST_MANIFEST) -p shiraz-android-fonts
+rust-android-process:
+	$(CARGO) build --manifest-path $(RUST_MANIFEST) -p shiraz-android-process

@@ -2298,10 +2298,20 @@ fn isolated_services_get_unique_5_key_summary_and_no_live_process_collision() {
     );
 
     let auth_a = reg
-        .authorize_service(i64::from(uid), "org.iso.broker", "org.iso.broker.IsoA", Some(&sha))
+        .authorize_service(
+            i64::from(uid),
+            "org.iso.broker",
+            "org.iso.broker.IsoA",
+            Some(&sha),
+        )
         .expect("auth IsoA");
     let auth_b = reg
-        .authorize_service(i64::from(uid), "org.iso.broker", "org.iso.broker.IsoB", Some(&sha))
+        .authorize_service(
+            i64::from(uid),
+            "org.iso.broker",
+            "org.iso.broker.IsoB",
+            Some(&sha),
+        )
         .expect("auth IsoB");
     let sum_a = shiraz_broker::jobs::build_job_service_summary(
         &auth_a.package,

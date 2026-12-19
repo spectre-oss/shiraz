@@ -19,7 +19,7 @@ import tempfile
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-SHIRAZ_ROOT = Path('/home/spectre/spectreos/codes/shiraz-core')
+SHIRAZ_ROOT = Path(__file__).resolve().parents[3]
 RUST_ROOT = SHIRAZ_ROOT / 'rust'
 E2E_DIR = Path(__file__).resolve().parent
 SRC_DIR = SHIRAZ_ROOT / 'src'
@@ -447,11 +447,16 @@ def _compare_cli_parity(
             'autostart-off',
         ):
             mode = 'json_keys'
-        elif sub == 'ctl' and len(arg_list) > 1 and arg_list[1] in (
-            'status',
-            'refresh',
-            'autostart-on',
-            'autostart-off',
+        elif (
+            sub == 'ctl'
+            and len(arg_list) > 1
+            and arg_list[1]
+            in (
+                'status',
+                'refresh',
+                'autostart-on',
+                'autostart-off',
+            )
         ):
             mode = 'json_keys'
         elif sub in ('metadata', '--version'):
@@ -757,13 +762,9 @@ def popen_cli(
     if effective == 'parity':
         shadow = tempfile.TemporaryDirectory(prefix='shiraz-popen-py-')
         py_args = _clone_registry_arg(args, Path(shadow.name))
-        py_proc = _popen_cli_single(
-            py_args, mode='python', argv0_name=argv0_name, env=env, cwd=cwd
-        )
+        py_proc = _popen_cli_single(py_args, mode='python', argv0_name=argv0_name, env=env, cwd=cwd)
         try:
-            rs_proc = _popen_cli_single(
-                args, mode='rust', argv0_name=argv0_name, env=env, cwd=cwd
-            )
+            rs_proc = _popen_cli_single(args, mode='rust', argv0_name=argv0_name, env=env, cwd=cwd)
         except BaseException:
             py_proc.close()
             shadow.cleanup()
@@ -895,9 +896,7 @@ class DaemonHandle:
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
                 stderr = self.proc.stderr.read() if self.proc.stderr else ''
-                raise RuntimeError(
-                    f'shiraz-daemon exited early ({self.proc.returncode}): {stderr}'
-                )
+                raise RuntimeError(f'shiraz-daemon exited early ({self.proc.returncode}): {stderr}')
             if self.sock_path.exists():
                 try:
                     resp = self.request({'cmd': 'status'}, timeout=2.0)
@@ -992,9 +991,7 @@ class ParityDaemonHandle:
                         f'Daemon parity {key!r} mismatch: py={py_resp!r} rs={rs_resp!r}'
                     )
         if 'status' in py_resp:
-            if not isinstance(py_resp['status'], dict) or not isinstance(
-                rs_resp['status'], dict
-            ):
+            if not isinstance(py_resp['status'], dict) or not isinstance(rs_resp['status'], dict):
                 raise AssertionError(
                     f'Daemon parity status type mismatch: py={py_resp!r} rs={rs_resp!r}'
                 )
@@ -1316,15 +1313,11 @@ def check_mode_wiring(directory: Path = E2E_DIR) -> List[Tuple[str, str]]:
         rel = item.relative_to(SHIRAZ_ROOT).as_posix()
         text = item.read_text(encoding='utf-8')
         tree = ast.parse(text, filename=rel)
-        module_funcs = {
-            n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)
-        }
+        module_funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
         for cls in tree.body:
             if not isinstance(cls, ast.ClassDef):
                 continue
-            class_methods = {
-                n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)
-            }
+            class_methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}
             setup_node = class_methods.get('setUp')
             setup_calls = _node_adapter_calls(setup_node) if setup_node else set()
             for fn in cls.body:

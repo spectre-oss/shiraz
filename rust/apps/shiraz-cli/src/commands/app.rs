@@ -59,6 +59,13 @@ pub struct LaunchAppArgs {
     pub snapshot: Option<PathBuf>,
     #[arg(long)]
     pub timeout: Option<i64>,
+    #[arg(long, help = "Disable the default OS sandbox for this launch")]
+    pub no_sandbox: bool,
+    #[arg(
+        long,
+        help = "Force guest native code loader on (1/true) or off (0/false)"
+    )]
+    pub native_code: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -88,8 +95,12 @@ pub fn cmd_install_app(args: InstallAppArgs) -> CliResult<i32> {
             .get("SHIRAZ_STRICT_ABI")
             .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     let registry = PackageRegistry::open(&reg_dir)?;
-    let enrolled =
-        registry.enroll_with_strict_abi(&apk, &ApkSignerVerifier, EnrollOptions::default(), strict_abi)?;
+    let enrolled = registry.enroll_with_strict_abi(
+        &apk,
+        &ApkSignerVerifier,
+        EnrollOptions::default(),
+        strict_abi,
+    )?;
     let enrolled_apk = registry.launch_apk(&enrolled.package, &enrolled.apk_sha256)?;
     let report = inspect_apk_path(&enrolled_apk, true)?;
     if !report.host_native_candidate {
@@ -343,6 +354,21 @@ pub fn cmd_launch_app(args: LaunchAppArgs) -> CliResult<i32> {
     if let Some(t) = args.timeout {
         payload.insert("timeout".into(), Value::from(t));
     }
+    if args.no_sandbox {
+        payload.insert("sandbox".into(), Value::Bool(false));
+    }
+    if let Some(ref nc) = args.native_code {
+        let enabled = match nc.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" | "on" => true,
+            "0" | "false" | "no" | "off" => false,
+            _ => {
+                return Err(CliError::Message(
+                    "--native-code must be 0/1 or true/false".to_owned(),
+                ));
+            }
+        };
+        payload.insert("native_code".into(), Value::Bool(enabled));
+    }
 
     let resp = ctl_request(&Value::Object(payload), Duration::from_secs(30))?;
     if resp.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -534,8 +560,9 @@ mod tests {
 
     #[test]
     fn install_app_args_supports_strict_abi_flag() {
-        let parsed = TestCli::try_parse_from(["install-app", "/tmp/a.apk", "--no-aot", "--strict-abi"])
-            .expect("parse --strict-abi");
+        let parsed =
+            TestCli::try_parse_from(["install-app", "/tmp/a.apk", "--no-aot", "--strict-abi"])
+                .expect("parse --strict-abi");
         assert!(parsed.args.no_aot);
         assert!(parsed.args.strict_abi);
 

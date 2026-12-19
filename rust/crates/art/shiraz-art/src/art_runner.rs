@@ -268,6 +268,7 @@ pub struct RunActivityOptions {
     pub sandbox_exec_path: Option<PathBuf>,
     pub process_observer: Option<Arc<dyn ProcessObserver>>,
     pub echo_logs_to_stdio: bool,
+    pub native_split: Option<PathBuf>,
 }
 
 impl RunActivityOptions {
@@ -296,6 +297,7 @@ impl RunActivityOptions {
             sandbox_exec_path: None,
             process_observer: None,
             echo_logs_to_stdio: true,
+            native_split: None,
         }
     }
 }
@@ -956,6 +958,57 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         std::fs::create_dir_all(work.join(child))?;
     }
 
+    let mut native_source = apk.clone();
+    let mut effective_native_abis = opts.report.native_abis.clone();
+    if let Some(ref split_path) = opts.native_split {
+        if opts.registry.is_some() {
+            return Err(ArtError::Format(
+                "Registered native split launch is not implemented".to_owned(),
+            ));
+        }
+        let split_canon = std::fs::canonicalize(split_path)?;
+        let split_file = File::open(&split_canon)?;
+        let mut archive = zip::ZipArchive::new(std::io::BufReader::new(split_file))
+            .map_err(|err| ArtError::Format(format!("Invalid native split APK: {err}")))?;
+        for idx in 0..archive.len() {
+            let entry = archive
+                .by_index_raw(idx)
+                .map_err(|err| ArtError::Format(format!("Invalid native split entry: {err}")))?;
+            let name = entry.name();
+            if name != "AndroidManifest.xml"
+                && name != "stamp-cert-sha256"
+                && !name.starts_with("lib/")
+                && !name.starts_with("META-INF/")
+            {
+                return Err(ArtError::Format(
+                    "Only native-library splits are supported; code/resource splits are not implemented"
+                        .to_owned(),
+                ));
+            }
+        }
+        drop(archive);
+        let split_report =
+            shiraz_apk::inspect_apk_path_with_env(&split_canon, false, &opts.environ)?;
+        if split_report.manifest.package != manifest.package
+            || split_report.manifest.version_code != manifest.version_code
+            || split_report.manifest.version_code_major != manifest.version_code_major
+        {
+            return Err(ArtError::Format(
+                "Native split package/version does not match the base APK".to_owned(),
+            ));
+        }
+        if !opts.report.native_abis.is_empty()
+            || !split_report.dex.is_empty()
+            || split_report.native_abis.is_empty()
+        {
+            return Err(ArtError::Format(
+                "Expected a native-only split and a base without native libraries".to_owned(),
+            ));
+        }
+        effective_native_abis = split_report.native_abis;
+        native_source = split_canon;
+    }
+
     let app_lib = work.join("app_lib");
     let target_arch = if host_abi == Some(Abi::X86_64) && digitalis.is_none() {
         "x86_64"
@@ -963,13 +1016,20 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         "aarch64"
     };
     let cache_marker = work.join(".app_lib.stamp");
-    let expected_stamp = format!("{}:{target_arch}", opts.report.apk_sha256);
+    let expected_stamp = if opts.native_split.is_some() {
+        let split_sha = shiraz_apk::inspect_apk_path_with_env(&native_source, false, &opts.environ)
+            .map(|r| r.apk_sha256)
+            .unwrap_or_default();
+        format!("{}:{split_sha}:{target_arch}", opts.report.apk_sha256)
+    } else {
+        format!("{}:{target_arch}", opts.report.apk_sha256)
+    };
     let reuse_native = opts
         .environ
         .get("SHIRAZ_CACHE_NATIVE_LIBS")
         .map(String::as_str)
         == Some("1")
-        && !opts.report.native_abis.is_empty()
+        && !effective_native_abis.is_empty()
         && app_lib.is_dir()
         && cache_marker.is_file()
         && std::fs::read_to_string(&cache_marker)
@@ -984,8 +1044,8 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             std::fs::remove_dir_all(&app_lib)?;
         }
         let _ = std::fs::remove_file(&cache_marker);
-        if !opts.report.native_abis.is_empty() {
-            extract_native(&apk, &app_lib, target_arch, None).map_err(|err| {
+        if !effective_native_abis.is_empty() {
+            extract_native(&native_source, &app_lib, target_arch, None).map_err(|err| {
                 ArtError::Format(format!("Cannot prepare APK native libraries: {err}"))
             })?;
             if opts
@@ -1143,7 +1203,68 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                     .into_owned(),
             );
         }
-        if system == HostOs::Linux {
+        if let Some(samples) = env.get("SHIRAZ_PRESENT_SAMPLES").filter(|s| !s.is_empty()) {
+            let first = samples.split(',').next().unwrap_or("").trim();
+            if !first.is_empty()
+                && let Some(p) = Path::new(first).parent()
+            {
+                extra_rw.push(
+                    std::fs::canonicalize(p)
+                        .unwrap_or_else(|_| p.to_path_buf())
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+        }
+        if system == HostOs::Darwin {
+            if let Some(sock_dir) = env.get("SHIRAZ_LOCAL_SOCKET_DIR").filter(|s| !s.is_empty()) {
+                extra_rw.push(
+                    std::fs::canonicalize(sock_dir)
+                        .unwrap_or_else(|_| PathBuf::from(sock_dir))
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+            let fc_cache = opts.root.join(".local/var/cache/fontconfig");
+            extra_rw.push(
+                std::fs::canonicalize(&fc_cache)
+                    .unwrap_or(fc_cache)
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            #[cfg(target_os = "macos")]
+            {
+                let mut buf = vec![0u8; 4096];
+                // SAFETY: _CS_DARWIN_USER_CACHE_DIR = 65538 on macOS.
+                let n = unsafe { libc::confstr(65538, buf.as_mut_ptr().cast(), buf.len()) };
+                if n > 0 && n <= buf.len() {
+                    let s = String::from_utf8_lossy(&buf[..n - 1]).into_owned();
+                    let cache_root = std::fs::canonicalize(&s).unwrap_or_else(|_| PathBuf::from(s));
+                    for sub in [
+                        "com.apple.metal",
+                        "com.apple.metalfe",
+                        "com.apple.gpuarchiver",
+                    ] {
+                        extra_rw.push(cache_root.join(sub).to_string_lossy().into_owned());
+                    }
+                    if !package.is_empty() {
+                        use sha2::Digest;
+                        let digest = sha2::Sha256::digest(package.as_bytes());
+                        let mut hex = String::with_capacity(24);
+                        for b in &digest[..12] {
+                            use std::fmt::Write;
+                            let _ = write!(hex, "{b:02x}");
+                        }
+                        extra_rw.push(
+                            cache_root
+                                .join(format!("org.shiraz.apk.{hex}"))
+                                .to_string_lossy()
+                                .into_owned(),
+                        );
+                    }
+                }
+            }
+        } else if system == HostOs::Linux {
             if let Some(xdg_rt) = env.get("XDG_RUNTIME_DIR").filter(|s| !s.is_empty())
                 && Path::new(xdg_rt).is_absolute()
             {

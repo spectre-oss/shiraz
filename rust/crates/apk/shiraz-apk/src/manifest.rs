@@ -397,7 +397,7 @@ fn enum_value(
     let Some(attr) = element.android_attr(field) else {
         return Ok(default);
     };
-    let value: i64 = if let Some(typed) = &attr.typed {
+    let value: i64 = if let Some(typed) = attr.typed.as_ref().filter(|t| t.data_type != 3) {
         if typed.data_type != 0x10 && typed.data_type != 0x11 {
             return Err(ApkError::Manifest(format!(
                 "unsupported activity {field} type"

@@ -17,10 +17,10 @@ pub unsafe fn fail(env: *mut JNIEnv, message: &str) {
     }
     unsafe {
         let vt = vtable(env);
-        if let Some(check) = (*vt).ExceptionCheck {
-            if check(env) != 0 {
-                return;
-            }
+        if let Some(check) = (*vt).ExceptionCheck
+            && check(env) != 0
+        {
+            return;
         }
         let Some(find_class) = (*vt).FindClass else {
             return;
@@ -28,15 +28,13 @@ pub unsafe fn fail(env: *mut JNIEnv, message: &str) {
         let Some(throw_new) = (*vt).ThrowNew else {
             return;
         };
-        let cls_name = CString::new("java/lang/IllegalStateException").unwrap();
-        let cls = find_class(env, cls_name.as_ptr());
+        let cls = find_class(env, c"java/lang/IllegalStateException".as_ptr());
         if cls.is_null() {
             return;
         }
-        let msg = CString::new(message.replace('\0', " ")).unwrap_or_else(|_| {
-            CString::new("GPU error").unwrap()
-        });
-        throw_new(env, cls, msg.as_ptr());
+        let msg = CString::new(message.replace('\0', " ")).ok();
+        let msg_ptr = msg.as_ref().map_or(c"GPU error".as_ptr(), |s| s.as_ptr());
+        throw_new(env, cls, msg_ptr);
     }
 }
 
@@ -109,10 +107,10 @@ pub unsafe fn floats(
     expected: Option<usize>,
 ) -> Result<Vec<f32>, String> {
     if arr.is_null() {
-        if let Some(exp) = expected {
-            if exp > 0 {
-                return Err("Missing GPU float array".into());
-            }
+        if let Some(exp) = expected
+            && exp > 0
+        {
+            return Err("Missing GPU float array".into());
         }
         return Ok(Vec::new());
     }
@@ -120,10 +118,10 @@ pub unsafe fn floats(
     if n > 1_048_576 {
         return Err("GPU float array size".into());
     }
-    if let Some(exp) = expected {
-        if n != exp {
-            return Err("GPU float array size".into());
-        }
+    if let Some(exp) = expected
+        && n != exp
+    {
+        return Err("GPU float array size".into());
     }
     let mut out = vec![0.0f32; n];
     if n > 0 {
@@ -154,10 +152,10 @@ pub unsafe fn ints(
     expected: Option<usize>,
 ) -> Result<Vec<i32>, String> {
     if arr.is_null() {
-        if let Some(exp) = expected {
-            if exp > 0 {
-                return Err("Missing GPU int array".into());
-            }
+        if let Some(exp) = expected
+            && exp > 0
+        {
+            return Err("Missing GPU int array".into());
         }
         return Ok(Vec::new());
     }
@@ -165,10 +163,10 @@ pub unsafe fn ints(
     if n > 32 * 1024 * 1024 {
         return Err("GPU int array size".into());
     }
-    if let Some(exp) = expected {
-        if n != exp {
-            return Err("GPU int array size".into());
-        }
+    if let Some(exp) = expected
+        && n != exp
+    {
+        return Err("GPU int array size".into());
     }
     let mut out = vec![0i32; n];
     if n > 0 {
@@ -193,7 +191,13 @@ pub unsafe fn set_int_array_region(env: *mut JNIEnv, arr: jintArray, data: &[i32
     unsafe {
         let vt = vtable(env);
         if let Some(f) = (*vt).SetIntArrayRegion {
-            f(env, arr, 0, data.len() as jsize, data.as_ptr() as *const jint);
+            f(
+                env,
+                arr,
+                0,
+                data.len() as jsize,
+                data.as_ptr() as *const jint,
+            );
         }
     }
 }
@@ -208,10 +212,17 @@ pub unsafe fn new_float_array(env: *mut JNIEnv, data: &[f32]) -> jfloatArray {
             return std::ptr::null_mut();
         };
         let arr = new_arr(env, data.len() as jsize);
-        if !arr.is_null() && !data.is_empty() {
-            if let Some(set_reg) = (*vt).SetFloatArrayRegion {
-                set_reg(env, arr, 0, data.len() as jsize, data.as_ptr() as *const jfloat);
-            }
+        if !arr.is_null()
+            && !data.is_empty()
+            && let Some(set_reg) = (*vt).SetFloatArrayRegion
+        {
+            set_reg(
+                env,
+                arr,
+                0,
+                data.len() as jsize,
+                data.as_ptr() as *const jfloat,
+            );
         }
         arr
     }
@@ -227,10 +238,17 @@ pub unsafe fn new_int_array(env: *mut JNIEnv, data: &[i32]) -> jintArray {
             return std::ptr::null_mut();
         };
         let arr = new_arr(env, data.len() as jsize);
-        if !arr.is_null() && !data.is_empty() {
-            if let Some(set_reg) = (*vt).SetIntArrayRegion {
-                set_reg(env, arr, 0, data.len() as jsize, data.as_ptr() as *const jint);
-            }
+        if !arr.is_null()
+            && !data.is_empty()
+            && let Some(set_reg) = (*vt).SetIntArrayRegion
+        {
+            set_reg(
+                env,
+                arr,
+                0,
+                data.len() as jsize,
+                data.as_ptr() as *const jint,
+            );
         }
         arr
     }

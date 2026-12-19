@@ -8,6 +8,7 @@ use shiraz_sandbox::darwin_seatbelt::{
     wrap_macos_seatbelt_command,
 };
 use shiraz_sandbox::linux_landlock::landlock_abi_version;
+use shiraz_sandbox::linux_namespaces::{LinuxNamespaceConfig, probe_user_namespaces};
 use shiraz_sandbox::linux_seccomp::{SeccompArch, build_no_network_bpf};
 use shiraz_sandbox::policy::{
     LinuxExecPlan, PrepareOptions, SandboxPlan, build_linux_landlock_policy_with,
@@ -87,10 +88,21 @@ fn darwin_seatbelt_entitlements_and_escaping() {
     let profile = build_macos_seatbelt_profile(&policy).unwrap();
     assert!(profile.starts_with("(version 1)\n"));
     assert!(profile.contains("(deny default)\n"));
+    assert!(profile.contains("(allow device-camera)\n"));
     assert!(profile.contains("(allow process-info-codesignature)\n"));
     assert!(profile.contains("(deny network*)\n"));
     assert!(profile.contains("  (subpath \"/opt/shiraz/runtime\")\n"));
     assert!(profile.contains("  (subpath \"/tmp/shiraz/data/org.shiraz.sample\")\n"));
+    assert!(profile.contains(
+        "(allow file-issue-extension\n  (subpath \"/tmp/shiraz/data/org.shiraz.sample\")\n"
+    ));
+    assert!(profile.contains("(extension-class \"com.apple.app-sandbox.read\")\n"));
+
+    let mut no_ro = policy.clone();
+    no_ro.read_only_paths.clear();
+    let no_ro_profile = build_macos_seatbelt_profile(&no_ro).unwrap();
+    assert!(no_ro_profile.contains("(allow file-issue-extension\n"));
+    assert!(!no_ro_profile.contains("(extension-class \"com.apple.app-sandbox.read\")\n"));
 
     let ent = build_macos_entitlements(&policy, false);
     assert_eq!(ent.get("com.apple.security.app-sandbox"), Some(&true));
@@ -183,15 +195,34 @@ fn seccomp_bpf_bytecode_and_exec_plan_validation() {
             .unwrap();
     assert!(minimal.no_new_privs);
     assert!(minimal.seccomp_deny_network);
+    assert!(minimal.namespaces.is_none());
     minimal.validate().unwrap();
+    let minimal_json = serde_json::to_string(&minimal).unwrap();
+    assert!(!minimal_json.contains("\"namespaces\""));
+
+    let with_ns: LinuxExecPlan = serde_json::from_str(
+        r#"{"namespaces":{"user":true,"uts":true,"ipc":true,"net":true},"read_only_paths":["/usr"]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        with_ns.namespaces,
+        Some(LinuxNamespaceConfig {
+            user: true,
+            uts: true,
+            ipc: true,
+            net: true,
+        })
+    );
+    assert!(with_ns.namespaces.as_ref().unwrap().any_enabled());
 
     let zero_rlimit: LinuxExecPlan = serde_json::from_str(r#"{"rlimit_as_bytes":0}"#).unwrap();
     assert!(zero_rlimit.validate().is_err());
     assert!(apply_linux_rlimits(Some(0), None).is_err());
     assert!(apply_linux_rlimits(None, Some(0)).is_err());
 
-    // Ensure Landlock ABI probe works safely
+    // Ensure Landlock ABI and userns probes work safely without mutating this process
     let _abi = landlock_abi_version();
+    let _userns = probe_user_namespaces();
 }
 
 #[test]

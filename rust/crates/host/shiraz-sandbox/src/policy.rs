@@ -9,6 +9,7 @@ use shiraz_types::{HostOs, SandboxPolicy};
 
 use crate::darwin_seatbelt::{build_macos_entitlements, build_macos_seatbelt_profile};
 use crate::error::{Result, SandboxError};
+use crate::linux_namespaces::LinuxNamespaceConfig;
 use crate::win32_job::build_windows_sandbox_config;
 
 const LINUX_BASE_READ_ONLY: [&str; 10] = [
@@ -58,10 +59,12 @@ fn default_true() -> bool {
 }
 
 /// Permissive deserialization view for `shiraz-sandbox-exec <plan.json>`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinuxExecPlan {
     #[serde(default)]
     pub backend: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespaces: Option<LinuxNamespaceConfig>,
     #[serde(default = "default_true")]
     pub no_new_privs: bool,
     #[serde(default)]

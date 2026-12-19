@@ -1236,14 +1236,26 @@ fn test_retire_quiesce_stop_error_propagation_and_rust_activity_worker() {
     let cli = bin.join("shiraz-cli");
     fs::write(&cli, "#!/bin/sh\ntest \"$1\" = app-worker\n").unwrap();
     fs::set_permissions(&cli, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let session = HostSession::new(&reg_dir, HostSessionOptions {
-        shiraz_root: Some(worker_root),
-        env_overlay: Some(BTreeMap::from([("SHIRAZ_WORKER_CLI".into(), cli.to_string_lossy().into_owned()), ("SHIRAZ_RUNTIME_LOADER".into(), String::new())])),
-        ..HostSessionOptions::default()
-    }).unwrap();
+    let session = HostSession::new(
+        &reg_dir,
+        HostSessionOptions {
+            shiraz_root: Some(worker_root),
+            env_overlay: Some(BTreeMap::from([
+                (
+                    "SHIRAZ_WORKER_CLI".into(),
+                    cli.to_string_lossy().into_owned(),
+                ),
+                ("SHIRAZ_RUNTIME_LOADER".into(), String::new()),
+            ])),
+            ..HostSessionOptions::default()
+        },
+    )
+    .unwrap();
     session.enter().unwrap();
     let (_, sha) = enroll_apk(&reg, &root, "org.rustworker.app");
-    session.start("org.rustworker.app", Some(&sha), None, None, None, None).unwrap();
+    session
+        .start("org.rustworker.app", Some(&sha), None, None, None, None)
+        .unwrap();
     let result = session.wait(Some(Duration::from_secs(5))).unwrap();
     assert_eq!(result.apps[0].exit_status, 0);
     session.close().unwrap();

@@ -83,7 +83,7 @@ pub fn xdg_runtime_dir(env: &BTreeMap<String, String>) -> Result<PathBuf> {
         }
     }
     let uid = current_uid();
-    let fallback = std::env::temp_dir().join(format!("shiraz-runtime-{uid}"));
+    let fallback = std::env::temp_dir().join(format!("shiraz-rt-{uid}"));
     create_dir_0700(&fallback)?;
     Ok(fallback)
 }

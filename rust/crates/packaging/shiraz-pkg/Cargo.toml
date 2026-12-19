@@ -7,9 +7,23 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["host"]
+host = ["dep:shiraz-platform", "dep:shiraz-desktop"]
+
 [dependencies]
 shiraz-types.workspace = true
 shiraz-apk.workspace = true
-shiraz-platform.workspace = true
-shiraz-desktop.workspace = true
 shiraz-ostree.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+flate2.workspace = true
+tar.workspace = true
+shiraz-platform = { workspace = true, optional = true }
+shiraz-desktop = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true

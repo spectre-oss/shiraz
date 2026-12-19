@@ -1002,7 +1002,7 @@ class TestTier1PlatformPaths(unittest.TestCase):
             self.assertEqual(xdg_runtime_dir(ws.env()), ws.runtime_dir)
             with patch('tempfile.tempdir', str(ws.root)):
                 fallback = xdg_runtime_dir({'XDG_RUNTIME_DIR': ''})
-            self.assertTrue(fallback.name.startswith('shiraz-runtime-'))
+            self.assertTrue(fallback.name.startswith(('shiraz-rt-', 'shiraz-runtime-')))
             self.assertEqual(fallback.parent, ws.root)
 
 

@@ -184,12 +184,6 @@ pub fn cmd_run(args: RunArgs) -> CliResult<i32> {
         return Ok(session_exit_status(&result));
     }
 
-    if args.native_split.is_some() {
-        return Err(CliError::Message(
-            "Native split launch is not supported in this runner".to_owned(),
-        ));
-    }
-
     let mut opts = RunActivityOptions::for_launcher(root, host, args.apk, report);
     opts.width = args.width;
     opts.height = args.height;
@@ -201,6 +195,7 @@ pub fn cmd_run(args: RunArgs) -> CliResult<i32> {
     opts.sandbox = use_sandbox;
     opts.allow_network = allow_network;
     opts.environ = env;
+    opts.native_split = args.native_split;
     Ok(run_activity(&opts)?)
 }
 

@@ -11,18 +11,20 @@ mod dmabuf;
 mod gpu_clock;
 mod jni_helpers;
 
-use jni_sys::{JNIEnv, jboolean, jclass, jfloat, jfloatArray, jint, jintArray, jlong, jweak};
+use jni_sys::{
+    JNIEnv, jboolean, jclass, jfloat, jfloatArray, jint, jintArray, jlong, jobjectArray, jstring,
+    jweak,
+};
 use skia_rs_canvas::{Canvas, ClipOp, PixelBuffer, SaveLayerRec};
 use skia_rs_codec::{Image, ImageInfo as CodecImageInfo};
 use skia_rs_core::{AlphaType, Color, Color4f, ColorType, IRect, ImageInfo, Matrix, Point, Rect};
 use skia_rs_gpu::{
     GlColorFilter, GlPaintFill, GlRenderTarget, GlScissorRect, OpenGL2DRenderer, TessQuality,
-    tessellate_rounded_rect,
 };
 use skia_rs_paint::{
-    BlendMode, ColorFilter, ColorFilterRef, ColorMatrixFilter, DropShadowImageFilter, ImageShader,
-    LinearGradient, LocalMatrixShader, Paint, RadialGradient, SamplingOptions, ShaderRef,
-    StrokeCap, StrokeJoin, Style, TileMode,
+    BlendMode, ColorFilter, ColorFilterRef, ColorMatrixFilter, ImageShader, LinearGradient,
+    LocalMatrixShader, Paint, RadialGradient, SamplingOptions, ShaderRef, StrokeCap, StrokeJoin,
+    Style, TileMode,
 };
 use skia_rs_path::{FillType, Path, PathBuilder, PathElement, PathOp, make_dash, op as path_op};
 use std::cell::RefCell;
@@ -112,7 +114,9 @@ impl SurfaceState {
             let mut rgba = vec![0u8; (width as usize) * (height as usize) * 4];
             argb_unpremul_to_rgba_premul(argb, &mut rgba);
             unsafe { gl.upload_target_rgba(&target, &rgba) };
-            target.opaque.set(argb.iter().all(|&p| (p as u32) >> 24 == 0xff));
+            target
+                .opaque
+                .set(argb.iter().all(|&p| (p as u32) >> 24 == 0xff));
         } else if let Ok(fbo) = unsafe { gl.ensure_fbo(&mut target, false) } {
             unsafe { gl.clear(Some(fbo), width, height, 0) };
         }
@@ -146,8 +150,12 @@ impl SurfaceState {
     }
 
     #[inline]
-    fn can_draw_direct_gpu(&self) -> bool {
-        self.paint_gpu_capable && self.gpu_fill.is_some() && self.layer_depth == 0
+    fn direct_gpu_fill(&self) -> Option<GlPaintFill> {
+        if self.paint_gpu_capable && self.layer_depth == 0 {
+            self.gpu_fill.clone()
+        } else {
+            None
+        }
     }
 
     #[inline]
@@ -164,40 +172,37 @@ impl SurfaceState {
         }
     }
 
-    fn ensure_cpu_canvas(&mut self) -> &mut Canvas<'static> {
-        if self.cpu_canvas.is_none() {
-            let buf = Box::new(PixelBuffer::new(self.width, self.height));
-            let ptr = Box::into_raw(buf);
-            let mut canvas = Canvas::new_raster(unsafe { &mut *ptr });
-            canvas.set_matrix(self.tracker.total_matrix());
-            let clip = self.tracker.clip_bounds();
-            canvas.clip_rect(&clip, ClipOp::Intersect, true);
-            self.cpu_buf_ptr = ptr;
-            self.cpu_canvas = Some(ManuallyDrop::new(canvas));
-        }
-        self.cpu_canvas.as_mut().unwrap()
-    }
-
     fn begin_raster_overlay(&mut self) -> &mut Canvas<'static> {
         let was_dirty = self.raster_dirty;
         let mat = *self.tracker.total_matrix();
         let clip = self.tracker.clip_bounds();
-        let _ = self.ensure_cpu_canvas();
+        let width = self.width;
+        let height = self.height;
+        let buf_ptr = &mut self.cpu_buf_ptr;
+        let c = self.cpu_canvas.get_or_insert_with(|| {
+            let buf = Box::new(PixelBuffer::new(width, height));
+            let ptr = Box::into_raw(buf);
+            let mut canvas = Canvas::new_raster(unsafe { &mut *ptr });
+            canvas.set_matrix(&mat);
+            canvas.clip_rect(&clip, ClipOp::Intersect, true);
+            *buf_ptr = ptr;
+            ManuallyDrop::new(canvas)
+        });
         if !was_dirty {
-            let buf = unsafe { &mut *self.cpu_buf_ptr };
-            buf.pixels.fill(0);
+            if !(*buf_ptr).is_null() {
+                let buf = unsafe { &mut **buf_ptr };
+                buf.pixels.fill(0);
+            }
             self.raster_dirty = true;
-            let c = self.cpu_canvas.as_mut().unwrap();
             c.restore_to_count(1);
             c.reset_matrix();
             c.save();
             c.clip_rect(&clip, ClipOp::Intersect, true);
             c.set_matrix(&mat);
         } else {
-            let c = self.cpu_canvas.as_mut().unwrap();
             c.set_matrix(&mat);
         }
-        self.cpu_canvas.as_mut().unwrap()
+        c
     }
 
     unsafe fn flush_raster_overlay(&mut self, gl: &mut OpenGL2DRenderer) {
@@ -375,7 +380,7 @@ fn perf_on() -> bool {
 impl Engine {
     fn collect(&mut self) {
         let pending: Vec<jlong> = {
-            let mut guard = RELEASES.lock().unwrap();
+            let mut guard = RELEASES.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *guard)
         };
         let env = self.owner_env;
@@ -448,7 +453,7 @@ impl Engine {
                 }
             }
         }
-        let gl = self.gl.as_ref().unwrap();
+        let gl = self.gl.as_ref().ok_or("No GL context")?;
         let state = SurfaceState::new(gl, w, h, initial_argb, backing)?;
         let id = SEQUENCE.fetch_add(1, Ordering::Relaxed);
         self.surfaces.insert(id, state);
@@ -464,12 +469,12 @@ fn argb_to_color(c: i32) -> Color {
 
 #[inline]
 fn argb_unpremul_to_rgba_premul(src: &[i32], dst: &mut [u8]) {
-    for (&px, chunk) in src.iter().zip(dst.chunks_exact_mut(4)) {
+    for (&px, chunk) in src.iter().zip(dst.as_chunks_mut::<4>().0.iter_mut()) {
         let u = px as u32;
-        let a = ((u >> 24) & 0xff) as u32;
-        let r = ((u >> 16) & 0xff) as u32;
-        let g = ((u >> 8) & 0xff) as u32;
-        let b = (u & 0xff) as u32;
+        let a = (u >> 24) & 0xff;
+        let r = (u >> 16) & 0xff;
+        let g = (u >> 8) & 0xff;
+        let b = u & 0xff;
         if a == 255 {
             chunk[0] = r as u8;
             chunk[1] = g as u8;
@@ -491,7 +496,7 @@ fn argb_unpremul_to_rgba_premul(src: &[i32], dst: &mut [u8]) {
 
 #[inline]
 fn rgba_premul_to_argb_unpremul(src: &[u8], dst: &mut [i32]) {
-    for (chunk, out) in src.chunks_exact(4).zip(dst.iter_mut()) {
+    for (chunk, out) in src.as_chunks::<4>().0.iter().zip(dst.iter_mut()) {
         let r = chunk[0] as u32;
         let g = chunk[1] as u32;
         let b = chunk[2] as u32;
@@ -617,6 +622,61 @@ fn decode_path(commands: &[f32], fill: i32) -> Result<Path, String> {
     Ok(b.build())
 }
 
+fn decode_gpu_shadow(radius: f32, dx: f32, dy: f32, argb: i32) -> Option<(f32, f32, Color4f)> {
+    if !radius.is_finite() || radius <= 0.0 || !dx.is_finite() || !dy.is_finite() {
+        return None;
+    }
+    let color = Color4f::from(argb_to_color(argb));
+    if color.a <= 0.0 {
+        return None;
+    }
+    Some((dx, dy, color))
+}
+
+fn shadow_pass_params(
+    shadow: Option<(f32, f32, Color4f)>,
+    base_mat: &Matrix,
+    base_paint: &Paint,
+) -> Option<(Matrix, Paint, GlPaintFill)> {
+    let (dx, dy, color) = shadow?;
+    if color.a <= 0.0 || !dx.is_finite() || !dy.is_finite() {
+        return None;
+    }
+    let shadow_mat = base_mat.concat(&Matrix::translate(dx, dy));
+    let mut shadow_paint = base_paint.clone();
+    shadow_paint.set_color(color);
+    shadow_paint.set_blend_mode(BlendMode::SrcOver);
+    shadow_paint.set_shader(None);
+    shadow_paint.set_color_filter(None);
+    Some((shadow_mat, shadow_paint, GlPaintFill::Solid(color)))
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn draw_gl_shape(
+    gl_ref: &mut OpenGL2DRenderer,
+    target: &mut GlRenderTarget,
+    kind: jint,
+    rect: Rect,
+    rx: f32,
+    ry: f32,
+    mat: &Matrix,
+    paint: &Paint,
+    fill: &GlPaintFill,
+    cf: GlColorFilter,
+    scissor: Option<GlScissorRect>,
+    stencil: bool,
+) -> Result<(), String> {
+    match kind {
+        0 => unsafe { gl_ref.draw_rect(target, rect, mat, paint, fill, cf, scissor, stencil) },
+        1 => unsafe {
+            gl_ref.draw_rrect(target, rect, rx, ry, mat, paint, fill, cf, scissor, stencil)
+        },
+        2 => unsafe { gl_ref.draw_oval(target, rect, mat, paint, fill, cf, scissor, stencil) },
+        _ => return Err("GPU shape kind".into()),
+    }
+    Ok(())
+}
+
 fn fit_viewport(app_w: i32, app_h: i32, win_w: i32, win_h: i32) -> [f32; 4] {
     if app_w <= 0 || app_h <= 0 || win_w <= 0 || win_h <= 0 {
         return [0.0, 0.0, win_w as f32, win_h as f32];
@@ -633,6 +693,9 @@ fn fit_viewport(app_w: i32, app_h: i32, win_w: i32, win_h: i32) -> [f32; 4] {
 // C++ ABI symbols called by `libshiraz-jni.so` (`presentation.cpp`)
 // =============================================================================
 
+/// # Safety
+/// Must be called on the render thread with a current OpenGL/GLES context and a valid
+/// `get_proc` symbol loader (or `None`).
 #[unsafe(export_name = "_ZN6shiraz14gpu_initializeEPFPvPKcE")]
 pub unsafe extern "C" fn gpu_initialize(get_proc: Option<GetProcFn>) -> bool {
     if let Ok(mode) = std::env::var("SHIRAZ_CANVAS") {
@@ -679,6 +742,8 @@ pub unsafe extern "C" fn gpu_initialize(get_proc: Option<GetProcFn>) -> bool {
     })
 }
 
+/// # Safety
+/// Must be called on the render thread while the initialized GL context is still current.
 #[unsafe(export_name = "_ZN6shiraz12gpu_shutdownEv")]
 pub unsafe extern "C" fn gpu_shutdown() {
     ENGINE.with(|cell| {
@@ -743,6 +808,8 @@ pub unsafe extern "C" fn gpu_shutdown() {
     });
 }
 
+/// # Safety
+/// Must be called on the render thread with the initialized GL context current.
 #[unsafe(export_name = "_ZN6shiraz11gpu_prepareEv")]
 pub unsafe extern "C" fn gpu_prepare() {
     ENGINE.with(|cell| {
@@ -758,11 +825,15 @@ pub unsafe extern "C" fn gpu_prepare() {
     });
 }
 
+/// # Safety
+/// Safe to call from any thread via the C++ ABI symbol.
 #[unsafe(export_name = "_ZN6shiraz12gpu_revisionEv")]
 pub unsafe extern "C" fn gpu_revision() -> u64 {
     ENGINE.with(|cell| cell.borrow().revision)
 }
 
+/// # Safety
+/// Must be called on the render thread.
 #[unsafe(export_name = "_ZN6shiraz18gpu_software_frameEv")]
 pub unsafe extern "C" fn gpu_software_frame() {
     ENGINE.with(|cell| {
@@ -772,6 +843,9 @@ pub unsafe extern "C" fn gpu_software_frame() {
     });
 }
 
+/// # Safety
+/// Must be called on the render thread with the initialized GL context current.
+/// When non-null, `pixels` must point to at least `app_w * app_h` readable `u32` pixels.
 #[unsafe(export_name = "_ZN6shiraz11gpu_presentEiiPKjii")]
 pub unsafe extern "C" fn gpu_present(
     w: c_int,
@@ -787,7 +861,9 @@ pub unsafe extern "C" fn gpu_present(
         }
         let t0 = std::time::Instant::now();
         let displayed = eng.displayed;
-        let mut gl = eng.gl.take().unwrap();
+        let Some(mut gl) = eng.gl.take() else {
+            return false;
+        };
         unsafe { gl.clear(None, w, h, 0xff00_0000) };
 
         let mut did_flush = false;
@@ -908,7 +984,11 @@ pub unsafe extern "C" fn gpu_present(
 // =============================================================================
 
 fn run_jni<R>(env: *mut JNIEnv, default: R, f: impl FnOnce() -> Result<R, String>) -> R {
-    let t0 = if perf_on() { Some(std::time::Instant::now()) } else { None };
+    let t0 = if perf_on() {
+        Some(std::time::Instant::now())
+    } else {
+        None
+    };
     let out = f();
     if let Some(t0) = t0 {
         JNI_NS.with(|c| c.set(c.get() + t0.elapsed().as_nanos() as u64));
@@ -923,6 +1003,8 @@ fn run_jni<R>(env: *mut JNIEnv, default: R, f: impl FnOnce() -> Result<R, String
     }
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_available(
     _env: *mut JNIEnv,
@@ -937,6 +1019,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_available(
     })
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_valid(
     _env: *mut JNIEnv,
@@ -952,6 +1036,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_valid(
     })
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_create(
     env: *mut JNIEnv,
@@ -991,15 +1077,19 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_create(
     })
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_release(
     _env: *mut JNIEnv,
     _cls: jclass,
     h: jlong,
 ) {
-    RELEASES.lock().unwrap().push(h);
+    RELEASES.lock().unwrap_or_else(|e| e.into_inner()).push(h);
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_begin(
     env: *mut JNIEnv,
@@ -1034,6 +1124,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_begin(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_read(
     env: *mut JNIEnv,
@@ -1069,6 +1161,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_read(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clear(
     env: *mut JNIEnv,
@@ -1102,6 +1196,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clear(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_copyInto(
     env: *mut JNIEnv,
@@ -1159,6 +1255,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_copyInto(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_post(
     env: *mut JNIEnv,
@@ -1176,6 +1274,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_post(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_save(
     env: *mut JNIEnv,
@@ -1189,16 +1289,18 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_save(
             s.save_stack_markers
                 .push((s.stencil_clips.len(), s.layer_depth));
             s.tracker.save();
-            if s.layer_depth > 0 {
-                if let Some(c) = s.cpu_canvas.as_mut() {
-                    c.save();
-                }
+            if s.layer_depth > 0
+                && let Some(c) = s.cpu_canvas.as_mut()
+            {
+                c.save();
             }
             Ok(())
         })
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_restore(
     env: *mut JNIEnv,
@@ -1214,24 +1316,23 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_restore(
                 let was_in_layer = s.layer_depth > 0;
                 let prev_clip_len = s.stencil_clips.len();
                 s.tracker.restore();
-                if was_in_layer {
-                    if let Some(c) = s.cpu_canvas.as_mut() {
-                        c.restore();
-                    }
+                if was_in_layer && let Some(c) = s.cpu_canvas.as_mut() {
+                    c.restore();
                 }
                 if let Some((clip_len, ld)) = s.save_stack_markers.pop() {
                     s.stencil_clips.truncate(clip_len);
                     s.layer_depth = ld;
                 }
-                if was_in_layer && s.layer_depth == 0 {
-                    if let Some(gl_ref) = gl.as_mut() {
-                        unsafe { s.flush_raster_overlay(gl_ref) };
-                    }
+                if was_in_layer
+                    && s.layer_depth == 0
+                    && let Some(gl_ref) = gl.as_mut()
+                {
+                    unsafe { s.flush_raster_overlay(gl_ref) };
                 }
-                if s.stencil_clips.len() != prev_clip_len {
-                    if let Some(gl_ref) = gl.as_ref() {
-                        unsafe { s.rebuild_stencil_clip(gl_ref) };
-                    }
+                if s.stencil_clips.len() != prev_clip_len
+                    && let Some(gl_ref) = gl.as_ref()
+                {
+                    unsafe { s.rebuild_stencil_clip(gl_ref) };
                 }
                 Ok(())
             })();
@@ -1241,6 +1342,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_restore(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_matrix(
     env: *mut JNIEnv,
@@ -1256,10 +1359,10 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_matrix(
             let s = eng.surface_mut(h)?;
             if *s.tracker.total_matrix() != next {
                 s.tracker.set_matrix(&next);
-                if s.layer_depth > 0 {
-                    if let Some(c) = s.cpu_canvas.as_mut() {
-                        c.set_matrix(&next);
-                    }
+                if s.layer_depth > 0
+                    && let Some(c) = s.cpu_canvas.as_mut()
+                {
+                    c.set_matrix(&next);
                 }
             }
             Ok(())
@@ -1267,6 +1370,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_matrix(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_layer(
     env: *mut JNIEnv,
@@ -1301,6 +1406,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_layer(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_pathOp(
     env: *mut JNIEnv,
@@ -1370,6 +1477,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_pathOp(
     })
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_shape(
     env: *mut JNIEnv,
@@ -1401,63 +1510,81 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_shape(
             let res = (|| -> Result<(), String> {
                 let s = eng.surface_mut(h)?;
                 let rect = Rect::new(l, t, r, b);
-                if s.can_draw_direct_gpu() {
-                    if let Some(gl_ref) = gl.as_mut() {
-                        unsafe { s.flush_raster_overlay(gl_ref) };
-                        let mat = *s.tracker.total_matrix();
-                        let scissor = s.current_scissor();
-                        let fill = s.gpu_fill.clone().unwrap();
-                        let cf = s.gpu_color_filter;
-                        let paint = s.paint.clone();
-                        let stencil = s.stencil_clip_active;
-                        match kind {
-                            0 => unsafe {
-                                gl_ref.draw_rect(
-                                    &mut s.target,
-                                    rect,
-                                    &mat,
-                                    &paint,
-                                    &fill,
-                                    cf,
-                                    scissor,
-                                    stencil,
-                                );
-                            },
-                            1 => unsafe {
-                                gl_ref.draw_rrect(
-                                    &mut s.target,
-                                    rect,
-                                    rx,
-                                    ry,
-                                    &mat,
-                                    &paint,
-                                    &fill,
-                                    cf,
-                                    scissor,
-                                    stencil,
-                                );
-                            },
-                            2 => unsafe {
-                                gl_ref.draw_oval(
-                                    &mut s.target,
-                                    rect,
-                                    &mat,
-                                    &paint,
-                                    &fill,
-                                    cf,
-                                    scissor,
-                                    stencil,
-                                );
-                            },
-                            _ => return Err("GPU shape kind".into()),
+                if let Some(fill) = s.direct_gpu_fill()
+                    && let Some(gl_ref) = gl.as_mut()
+                {
+                    unsafe { s.flush_raster_overlay(gl_ref) };
+                    let mat = *s.tracker.total_matrix();
+                    let scissor = s.current_scissor();
+                    let cf = s.gpu_color_filter;
+                    let paint = s.paint.clone();
+                    let stencil = s.stencil_clip_active;
+                    if let Some((smat, spaint, sfill)) =
+                        shadow_pass_params(s.gpu_shadow, &mat, &paint)
+                    {
+                        unsafe {
+                            draw_gl_shape(
+                                gl_ref,
+                                &mut s.target,
+                                kind,
+                                rect,
+                                rx,
+                                ry,
+                                &smat,
+                                &spaint,
+                                &sfill,
+                                GlColorFilter::None,
+                                scissor,
+                                stencil,
+                            )?;
                         }
-                        s.written = true;
-                        eng.perf.gpu_rects += 1;
-                        return Ok(());
                     }
+                    unsafe {
+                        draw_gl_shape(
+                            gl_ref,
+                            &mut s.target,
+                            kind,
+                            rect,
+                            rx,
+                            ry,
+                            &mat,
+                            &paint,
+                            &fill,
+                            cf,
+                            scissor,
+                            stencil,
+                        )?;
+                    }
+                    s.written = true;
+                    eng.perf.gpu_rects += 1;
+                    return Ok(());
                 }
                 let paint = s.paint.clone();
+                let shadow = s.gpu_shadow;
                 let c = s.begin_raster_overlay();
+                if let Some((dx, dy, scol)) = shadow
+                    && scol.a > 0.0
+                    && dx.is_finite()
+                    && dy.is_finite()
+                {
+                    let mut spaint = paint.clone();
+                    spaint.set_color(scol);
+                    spaint.set_blend_mode(BlendMode::SrcOver);
+                    spaint.set_shader(None);
+                    spaint.set_color_filter(None);
+                    c.save();
+                    c.translate(dx, dy);
+                    match kind {
+                        0 => c.draw_rect(&rect, &spaint),
+                        1 => c.draw_round_rect(&rect, rx.max(0.0), ry.max(0.0), &spaint),
+                        2 => c.draw_oval(&rect, &spaint),
+                        _ => {
+                            c.restore();
+                            return Err("GPU shape kind".into());
+                        }
+                    }
+                    c.restore();
+                }
                 match kind {
                     0 => c.draw_rect(&rect, &paint),
                     1 => c.draw_round_rect(&rect, rx.max(0.0), ry.max(0.0), &paint),
@@ -1476,6 +1603,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_shape(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clipRect(
     env: *mut JNIEnv,
@@ -1543,6 +1672,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clipRect(
     })
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_path(
     env: *mut JNIEnv,
@@ -1559,34 +1690,66 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_path(
             let mut gl = eng.gl.take();
             let res = (|| -> Result<(), String> {
                 let s = eng.surface_mut(h)?;
-                if s.can_draw_direct_gpu() && fill <= 1 {
-                    if let Some(gl_ref) = gl.as_mut() {
-                        unsafe { s.flush_raster_overlay(gl_ref) };
-                        let mat = *s.tracker.total_matrix();
-                        let scissor = s.current_scissor();
-                        let gpu_fill = s.gpu_fill.clone().unwrap();
-                        let cf = s.gpu_color_filter;
-                        let paint = s.paint.clone();
-                        let stencil = s.stencil_clip_active;
+                if fill <= 1
+                    && let Some(gpu_fill) = s.direct_gpu_fill()
+                    && let Some(gl_ref) = gl.as_mut()
+                {
+                    unsafe { s.flush_raster_overlay(gl_ref) };
+                    let mat = *s.tracker.total_matrix();
+                    let scissor = s.current_scissor();
+                    let cf = s.gpu_color_filter;
+                    let paint = s.paint.clone();
+                    let stencil = s.stencil_clip_active;
+                    if let Some((smat, spaint, sfill)) =
+                        shadow_pass_params(s.gpu_shadow, &mat, &paint)
+                    {
                         unsafe {
                             gl_ref.draw_path(
                                 &mut s.target,
                                 &path,
-                                &mat,
-                                &paint,
-                                &gpu_fill,
-                                cf,
+                                &smat,
+                                &spaint,
+                                &sfill,
+                                GlColorFilter::None,
                                 scissor,
                                 stencil,
                             );
                         }
-                        s.written = true;
-                        eng.perf.gpu_paths += 1;
-                        return Ok(());
                     }
+                    unsafe {
+                        gl_ref.draw_path(
+                            &mut s.target,
+                            &path,
+                            &mat,
+                            &paint,
+                            &gpu_fill,
+                            cf,
+                            scissor,
+                            stencil,
+                        );
+                    }
+                    s.written = true;
+                    eng.perf.gpu_paths += 1;
+                    return Ok(());
                 }
                 let paint = s.paint.clone();
+                let shadow = s.gpu_shadow;
                 let c = s.begin_raster_overlay();
+                if let Some((dx, dy, scol)) = shadow
+                    && scol.a > 0.0
+                    && dx.is_finite()
+                    && dy.is_finite()
+                {
+                    let mut spaint = paint.clone();
+                    spaint.set_color(scol);
+                    spaint.set_blend_mode(BlendMode::SrcOver);
+                    spaint.set_shader(None);
+                    spaint.set_color_filter(None);
+                    c.save();
+                    c.translate(dx, dy);
+                    c.draw_path(&path, &spaint);
+                    c.restore();
+                }
                 c.draw_path(&path, &paint);
                 s.written = true;
                 let reason = s.cpu_fb_reason;
@@ -1600,6 +1763,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_path(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clip(
     env: *mut JNIEnv,
@@ -1662,6 +1827,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clip(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clipBounds(
     env: *mut JNIEnv,
@@ -1689,6 +1856,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clipBounds(
     })
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_image(
     env: *mut JNIEnv,
@@ -1740,6 +1909,33 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_image(
                         a[2] / sw as f32,
                         a[3] / sh as f32,
                     ];
+                    if let Some((dx, dy, scol)) = dst.gpu_shadow
+                        && scol.a > 0.0
+                        && dx.is_finite()
+                        && dy.is_finite()
+                    {
+                        let smat = mat.concat(&Matrix::translate(dx, dy));
+                        unsafe {
+                            gl_ref.draw_texture_rect(
+                                Some(dst_fbo),
+                                dst.width,
+                                dst.height,
+                                true,
+                                src_tex,
+                                b,
+                                uv,
+                                &smat,
+                                false,
+                                false,
+                                scol.a,
+                                GlColorFilter::SrcIn(scol),
+                                BlendMode::SrcOver,
+                                filter == 0,
+                                scissor,
+                                stencil,
+                            );
+                        }
+                    }
                     unsafe {
                         gl_ref.draw_texture_rect(
                             Some(dst_fbo),
@@ -1793,6 +1989,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_image(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_color(
     env: *mut JNIEnv,
@@ -1806,29 +2004,29 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_color(
             let mut gl = eng.gl.take();
             let res = (|| -> Result<(), String> {
                 let s = eng.surface_mut(h)?;
-                if s.layer_depth == 0 {
-                    if let Some(gl_ref) = gl.as_mut() {
-                        unsafe { s.flush_raster_overlay(gl_ref) };
-                        let scissor = s.current_scissor();
-                        let fill = GlPaintFill::Solid(Color4f::from(argb_to_color(color)));
-                        let rect = Rect::new(0.0, 0.0, s.width as f32, s.height as f32);
-                        let p = Paint::new();
-                        let stencil = s.stencil_clip_active;
-                        unsafe {
-                            gl_ref.draw_rect(
-                                &mut s.target,
-                                rect,
-                                &Matrix::IDENTITY,
-                                &p,
-                                &fill,
-                                GlColorFilter::None,
-                                scissor,
-                                stencil,
-                            );
-                        }
-                        s.written = true;
-                        return Ok(());
+                if s.layer_depth == 0
+                    && let Some(gl_ref) = gl.as_mut()
+                {
+                    unsafe { s.flush_raster_overlay(gl_ref) };
+                    let scissor = s.current_scissor();
+                    let fill = GlPaintFill::Solid(Color4f::from(argb_to_color(color)));
+                    let rect = Rect::new(0.0, 0.0, s.width as f32, s.height as f32);
+                    let p = Paint::new();
+                    let stencil = s.stencil_clip_active;
+                    unsafe {
+                        gl_ref.draw_rect(
+                            &mut s.target,
+                            rect,
+                            &Matrix::IDENTITY,
+                            &p,
+                            &fill,
+                            GlColorFilter::None,
+                            scissor,
+                            stencil,
+                        );
                     }
+                    s.written = true;
+                    return Ok(());
                 }
                 let c = s.begin_raster_overlay();
                 c.draw_color(argb_to_color(color), BlendMode::SrcOver);
@@ -1841,6 +2039,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_color(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
@@ -1870,10 +2070,10 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
             let state = eng.surface_mut(h)?;
             if *state.tracker.total_matrix() != next_matrix {
                 state.tracker.set_matrix(&next_matrix);
-                if state.layer_depth > 0 {
-                    if let Some(c) = state.cpu_canvas.as_mut() {
-                        c.set_matrix(&next_matrix);
-                    }
+                if state.layer_depth > 0
+                    && let Some(c) = state.cpu_canvas.as_mut()
+                {
+                    c.set_matrix(&next_matrix);
                 }
             }
             if simple
@@ -1920,7 +2120,6 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
         let mut fb_reason: &'static str = if gpu_capable { "none" } else { "blend" };
         let mut gpu_fill: Option<GlPaintFill> = Some(GlPaintFill::Solid(base_color));
         let mut gpu_cf = GlColorFilter::None;
-        let mut gpu_shadow: Option<(f32, f32, Color4f)> = None;
 
         if i[7] >= 0 {
             let cf_mode = make_blend(i[7])?;
@@ -1996,8 +2195,10 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
                 let c = unsafe { jni_helpers::ints(env, colors, None)? };
                 let stops = unsafe { jni_helpers::floats(env, positions, Some(c.len()))? };
                 let v = unsafe { jni_helpers::floats(env, points, None)? };
-                let color4s: Vec<Color4f> =
-                    c.iter().map(|&col| Color4f::from(argb_to_color(col))).collect();
+                let color4s: Vec<Color4f> = c
+                    .iter()
+                    .map(|&col| Color4f::from(argb_to_color(col)))
+                    .collect();
                 let inv_m = m.invert().unwrap_or(Matrix::IDENTITY);
                 if v.len() == 3 {
                     if v[2] <= 0.0 {
@@ -2051,11 +2252,9 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
             }
         }
 
-        if f[3] > 0.0 {
-            // Execute Paint.setShadowLayer directly on GPU (offset shadow pass)
-            // instead of falling back to a 1080x2192 CPU Gaussian blur!
-            gpu_shadow = Some((f[4], f[5], Color4f::from(argb_to_color(i[11]))));
-        }
+        // Execute Paint.setShadowLayer directly on GPU (offset shadow pass)
+        // instead of falling back to a 1080x2192 CPU Gaussian blur!
+        let gpu_shadow = decode_gpu_shadow(f[3], f[4], f[5], i[11]);
 
         ENGINE.with(|cell| {
             let mut eng = cell.borrow_mut();
@@ -2076,6 +2275,44 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_runtimeShader(
+    env: *mut JNIEnv,
+    _cls: jclass,
+    h: jlong,
+    sksl: jstring,
+    _sm: jfloatArray,
+    _float_names: jobjectArray,
+    _float_counts: jintArray,
+    _float_values: jfloatArray,
+    _int_names: jobjectArray,
+    _int_counts: jintArray,
+    _int_values: jintArray,
+    _color_names: jobjectArray,
+    _color_values: jintArray,
+) {
+    run_jni(env, (), || {
+        if sksl.is_null() {
+            return Ok(());
+        }
+        ENGINE.with(|cell| {
+            let mut eng = cell.borrow_mut();
+            if let Ok(state) = eng.surface_mut(h) {
+                state.gpu_fill = None;
+                state.paint_gpu_capable = false;
+                state.cpu_fb_reason = "runtime-shader";
+                state.simple_paint_valid = false;
+            }
+            Ok(())
+        })
+    });
+}
+
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_shadow(
     env: *mut JNIEnv,
@@ -2102,32 +2339,35 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_shadow(
             let mut gl = eng.gl.take();
             let res = (|| -> Result<(), String> {
                 let s = eng.surface_mut(h)?;
-                if s.layer_depth == 0 {
-                    if let Some(gl_ref) = gl.as_mut() {
-                        unsafe { s.flush_raster_overlay(gl_ref) };
-                        let base_mat = *s.tracker.total_matrix();
-                        let scissor = s.current_scissor();
-                        let stencil = s.stencil_clip_active;
-                        // Fast 2-pass soft GPU shadow (ambient + offset key) — 0 CPU blur!
-                        for (offset_y, a) in [(0.0f32, 0.08 * clamped_opacity), (dy, 0.14 * clamped_opacity)] {
-                            let m = base_mat.concat(&Matrix::translate(0.0, offset_y));
-                            let fill = GlPaintFill::Solid(Color4f::new(0.0, 0.0, 0.0, a));
-                            unsafe {
-                                gl_ref.draw_path_stencil_cover(
-                                    &mut s.target,
-                                    &path,
-                                    &m,
-                                    &fill,
-                                    GlColorFilter::None,
-                                    BlendMode::SrcOver,
-                                    scissor,
-                                    stencil,
-                                );
-                            }
+                if s.layer_depth == 0
+                    && let Some(gl_ref) = gl.as_mut()
+                {
+                    unsafe { s.flush_raster_overlay(gl_ref) };
+                    let base_mat = *s.tracker.total_matrix();
+                    let scissor = s.current_scissor();
+                    let stencil = s.stencil_clip_active;
+                    // Fast 2-pass soft GPU shadow (ambient + offset key) — 0 CPU blur!
+                    for (offset_y, a) in [
+                        (0.0f32, 0.08 * clamped_opacity),
+                        (dy, 0.14 * clamped_opacity),
+                    ] {
+                        let m = base_mat.concat(&Matrix::translate(0.0, offset_y));
+                        let fill = GlPaintFill::Solid(Color4f::new(0.0, 0.0, 0.0, a));
+                        unsafe {
+                            gl_ref.draw_path_stencil_cover(
+                                &mut s.target,
+                                &path,
+                                &m,
+                                &fill,
+                                GlColorFilter::None,
+                                BlendMode::SrcOver,
+                                scissor,
+                                stencil,
+                            );
                         }
-                        s.written = true;
-                        return Ok(());
                     }
+                    s.written = true;
+                    return Ok(());
                 }
                 Ok(())
             })();
@@ -2137,6 +2377,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_shadow(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_ripple(
     env: *mut JNIEnv,
@@ -2162,37 +2404,37 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_ripple(
             let mut gl = eng.gl.take();
             let res = (|| -> Result<(), String> {
                 let s = eng.surface_mut(h)?;
-                if s.layer_depth == 0 {
-                    if let Some(gl_ref) = gl.as_mut() {
-                        unsafe { s.flush_raster_overlay(gl_ref) };
-                        let stencil = s.stencil_clip_active;
-                        let fbo = unsafe { gl_ref.ensure_fbo(&mut s.target, stencil)? };
-                        let mesh = skia_rs_gpu::tessellate_circle(
-                            Point::new(cx, cy),
-                            radius,
-                            TessQuality::HIGH,
+                if s.layer_depth == 0
+                    && let Some(gl_ref) = gl.as_mut()
+                {
+                    unsafe { s.flush_raster_overlay(gl_ref) };
+                    let stencil = s.stencil_clip_active;
+                    let fbo = unsafe { gl_ref.ensure_fbo(&mut s.target, stencil)? };
+                    let mesh = skia_rs_gpu::tessellate_circle(
+                        Point::new(cx, cy),
+                        radius,
+                        TessQuality::HIGH,
+                    );
+                    let mat = *s.tracker.total_matrix();
+                    let scissor = s.current_scissor();
+                    let fill = GlPaintFill::Solid(c);
+                    unsafe {
+                        gl_ref.draw_mesh(
+                            Some(fbo),
+                            s.width,
+                            s.height,
+                            true,
+                            &mesh,
+                            &mat,
+                            &fill,
+                            GlColorFilter::None,
+                            BlendMode::SrcOver,
+                            scissor,
+                            stencil,
                         );
-                        let mat = *s.tracker.total_matrix();
-                        let scissor = s.current_scissor();
-                        let fill = GlPaintFill::Solid(c);
-                        unsafe {
-                            gl_ref.draw_mesh(
-                                Some(fbo),
-                                s.width,
-                                s.height,
-                                true,
-                                &mesh,
-                                &mat,
-                                &fill,
-                                GlColorFilter::None,
-                                BlendMode::SrcOver,
-                                scissor,
-                                stencil,
-                            );
-                        }
-                        s.written = true;
-                        return Ok(());
                     }
+                    s.written = true;
+                    return Ok(());
                 }
                 let mut p = s.paint.clone();
                 p.set_style(Style::Fill);
@@ -2209,6 +2451,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_ripple(
     });
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_windowSupported(
     _env: *mut JNIEnv,
@@ -2233,6 +2477,8 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_windowSupported(
     }
 }
 
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_window(
     env: *mut JNIEnv,
@@ -2260,7 +2506,10 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_window(
                     return Ok(JNI_FALSE);
                 };
 
-                let mut gl = eng.gl.take().unwrap();
+                let Some(mut gl) = eng.gl.take() else {
+                    unsafe { eng.dmabuf.finish_import(saved) };
+                    return Ok(JNI_FALSE);
+                };
                 let draw_res = (|| -> Result<(), String> {
                     let s = eng.surface_mut(h)?;
                     unsafe { s.flush_raster_overlay(&mut gl) };
@@ -2312,5 +2561,107 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_window(
     {
         let _ = (env, h, value, to, opaque);
         JNI_FALSE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_gpu_shadow_filters_invalid_and_invisible() {
+        assert!(decode_gpu_shadow(0.0, 2.0, 3.0, 0x8000_0000u32 as i32).is_none());
+        assert!(decode_gpu_shadow(-1.0, 2.0, 3.0, 0x8000_0000u32 as i32).is_none());
+        assert!(decode_gpu_shadow(f32::NAN, 2.0, 3.0, 0x8000_0000u32 as i32).is_none());
+        assert!(decode_gpu_shadow(4.0, f32::INFINITY, 3.0, 0x8000_0000u32 as i32).is_none());
+        assert!(decode_gpu_shadow(4.0, 2.0, f32::NAN, 0x8000_0000u32 as i32).is_none());
+        assert!(decode_gpu_shadow(4.0, 2.0, 3.0, 0x0000_0000).is_none());
+    }
+
+    #[test]
+    fn decode_gpu_shadow_preserves_offset_and_color() {
+        let shadow = decode_gpu_shadow(6.0, 3.5, -2.0, 0x8010_2030u32 as i32)
+            .expect("valid shadow should decode");
+        assert_eq!(shadow.0, 3.5);
+        assert_eq!(shadow.1, -2.0);
+        let expected = Color4f::from(argb_to_color(0x8010_2030u32 as i32));
+        assert!((shadow.2.r - expected.r).abs() < 1e-6);
+        assert!((shadow.2.g - expected.g).abs() < 1e-6);
+        assert!((shadow.2.b - expected.b).abs() < 1e-6);
+        assert!((shadow.2.a - expected.a).abs() < 1e-6);
+    }
+
+    #[test]
+    fn shadow_pass_params_translates_matrix_and_overrides_paint() {
+        let mut paint = Paint::new();
+        paint.set_color(Color4f::new(1.0, 0.0, 0.0, 1.0));
+        paint.set_blend_mode(BlendMode::Modulate);
+        paint.set_style(Style::Stroke);
+        paint.set_stroke_width(5.0);
+        paint.set_color_filter(Some(Arc::new(BlendColorFilter {
+            color: Color4f::new(0.0, 1.0, 0.0, 1.0),
+            mode: BlendMode::SrcIn,
+        })));
+        let base_mat = Matrix::translate(10.0, 20.0);
+
+        assert!(shadow_pass_params(None, &base_mat, &paint).is_none());
+        assert!(
+            shadow_pass_params(
+                Some((4.0, 5.0, Color4f::new(0.0, 0.0, 0.0, 0.0))),
+                &base_mat,
+                &paint
+            )
+            .is_none()
+        );
+
+        let scol = Color4f::new(0.0, 0.0, 0.0, 0.5);
+        let (smat, spaint, sfill) = shadow_pass_params(Some((4.0, 5.0, scol)), &base_mat, &paint)
+            .expect("shadow pass params should be produced");
+        let mapped = smat.map_point(Point::new(0.0, 0.0));
+        assert!((mapped.x - 14.0).abs() < 1e-5);
+        assert!((mapped.y - 25.0).abs() < 1e-5);
+        assert_eq!(spaint.blend_mode(), BlendMode::SrcOver);
+        assert_eq!(spaint.style(), Style::Stroke);
+        assert_eq!(spaint.stroke_width(), 5.0);
+        assert!(spaint.color_filter().is_none());
+        assert!(spaint.shader().is_none());
+        assert!((spaint.color().a - 0.5).abs() < 1e-6);
+        assert!(matches!(sfill, GlPaintFill::Solid(c) if (c.a - 0.5).abs() < 1e-6));
+    }
+
+    #[test]
+    fn runtime_shader_handles_null_pointers_without_panicking() {
+        unsafe {
+            Java_shiraz_runtime_NativeGpu_runtimeShader(
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            Java_shiraz_runtime_NativeGpu_runtimeShader(
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                999_999,
+                std::ptr::dangling_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+        }
     }
 }

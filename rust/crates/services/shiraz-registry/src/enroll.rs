@@ -225,8 +225,15 @@ fn reconcile_jobs_on_enroll_tx(conn: &Connection, caller: &PackageRow) -> Result
             .iter()
             .any(|p| p.as_str() == Some(BOOT_PERMISSION));
         let boot_ok = !def.persisted || has_boot;
-        let auth_ok = boot_ok
-            && authorize_job_tx(conn, caller, def.component.as_str(), &caller.sha256).is_ok();
+        let auth_ok = if !boot_ok {
+            false
+        } else {
+            match authorize_job_tx(conn, caller, def.component.as_str(), &caller.sha256) {
+                Ok(_) => true,
+                Err(e @ RegistryError::Format(_)) => return Err(e),
+                Err(_) => false,
+            }
+        };
         if !auth_ok {
             conn.execute(
                 "DELETE FROM persisted_jobs WHERE owner_uid=? AND job_id=?",

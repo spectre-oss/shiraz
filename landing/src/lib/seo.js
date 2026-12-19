@@ -61,7 +61,7 @@ export const compareFaqs = [
   },
   {
     q: 'How does Shiraz compare to Mac.apk on Apple Silicon Macs?',
-    a: 'Mac.apk is Apple Silicon macOS-only, converts DEX to JVM bytecode (dex2jvm on OpenJDK), uses AGPL-3.0 plus commercial licensing, and currently reports more fully working games (52 of 66 tested). Shiraz runs DEX directly on standalone ART under GPL-3.0-only across Linux, Apple Silicon macOS, and Windows from one codebase.'
+    a: 'Mac.apk is Apple Silicon macOS-only, converts DEX to JVM bytecode (dex2jvm on OpenJDK 21), uses AGPL-3.0 plus commercial licensing, and currently reports more fully working apps (57 of 79 unique tested: 14 partial, 7 fail, 1 untested), including real WKWebView and wire-protocol GMS. Shiraz runs DEX directly on standalone ART under GPL-3.0-only with default-on Seatbelt sandboxing across Linux, Apple Silicon macOS, and Windows from one codebase.'
   },
   {
     q: 'Does Shiraz require root permissions or the Linux binder kernel module?',
@@ -256,8 +256,8 @@ export function compareJsonLd({ version, updated, projects }) {
         '@type': 'WebPage',
         '@id': `${SITE_URL}/compare/#webpage`,
         url: `${SITE_URL}/compare/`,
-        name: 'Shiraz vs ATL, ACL, a4l, Mac.apk, apklayer and Innkeeper — Shiraz',
-        description: 'Technical comparison of seven open-source projects running Android apps on Linux, macOS, and Windows: architecture, graphics, sandboxing, packaging, and tested apps.',
+        name: 'Shiraz vs ATL, ACL, a4l, Mac.apk, apklayer, Innkeeper and Droidloom — Shiraz',
+        description: 'Source-code-verified technical comparison of eight open-source projects running Android apps on Linux, macOS, and Windows: architecture, graphics, sandboxing, packaging, and tested apps.',
         dateModified: updated,
         inLanguage: 'en',
         isPartOf: { '@id': `${SITE_URL}/#website` },

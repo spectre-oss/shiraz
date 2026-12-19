@@ -11,7 +11,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use shiraz_apk::inspect_apk_path_with_env;
-use shiraz_art::{JobRunOptions, ReceiverRunOptions, ServiceRunOptions, run_job, run_receiver, run_service};
+use shiraz_art::{
+    JobRunOptions, ReceiverRunOptions, ServiceRunOptions, run_job, run_receiver, run_service,
+};
 use shiraz_broker::error::{BrokerError, Result as BrokerResult};
 use shiraz_broker::services::{WorkerHandle, WorkerSpawnSpec, WorkerSpawner};
 use shiraz_platform::lock::ensure_private_dir;
@@ -62,18 +64,20 @@ fn watch_parent(parent_pid: i32) -> Result<()> {
     }
     std::thread::Builder::new()
         .name("shiraz-job-parent-watch".to_owned())
-        .spawn(move || loop {
-            let current_ppid = rustix::process::getppid()
-                .map(|p| p.as_raw_pid())
-                .unwrap_or(0);
-            if current_ppid != parent_pid {
-                let _ = rustix::process::kill_process_group(
-                    rustix::process::getpid(),
-                    rustix::process::Signal::KILL,
-                );
-                return;
+        .spawn(move || {
+            loop {
+                let current_ppid = rustix::process::getppid()
+                    .map(|p| p.as_raw_pid())
+                    .unwrap_or(0);
+                if current_ppid != parent_pid {
+                    let _ = rustix::process::kill_process_group(
+                        rustix::process::getpid(),
+                        rustix::process::Signal::KILL,
+                    );
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(250));
             }
-            std::thread::sleep(Duration::from_millis(250));
         })?;
     Ok(())
 }
@@ -301,7 +305,10 @@ impl RustWorkerSpawner {
     }
 }
 
-pub(crate) fn resolve_worker_cli(root: Option<&Path>, env: &BTreeMap<String, String>) -> Option<PathBuf> {
+pub(crate) fn resolve_worker_cli(
+    root: Option<&Path>,
+    env: &BTreeMap<String, String>,
+) -> Option<PathBuf> {
     if let Some(env_cli) = env
         .get("SHIRAZ_WORKER_CLI")
         .filter(|s| !s.is_empty())
@@ -336,8 +343,7 @@ pub(crate) fn resolve_worker_cli(root: Option<&Path>, env: &BTreeMap<String, Str
     // current_exe() points to the loader rather than shiraz-daemon; resolve relative
     // to shiraz_root / SHIRAZ_HOME.
     let root_cand = root.map(Path::to_path_buf).or_else(|| {
-        env
-            .get("SHIRAZ_HOME")
+        env.get("SHIRAZ_HOME")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
     });
@@ -405,7 +411,11 @@ impl WorkerHandle for RustChildWorkerHandle {
             match rustix::process::kill_process_group(pid, rustix::process::Signal::KILL) {
                 Ok(()) => {}
                 Err(rustix::io::Errno::SRCH) => {}
-                Err(e) => return Err(BrokerError::Io(std::io::Error::from_raw_os_error(e.raw_os_error()))),
+                Err(e) => {
+                    return Err(BrokerError::Io(std::io::Error::from_raw_os_error(
+                        e.raw_os_error(),
+                    )));
+                }
             }
         }
         Ok(())
@@ -424,14 +434,18 @@ fn subcommand_for_spec(spec: &WorkerSpawnSpec) -> Option<&'static str> {
 impl WorkerSpawner for RustWorkerSpawner {
     fn spawn(&self, spec: WorkerSpawnSpec) -> BrokerResult<Box<dyn WorkerHandle>> {
         let Some(cli_path) = self.resolve_cli_bin() else {
-            return Err(BrokerError::Runtime("Rust worker requires shiraz-cli".into()));
+            return Err(BrokerError::Runtime(
+                "Rust worker requires shiraz-cli".into(),
+            ));
         };
         let Some(subcmd) = subcommand_for_spec(&spec) else {
-            return Err(BrokerError::Runtime(format!("Unsupported worker kind: {}", spec.worker_kind)));
+            return Err(BrokerError::Runtime(format!(
+                "Unsupported worker kind: {}",
+                spec.worker_kind
+            )));
         };
 
-        ensure_private_dir(&self.work_base)
-            .map_err(|e| BrokerError::Runtime(e.to_string()))?;
+        ensure_private_dir(&self.work_base).map_err(|e| BrokerError::Runtime(e.to_string()))?;
         let log_dir = self
             .work_base
             .join(format!("{}-{}", spec.worker_kind, random_hex_16()?));
@@ -489,7 +503,11 @@ impl WorkerSpawner for RustWorkerSpawner {
                 .get("XDG_RUNTIME_DIR")
                 .filter(|v| !v.is_empty())
                 .cloned()
-                .or_else(|| std::env::var("XDG_RUNTIME_DIR").ok().filter(|v| !v.is_empty()))
+                .or_else(|| {
+                    std::env::var("XDG_RUNTIME_DIR")
+                        .ok()
+                        .filter(|v| !v.is_empty())
+                })
             && let Ok(entries) = std::fs::read_dir(&rt_dir)
         {
             let mut newest: Option<(std::time::SystemTime, String)> = None;

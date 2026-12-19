@@ -1102,7 +1102,7 @@ impl HostSessionInner {
                     .open_session(package, &identity.sha256, None, Some(&process_name))?;
             let broker_fd = OwnedFd::from(broker_stream);
 
-            let direct_launch = cfg!(target_os = "linux")
+            let direct_launch = cfg!(any(target_os = "linux", target_os = "macos"))
                 && env.get("SHIRAZ_DIRECT_LAUNCH").map(String::as_str) == Some("1")
                 && component.is_none()
                 && launch_channel.is_none()
@@ -1123,10 +1123,12 @@ impl HostSessionInner {
                     .host_dir
                     .clone()
                     .unwrap_or_else(|| root.join("context/art_standalone/out/host/linux-x86"));
-                env.insert(
-                    "SHIRAZ_GUEST_LOADER".to_owned(),
-                    if settings.native_code { "1" } else { "0" }.to_owned(),
-                );
+                if settings.native_code {
+                    env.insert("SHIRAZ_GUEST_LOADER".to_owned(), "1".to_owned());
+                } else {
+                    env.entry("SHIRAZ_GUEST_LOADER".to_owned())
+                        .or_insert_with(|| "0".to_owned());
+                }
 
                 let warm_pool_enabled = env
                     .get("SHIRAZ_WARM_POOL")
@@ -1192,6 +1194,10 @@ impl HostSessionInner {
                                     || k.starts_with("ANDROID_")
                                     || k.starts_with("XDG_")
                                     || k.starts_with("BIONIC_")
+                                    || k.starts_with("FONTCONFIG_")
+                                    || k.starts_with("MTL_")
+                                    || k.starts_with("VK_")
+                                    || k.starts_with("MVK_")
                                     || matches!(k.as_str(), "HOME" | "TMPDIR"))
                         })
                         .map(|(k, v)| (k.clone(), v.clone()))
@@ -1895,9 +1901,17 @@ fn default_spawn_worker(
     } else {
         let cli = crate::service_worker::resolve_worker_cli(shiraz_root.as_deref(), &req.env)
             .ok_or_else(|| SessionError::Runtime("Activity worker requires shiraz-cli".into()))?;
-        if let Some(loader) = req.env.get("SHIRAZ_RUNTIME_LOADER").filter(|s| !s.is_empty()) {
+        if let Some(loader) = req
+            .env
+            .get("SHIRAZ_RUNTIME_LOADER")
+            .filter(|s| !s.is_empty())
+        {
             cmd_argv.push(loader.clone());
-            if let Some(libs) = req.env.get("SHIRAZ_PREPEND_LIBRARY_PATH").filter(|s| !s.is_empty()) {
+            if let Some(libs) = req
+                .env
+                .get("SHIRAZ_PREPEND_LIBRARY_PATH")
+                .filter(|s| !s.is_empty())
+            {
                 cmd_argv.extend(["--library-path".into(), libs.clone()]);
             }
         }

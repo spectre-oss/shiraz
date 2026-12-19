@@ -60,6 +60,9 @@ pub fn build_macos_seatbelt_profile(policy: &SandboxPolicy) -> Result<String> {
         "(allow signal (target self))".to_owned(),
         "(allow mach-lookup)".to_owned(),
         "(allow iokit-open)".to_owned(),
+        // Permit AVCaptureDevice camera inventory discovery; NativeCapture.cameraOpen still
+        // enforces Android CAMERA permission and macOS TCC host consent.
+        "(allow device-camera)".to_owned(),
         "(allow ipc-posix-shm)".to_owned(),
         "(allow sysctl-read)".to_owned(),
         "(allow file-read-metadata)".to_owned(),
@@ -80,8 +83,8 @@ pub fn build_macos_seatbelt_profile(policy: &SandboxPolicy) -> Result<String> {
     let rw_paths = dedup_preserve_order(rw_raw);
 
     lines.push("(allow file-read* file-write*".to_owned());
-    for path in rw_paths {
-        lines.push(format!("  (subpath \"{}\")", escape_sbpl(&path)?));
+    for path in &rw_paths {
+        lines.push(format!("  (subpath \"{}\")", escape_sbpl(path)?));
     }
     lines.extend([
         "  (literal \"/dev/null\")".to_owned(),
@@ -92,6 +95,21 @@ pub fn build_macos_seatbelt_profile(policy: &SandboxPolicy) -> Result<String> {
         "  (subpath \"/tmp\")".to_owned(),
         ")".to_owned(),
     ]);
+    lines.push("(allow file-issue-extension".to_owned());
+    for path in &rw_paths {
+        lines.push(format!("  (subpath \"{}\")", escape_sbpl(path)?));
+    }
+    lines.push(")".to_owned());
+    if !policy.read_only_paths.is_empty() {
+        lines.push("(allow file-issue-extension".to_owned());
+        lines.push("  (require-all".to_owned());
+        lines.push("    (extension-class \"com.apple.app-sandbox.read\")".to_owned());
+        lines.push("    (require-any".to_owned());
+        for path in dedup_preserve_order(policy.read_only_paths.iter().cloned()) {
+            lines.push(format!("      (subpath \"{}\")", escape_sbpl(&path)?));
+        }
+        lines.push("    )))".to_owned());
+    }
 
     if policy.allow_jit {
         lines.push("(allow process-info-codesignature)".to_owned());

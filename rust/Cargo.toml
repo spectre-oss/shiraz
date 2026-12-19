@@ -71,6 +71,7 @@ crc32fast = "1.5.6"
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 image = { version = "0.25.6", default-features = false, features = ["png", "jpeg", "webp"] }
 libc = "0.2.191"
+lzma-rs = "0.3.0"
 memmap2 = "0.9.12"
 png = "0.17.16"
 rusqlite = { version = "0.43", features = ["bundled"] }
@@ -78,7 +79,10 @@ rustix = { version = "1.1.6", features = ["fs", "mm", "net", "process", "system"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.10.9"
+str0m = { version = "0.26.0", default-features = false, features = ["rust-crypto"] }
+tar = "0.4.47"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
+ureq = { version = "2.12.1", default-features = false, features = ["tls", "gzip"] }
 zip = { version = "2.6.1", default-features = false, features = ["deflate"] }

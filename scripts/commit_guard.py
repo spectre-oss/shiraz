@@ -35,6 +35,8 @@ PUBLIC_DOCS = {
     'docs/framework_final_goal.md',
     'docs/ndk_final_goal.md',
     'docs/MISSING_ANDROID_LIBRARIES.md',
+    'docs/rust_parity_gaps.md',
+    'docs/competitor_comparison.md',
     'docs/experiments/README.md',
     'docs/experiments/flutter/README.md',
     'docs/experiments/flutter/OBTAINIUM.md',

@@ -40,8 +40,35 @@ fn run() -> ExitCode {
     #[cfg(target_os = "linux")]
     {
         use shiraz_sandbox::linux_landlock::{apply_linux_landlock, apply_no_new_privs};
+        use shiraz_sandbox::linux_namespaces::{LinuxNamespaceConfig, apply_linux_namespaces};
         use shiraz_sandbox::linux_seccomp::apply_linux_seccomp_no_network;
         use shiraz_sandbox::rlimits::apply_linux_rlimits;
+
+        let allow_fallback =
+            std::env::var_os("SHIRAZ_SANDBOX_ALLOW_FALLBACK").as_deref() == Some(OsStr::new("1"));
+
+        let ns_cfg = plan.namespaces.clone().or_else(|| {
+            if std::env::var_os("SHIRAZ_SANDBOX_NAMESPACES").as_deref() == Some(OsStr::new("1")) {
+                Some(LinuxNamespaceConfig {
+                    user: true,
+                    uts: true,
+                    ipc: true,
+                    net: plan.seccomp_deny_network,
+                })
+            } else {
+                None
+            }
+        });
+        if let Some(ref cfg) = ns_cfg
+            && let Err(err) = apply_linux_namespaces(cfg)
+        {
+            if allow_fallback {
+                eprintln!("SHIRAZ_SANDBOX_WARN linux-namespaces-unavailable");
+            } else {
+                eprintln!("shiraz sandbox: namespaces failed ({err})");
+                return ExitCode::from(126);
+            }
+        }
 
         if let Err(err) = apply_linux_rlimits(plan.rlimit_as_bytes, plan.rlimit_nproc) {
             eprintln!("shiraz sandbox: rlimit failed ({err})");
@@ -49,8 +76,6 @@ fn run() -> ExitCode {
         }
 
         if let Err(err) = apply_linux_landlock(&plan.read_only_paths, &plan.read_write_paths) {
-            let allow_fallback = std::env::var_os("SHIRAZ_SANDBOX_ALLOW_FALLBACK").as_deref()
-                == Some(OsStr::new("1"));
             if err.is_enosys() && allow_fallback {
                 eprintln!("SHIRAZ_SANDBOX_WARN linux-landlock-unavailable");
                 if plan.no_new_privs

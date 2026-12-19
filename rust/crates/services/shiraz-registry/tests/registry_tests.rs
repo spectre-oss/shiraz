@@ -2238,9 +2238,17 @@ fn test_enroll_validates_min_sdk_abi_strict_abi_and_arm64_multidex() {
 
     // Strict ABI rejects whichever single-ABI ELF does NOT match std::env::consts::ARCH
     let (foreign_pkg, foreign_path, foreign_elf) = if std::env::consts::ARCH == "aarch64" {
-        ("test.foreign.x86_64", "lib/x86_64/libforeign.so", &x86_64_elf)
+        (
+            "test.foreign.x86_64",
+            "lib/x86_64/libforeign.so",
+            &x86_64_elf,
+        )
     } else {
-        ("test.foreign.arm64", "lib/arm64-v8a/libforeign.so", &arm64_elf)
+        (
+            "test.foreign.arm64",
+            "lib/arm64-v8a/libforeign.so",
+            &arm64_elf,
+        )
     };
     let xml_foreign = simple_manifest(foreign_pkg, 1, "<application/>");
     let apk_foreign = write_apk(
@@ -2287,7 +2295,10 @@ fn authorize_service_allows_isolated_and_rejects_external_service() {
         .expect("isolated service must be authorized");
     assert_eq!(iso_auth.package, "test.iso.pkg");
     assert_eq!(
-        iso_auth.service.get("isolated").and_then(|val| val.as_str()),
+        iso_auth
+            .service
+            .get("isolated")
+            .and_then(|val| val.as_str()),
         Some("true")
     );
 
@@ -2302,5 +2313,83 @@ fn authorize_service_allows_isolated_and_rejects_external_service() {
     assert!(
         matches!(ext_err, RegistryError::Format(_)),
         "expected Format error for externalService, got {ext_err:?}"
+    );
+}
+
+#[test]
+fn reconcile_jobs_on_enroll_propagates_format_error_for_isolated_job_service() {
+    let tmp = TempDir::new().expect("tempdir");
+    let reg = PackageRegistry::open(tmp.path().join("reg")).expect("open");
+    let v = StaticSignerVerifier::new(vec![signer('a')]).expect("verifier");
+
+    let xml_v1 = simple_manifest(
+        "test.job.reconcile",
+        1,
+        r#"<application>
+             <service android:name=".WorkSvc"
+                      android:exported="false"
+                      android:permission="android.permission.BIND_JOB_SERVICE"/>
+           </application>"#,
+    );
+    let apk_v1 = write_apk(tmp.path(), "job_v1.apk", &xml_v1, &[]);
+    let enrolled = reg
+        .enroll_with(&apk_v1, &v, EnrollOptions::default())
+        .expect("enroll v1");
+
+    let job_def = json!({
+        "version": 1,
+        "id": 42,
+        "component": "test.job.reconcile.WorkSvc",
+        "persisted": false,
+        "minimum_latency_ms": 0,
+        "deadline_ms": null,
+        "interval_ms": 0,
+        "flex_ms": 0,
+        "initial_backoff_ms": 30000,
+        "backoff_policy": 1,
+        "extras": {}
+    })
+    .to_string();
+
+    {
+        let conn = reg.connect().expect("conn");
+        conn.execute(
+            "INSERT INTO persisted_jobs VALUES(?,?,?,?,?,?,?,0,?,NULL)",
+            rusqlite::params![
+                enrolled.uid,
+                42i64,
+                enrolled.apk_sha256,
+                "rev1",
+                1000i64,
+                job_def,
+                1000i64,
+                1000i64,
+            ],
+        )
+        .expect("insert persisted job");
+    }
+
+    // Re-enroll v2 changing the job service to isolatedProcess="true" -> must propagate Format error
+    let xml_v2 = simple_manifest(
+        "test.job.reconcile",
+        2,
+        r#"<application>
+             <service android:name=".WorkSvc"
+                      android:exported="false"
+                      android:isolatedProcess="true"
+                      android:permission="android.permission.BIND_JOB_SERVICE"/>
+           </application>"#,
+    );
+    let apk_v2 = write_apk(tmp.path(), "job_v2.apk", &xml_v2, &[]);
+    let err = reg
+        .enroll_with(&apk_v2, &v, EnrollOptions::default())
+        .expect_err("re-enroll with isolated job service must fail with Format error");
+    assert!(
+        matches!(err, RegistryError::Format(_)),
+        "expected RegistryError::Format, got {err:?}"
+    );
+    assert!(
+        err.to_string().contains("Isolated/external"),
+        "unexpected error message: {err}"
     );
 }

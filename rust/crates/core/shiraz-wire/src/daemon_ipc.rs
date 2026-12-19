@@ -243,6 +243,8 @@ pub struct LaunchArgs {
     pub timeout: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_code: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wayland_display: Option<String>,
 }

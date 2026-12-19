@@ -8,6 +8,7 @@ pub mod fdroid;
 pub mod inspect;
 pub mod jobs;
 pub mod package;
+pub mod pkg;
 pub mod resources;
 pub mod run;
 
@@ -49,6 +50,8 @@ pub enum CliError {
     Broker(#[from] shiraz_broker::BrokerError),
     #[error(transparent)]
     Session(#[from] shiraz_session::SessionError),
+    #[error(transparent)]
+    Pkg(#[from] shiraz_pkg::PkgError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
@@ -242,6 +245,11 @@ pub enum Commands {
     LaunchApp(app::LaunchAppArgs),
     #[command(name = "list-apps", about = "List installed Shiraz Android apps")]
     ListApps(app::ListAppsArgs),
+    #[command(
+        name = "pkg",
+        about = "Build AppImage (SHIRAZ01), Flatpak, and Debian (.deb) packages"
+    )]
+    Pkg(pkg::PkgArgs),
 }
 
 pub fn run_cli(effective_args: Vec<OsString>) -> ExitCode {
@@ -298,5 +306,6 @@ fn dispatch_command(cmd: Commands) -> CliResult<i32> {
         Commands::UninstallApp(args) => app::cmd_uninstall_app(args),
         Commands::LaunchApp(args) => app::cmd_launch_app(args),
         Commands::ListApps(args) => app::cmd_list_apps(args),
+        Commands::Pkg(args) => pkg::cmd_pkg(args),
     }
 }

@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Rust
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Format check
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+      - name: Clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
+      - name: WASM target checks
+        run: |
+          cargo check --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
+            -p shiraz-types -p shiraz-wire -p shiraz-apk -p shiraz-verify -p shiraz-ostree
+          cargo check --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
+            --no-default-features -p shiraz-pkg
+          cargo check --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
+            --no-default-features -p shiraz-fdroid
+      - name: Differential parity checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for s in rust/tests/parity/part*.py; do
+            echo "==> $s"
+            python3 "$s"
+          done
+      - name: E2E tests (rust mode)
+        run: python3 rust/tests/e2e/runner.py --tier all --mode rust

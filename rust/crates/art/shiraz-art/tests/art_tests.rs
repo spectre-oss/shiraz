@@ -1283,7 +1283,8 @@ fn test_isolated_service_allowed_and_isolated_data_sandbox_enforced() {
         let file = File::create(&apk).expect("create apk");
         let mut zw = zip::ZipWriter::new(file);
         let zopts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        zw.start_file("AndroidManifest.xml", zopts).expect("manifest");
+        zw.start_file("AndroidManifest.xml", zopts)
+            .expect("manifest");
         zw.write_all(manifest_xml.as_bytes()).expect("write");
         zw.start_file("classes.dex", zopts).expect("dex");
         zw.write_all(&minimal_dex()).expect("write dex");

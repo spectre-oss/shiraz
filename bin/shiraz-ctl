@@ -3,5 +3,12 @@
 set -eu
 ROOT="${SHIRAZ_HOME:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}"
 export SHIRAZ_HOME="$ROOT"
+if [ "${SHIRAZ_USE_PYTHON:-0}" != "1" ]; then
+  for bin in "$ROOT/rust/target/release/shiraz-cli" "$ROOT/rust/target/debug/shiraz-cli"; do
+    if [ -x "$bin" ]; then
+      exec "$bin" ctl "$@"
+    fi
+  done
+fi
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 exec python3 -m shiraz ctl "$@"

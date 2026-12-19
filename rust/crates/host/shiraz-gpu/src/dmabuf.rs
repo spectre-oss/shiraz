@@ -64,9 +64,7 @@ struct ShirazWindowSlot {
 
 #[derive(Default)]
 struct Api {
-    acquire: Option<
-        unsafe extern "C" fn(*mut c_void, u64, u64, *mut ShirazWindowSlot) -> i32,
-    >,
+    acquire: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut ShirazWindowSlot) -> i32>,
     nodata_reason: Option<unsafe extern "C" fn(*mut c_void) -> *const c_char>,
     mark: Option<unsafe extern "C" fn(*mut c_void, u64, u32, u64, i32) -> i32>,
     detach: Option<unsafe extern "C" fn(*mut c_void, u64) -> i32>,
@@ -83,9 +81,8 @@ struct Api {
     current_display: Option<unsafe extern "C" fn() -> EglDisplay>,
     current_surface: Option<unsafe extern "C" fn(EglInt) -> EglSurface>,
     current_context: Option<unsafe extern "C" fn() -> EglContext>,
-    make_current: Option<
-        unsafe extern "C" fn(EglDisplay, EglSurface, EglSurface, EglContext) -> EglBoolean,
-    >,
+    make_current:
+        Option<unsafe extern "C" fn(EglDisplay, EglSurface, EglSurface, EglContext) -> EglBoolean>,
     query_string: Option<unsafe extern "C" fn(EglDisplay, EglInt) -> *const c_char>,
     create_image: Option<
         unsafe extern "C" fn(
@@ -115,8 +112,6 @@ struct Entry {
     generation: u64,
     image: EglImageKhr,
     texture: c_uint,
-    width: i32,
-    height: i32,
 }
 
 struct Sampled {
@@ -127,8 +122,6 @@ struct Sampled {
 
 pub struct ImportedWindow {
     pub texture: glow::NativeTexture,
-    pub width: i32,
-    pub height: i32,
     pub bottom_up: bool,
 }
 
@@ -248,32 +241,32 @@ unsafe fn resolve_android_raw(name: &str) -> *mut c_void {
 }
 
 macro_rules! load_proc {
-    ($get_proc:expr, $field:expr, $name:expr, $missing:expr) => {{
+    ($get_proc:expr, $field:expr, $name:expr, $ty:ty, $missing:expr) => {{
         let sym = unsafe { resolve_proc_raw($get_proc, $name) };
         if sym.is_null() {
             $missing = true;
         } else {
-            $field = Some(unsafe { std::mem::transmute(sym) });
+            $field = Some(unsafe { std::mem::transmute::<*mut c_void, $ty>(sym) });
         }
     }};
 }
 
 macro_rules! load_opt_proc {
-    ($get_proc:expr, $field:expr, $name:expr) => {{
+    ($get_proc:expr, $field:expr, $name:expr, $ty:ty) => {{
         let sym = unsafe { resolve_proc_raw($get_proc, $name) };
         if !sym.is_null() {
-            $field = Some(unsafe { std::mem::transmute(sym) });
+            $field = Some(unsafe { std::mem::transmute::<*mut c_void, $ty>(sym) });
         }
     }};
 }
 
 macro_rules! load_android {
-    ($field:expr, $name:expr, $missing:expr) => {{
+    ($field:expr, $name:expr, $ty:ty, $missing:expr) => {{
         let sym = unsafe { resolve_android_raw($name) };
         if sym.is_null() {
             $missing = true;
         } else {
-            $field = Some(unsafe { std::mem::transmute(sym) });
+            $field = Some(unsafe { std::mem::transmute::<*mut c_void, $ty>(sym) });
         }
     }};
 }
@@ -290,48 +283,175 @@ pub struct SavedEglContext {
 impl DmaBufConsumer {
     pub unsafe fn initialize(&mut self, get_proc: Option<GetProcFn>) {
         let mut missing = false;
-        load_proc!(get_proc, self.api.current_display, "eglGetCurrentDisplay", missing);
-        load_proc!(get_proc, self.api.current_surface, "eglGetCurrentSurface", missing);
-        load_proc!(get_proc, self.api.current_context, "eglGetCurrentContext", missing);
-        load_proc!(get_proc, self.api.make_current, "eglMakeCurrent", missing);
-        load_proc!(get_proc, self.api.query_string, "eglQueryString", missing);
-        load_proc!(get_proc, self.api.create_image, "eglCreateImageKHR", missing);
-        load_proc!(get_proc, self.api.destroy_image, "eglDestroyImageKHR", missing);
-        load_proc!(get_proc, self.api.gen_textures, "glGenTextures", missing);
-        load_proc!(get_proc, self.api.delete_textures, "glDeleteTextures", missing);
-        load_proc!(get_proc, self.api.bind_texture, "glBindTexture", missing);
-        load_proc!(get_proc, self.api.tex_parameteri, "glTexParameteri", missing);
+        load_proc!(
+            get_proc,
+            self.api.current_display,
+            "eglGetCurrentDisplay",
+            unsafe extern "C" fn() -> EglDisplay,
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.current_surface,
+            "eglGetCurrentSurface",
+            unsafe extern "C" fn(EglInt) -> EglSurface,
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.current_context,
+            "eglGetCurrentContext",
+            unsafe extern "C" fn() -> EglContext,
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.make_current,
+            "eglMakeCurrent",
+            unsafe extern "C" fn(EglDisplay, EglSurface, EglSurface, EglContext) -> EglBoolean,
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.query_string,
+            "eglQueryString",
+            unsafe extern "C" fn(EglDisplay, EglInt) -> *const c_char,
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.create_image,
+            "eglCreateImageKHR",
+            unsafe extern "C" fn(
+                EglDisplay,
+                EglContext,
+                EglEnum,
+                *mut c_void,
+                *const EglInt,
+            ) -> EglImageKhr,
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.destroy_image,
+            "eglDestroyImageKHR",
+            unsafe extern "C" fn(EglDisplay, EglImageKhr) -> EglBoolean,
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.gen_textures,
+            "glGenTextures",
+            unsafe extern "C" fn(c_int, *mut c_uint),
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.delete_textures,
+            "glDeleteTextures",
+            unsafe extern "C" fn(c_int, *const c_uint),
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.bind_texture,
+            "glBindTexture",
+            unsafe extern "C" fn(c_uint, c_uint),
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.tex_parameteri,
+            "glTexParameteri",
+            unsafe extern "C" fn(c_uint, c_uint, c_int),
+            missing
+        );
         load_proc!(
             get_proc,
             self.api.image_target_texture,
             "glEGLImageTargetTexture2DOES",
+            unsafe extern "C" fn(c_uint, *mut c_void),
             missing
         );
-        load_proc!(get_proc, self.api.get_error, "glGetError", missing);
-        load_proc!(get_proc, self.api.flush, "glFlush", missing);
-        load_proc!(get_proc, self.api.finish, "glFinish", missing);
-        load_opt_proc!(get_proc, self.api.create_sync, "eglCreateSyncKHR");
-        load_opt_proc!(get_proc, self.api.destroy_sync, "eglDestroySyncKHR");
-        load_opt_proc!(get_proc, self.api.wait_sync, "eglWaitSyncKHR");
-        load_opt_proc!(get_proc, self.api.dup_fence_fd, "eglDupNativeFenceFDANDROID");
+        load_proc!(
+            get_proc,
+            self.api.get_error,
+            "glGetError",
+            unsafe extern "C" fn() -> c_uint,
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.flush,
+            "glFlush",
+            unsafe extern "C" fn(),
+            missing
+        );
+        load_proc!(
+            get_proc,
+            self.api.finish,
+            "glFinish",
+            unsafe extern "C" fn(),
+            missing
+        );
+        load_opt_proc!(
+            get_proc,
+            self.api.create_sync,
+            "eglCreateSyncKHR",
+            unsafe extern "C" fn(EglDisplay, EglEnum, *const EglInt) -> EglSyncKhr
+        );
+        load_opt_proc!(
+            get_proc,
+            self.api.destroy_sync,
+            "eglDestroySyncKHR",
+            unsafe extern "C" fn(EglDisplay, EglSyncKhr) -> EglBoolean
+        );
+        load_opt_proc!(
+            get_proc,
+            self.api.wait_sync,
+            "eglWaitSyncKHR",
+            unsafe extern "C" fn(EglDisplay, EglSyncKhr, EglInt) -> EglInt
+        );
+        load_opt_proc!(
+            get_proc,
+            self.api.dup_fence_fd,
+            "eglDupNativeFenceFDANDROID",
+            unsafe extern "C" fn(EglDisplay, EglSyncKhr) -> EglInt
+        );
 
         if missing {
             self.reason = "missing-procs";
             self.pending = false;
             return;
         }
+        let (
+            Some(current_display),
+            Some(current_surface),
+            Some(current_context),
+            Some(query_string),
+        ) = (
+            self.api.current_display,
+            self.api.current_surface,
+            self.api.current_context,
+            self.api.query_string,
+        )
+        else {
+            self.reason = "missing-procs";
+            self.pending = false;
+            return;
+        };
         unsafe {
-            self.display = (self.api.current_display.unwrap())();
-            self.draw = (self.api.current_surface.unwrap())(EGL_DRAW);
-            self.read = (self.api.current_surface.unwrap())(EGL_READ);
-            self.context = (self.api.current_context.unwrap())();
+            self.display = current_display();
+            self.draw = current_surface(EGL_DRAW);
+            self.read = current_surface(EGL_READ);
+            self.context = current_context();
         }
         if self.display.is_null() || self.context.is_null() {
             self.reason = "no-egl-context";
             self.pending = false;
             return;
         }
-        let exts = unsafe { (self.api.query_string.unwrap())(self.display, EGL_EXTENSIONS) };
+        let exts = unsafe { query_string(self.display, EGL_EXTENSIONS) };
         if !has_ext(exts, "EGL_EXT_image_dma_buf_import") {
             self.reason = "missing-egl-dmabuf";
             self.pending = false;
@@ -355,28 +475,93 @@ impl DmaBufConsumer {
             return false;
         }
         let mut missing = false;
-        load_android!(self.api.acquire, "shiraz_window_acquire_slot", missing);
-        load_android!(self.api.nodata_reason, "shiraz_window_nodata_reason", missing);
-        load_android!(self.api.mark, "shiraz_window_mark_sampled", missing);
-        load_android!(self.api.detach, "shiraz_window_consumer_detach", missing);
-        load_android!(self.api.abandoned, "shiraz_window_abandoned", missing);
+        load_android!(
+            self.api.acquire,
+            "shiraz_window_acquire_slot",
+            unsafe extern "C" fn(*mut c_void, u64, u64, *mut ShirazWindowSlot) -> i32,
+            missing
+        );
+        load_android!(
+            self.api.nodata_reason,
+            "shiraz_window_nodata_reason",
+            unsafe extern "C" fn(*mut c_void) -> *const c_char,
+            missing
+        );
+        load_android!(
+            self.api.mark,
+            "shiraz_window_mark_sampled",
+            unsafe extern "C" fn(*mut c_void, u64, u32, u64, i32) -> i32,
+            missing
+        );
+        load_android!(
+            self.api.detach,
+            "shiraz_window_consumer_detach",
+            unsafe extern "C" fn(*mut c_void, u64) -> i32,
+            missing
+        );
+        load_android!(
+            self.api.abandoned,
+            "shiraz_window_abandoned",
+            unsafe extern "C" fn(*mut c_void) -> i32,
+            missing
+        );
         load_android!(
             self.api.export_buffer,
             "shiraz_hardware_buffer_export",
+            unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> c_int,
             missing
         );
-        load_android!(self.api.reads, "shiraz_cpu_pixel_reads_add", missing);
-        load_android!(self.api.count, "shiraz_zero_copy_count", missing);
-        load_android!(self.api.event, "shiraz_zero_copy_event", missing);
-        load_android!(self.api.mode, "shiraz_zero_copy_mode", missing);
-        load_android!(self.api.fatal, "shiraz_zero_copy_fatal", missing);
-        load_android!(self.api.acquire_window, "ANativeWindow_acquire", missing);
-        load_android!(self.api.release_window, "ANativeWindow_release", missing);
+        load_android!(
+            self.api.reads,
+            "shiraz_cpu_pixel_reads_add",
+            unsafe extern "C" fn(*const c_char, u64),
+            missing
+        );
+        load_android!(
+            self.api.count,
+            "shiraz_zero_copy_count",
+            unsafe extern "C" fn(*const c_char, u64),
+            missing
+        );
+        load_android!(
+            self.api.event,
+            "shiraz_zero_copy_event",
+            unsafe extern "C" fn(*const c_char, *mut c_void),
+            missing
+        );
+        load_android!(
+            self.api.mode,
+            "shiraz_zero_copy_mode",
+            unsafe extern "C" fn() -> i32,
+            missing
+        );
+        load_android!(
+            self.api.fatal,
+            "shiraz_zero_copy_fatal",
+            unsafe extern "C" fn(*const c_char),
+            missing
+        );
+        load_android!(
+            self.api.acquire_window,
+            "ANativeWindow_acquire",
+            unsafe extern "C" fn(*mut c_void),
+            missing
+        );
+        load_android!(
+            self.api.release_window,
+            "ANativeWindow_release",
+            unsafe extern "C" fn(*mut c_void),
+            missing
+        );
         if missing {
             return false;
         }
         self.pending = false;
-        if unsafe { (self.api.mode.unwrap())() } == 0 {
+        let Some(mode_fn) = self.api.mode else {
+            self.reason = "natives-missing";
+            return false;
+        };
+        if unsafe { mode_fn() } == 0 {
             self.reason = "env";
             return false;
         }
@@ -393,10 +578,6 @@ impl DmaBufConsumer {
             );
         }
         true
-    }
-
-    pub fn reason(&self) -> &'static str {
-        self.reason
     }
 
     pub unsafe fn notify_unsupported_if_fatal(&self) {
@@ -434,7 +615,28 @@ impl DmaBufConsumer {
                 ok: true,
             };
         }
-        let current = unsafe { (self.api.current_context.unwrap())() };
+        let (
+            Some(current_context),
+            Some(current_display),
+            Some(current_surface),
+            Some(make_current),
+        ) = (
+            self.api.current_context,
+            self.api.current_display,
+            self.api.current_surface,
+            self.api.make_current,
+        )
+        else {
+            return SavedEglContext {
+                switched: false,
+                display: std::ptr::null_mut(),
+                draw: std::ptr::null_mut(),
+                read: std::ptr::null_mut(),
+                context: std::ptr::null_mut(),
+                ok: false,
+            };
+        };
+        let current = unsafe { current_context() };
         if current == self.context {
             return SavedEglContext {
                 switched: false,
@@ -445,12 +647,10 @@ impl DmaBufConsumer {
                 ok: true,
             };
         }
-        let prev_display = unsafe { (self.api.current_display.unwrap())() };
-        let prev_draw = unsafe { (self.api.current_surface.unwrap())(EGL_DRAW) };
-        let prev_read = unsafe { (self.api.current_surface.unwrap())(EGL_READ) };
-        let ok = unsafe {
-            (self.api.make_current.unwrap())(self.display, self.draw, self.read, self.context) != 0
-        };
+        let prev_display = unsafe { current_display() };
+        let prev_draw = unsafe { current_surface(EGL_DRAW) };
+        let prev_read = unsafe { current_surface(EGL_READ) };
+        let ok = unsafe { make_current(self.display, self.draw, self.read, self.context) != 0 };
         if ok && !self.logged_restore {
             self.logged_restore = true;
             if std::env::var("SHIRAZ_TRACE_ZERO_COPY").as_deref() == Ok("1") {
@@ -471,7 +671,9 @@ impl DmaBufConsumer {
         if !saved.switched {
             return;
         }
-        let make_current = self.api.make_current.unwrap();
+        let Some(make_current) = self.api.make_current else {
+            return;
+        };
         unsafe {
             if !saved.display.is_null() {
                 make_current(saved.display, saved.draw, saved.read, saved.context);
@@ -511,32 +713,52 @@ impl DmaBufConsumer {
         let saved = unsafe { self.enter_context() };
         if !self.sampled_this_frame.is_empty() {
             let mut base_fence_fd: i32 = -1;
-            if self.has_native_fence {
+            if self.has_native_fence
+                && let (Some(create_sync), Some(flush), Some(dup_fence_fd), Some(destroy_sync)) = (
+                    self.api.create_sync,
+                    self.api.flush,
+                    self.api.dup_fence_fd,
+                    self.api.destroy_sync,
+                )
+            {
                 let sync = unsafe {
-                    (self.api.create_sync.unwrap())(
+                    create_sync(
                         self.display,
                         EGL_SYNC_NATIVE_FENCE_ANDROID,
                         std::ptr::null(),
                     )
                 };
                 if !sync.is_null() {
-                    unsafe { (self.api.flush.unwrap())() };
-                    base_fence_fd = unsafe { (self.api.dup_fence_fd.unwrap())(self.display, sync) };
-                    unsafe { (self.api.destroy_sync.unwrap())(self.display, sync) };
+                    unsafe { flush() };
+                    base_fence_fd = unsafe { dup_fence_fd(self.display, sync) };
+                    unsafe { destroy_sync(self.display, sync) };
                 }
             }
-            if base_fence_fd < 0 {
-                unsafe { (self.api.finish.unwrap())() };
+            if base_fence_fd < 0
+                && let Some(finish) = self.api.finish
+            {
+                unsafe { finish() };
             }
-            let mark = self.api.mark.unwrap();
-            let token = self.token;
-            for s in self.sampled_this_frame.drain(..) {
-                let slot_fence = if base_fence_fd >= 0 {
-                    unsafe { libc::fcntl(base_fence_fd, libc::F_DUPFD_CLOEXEC, 0) }
-                } else {
-                    -1
-                };
-                unsafe { mark(s.window as *mut c_void, token, s.index, s.generation, slot_fence) };
+            if let Some(mark) = self.api.mark {
+                let token = self.token;
+                for s in self.sampled_this_frame.drain(..) {
+                    let slot_fence = if base_fence_fd >= 0 {
+                        unsafe { libc::fcntl(base_fence_fd, libc::F_DUPFD_CLOEXEC, 0) }
+                    } else {
+                        -1
+                    };
+                    unsafe {
+                        mark(
+                            s.window as *mut c_void,
+                            token,
+                            s.index,
+                            s.generation,
+                            slot_fence,
+                        )
+                    };
+                }
+            } else {
+                self.sampled_this_frame.clear();
             }
             if base_fence_fd >= 0 {
                 unsafe { libc::close(base_fence_fd) };
@@ -553,7 +775,9 @@ impl DmaBufConsumer {
         if !self.ready || self.windows.is_empty() {
             return;
         }
-        let abandoned_fn = self.api.abandoned.unwrap();
+        let Some(abandoned_fn) = self.api.abandoned else {
+            return;
+        };
         let gone: Vec<usize> = self
             .windows
             .iter()
@@ -579,10 +803,11 @@ impl DmaBufConsumer {
         unsafe { self.drain_releases() };
         for w in gone {
             let still_used = self.cache.keys().any(|&(cw, _)| cw == w);
-            if !still_used && self.windows.remove(&w) {
-                if let Some(rel) = self.api.release_window {
-                    unsafe { rel(w as *mut c_void) };
-                }
+            if !still_used
+                && self.windows.remove(&w)
+                && let Some(rel) = self.api.release_window
+            {
+                unsafe { rel(w as *mut c_void) };
             }
         }
     }
@@ -617,8 +842,8 @@ impl DmaBufConsumer {
             }
         }
         let mut cache = std::mem::take(&mut self.cache);
-        for (_, mut entry) in cache.iter_mut() {
-            unsafe { self.destroy_entry(&mut entry) };
+        for entry in cache.values_mut() {
+            unsafe { self.destroy_entry(entry) };
         }
         unsafe { self.leave_context(saved) };
         if let Some(rel) = self.api.release_window {
@@ -631,25 +856,24 @@ impl DmaBufConsumer {
     }
 
     unsafe fn log_fallback(&mut self, window: *mut c_void, reason: &str) {
-        if let Some(count) = self.api.count {
-            if let Ok(cname) = CString::new("consumer_fallbacks") {
-                unsafe { count(cname.as_ptr(), 1) };
-            }
+        if let Some(count) = self.api.count
+            && let Ok(cname) = CString::new("consumer_fallbacks")
+        {
+            unsafe { count(cname.as_ptr(), 1) };
         }
-        if let Some(ev) = self.api.event {
-            if let Ok(cname) = CString::new("consumer_fallback") {
-                unsafe { ev(cname.as_ptr(), window) };
-            }
+        if let Some(ev) = self.api.event
+            && let Ok(cname) = CString::new("consumer_fallback")
+        {
+            unsafe { ev(cname.as_ptr(), window) };
         }
         if self.logged.insert((window as usize, reason.to_string())) {
             eprintln!("SHIRAZ_EGL_ZERO_COPY consumer-fallback window={window:p} reason={reason}");
         }
-        if !reason.starts_with("nodata-") {
-            if let Some(fatal) = self.api.fatal {
-                if let Ok(cmsg) = CString::new(format!("consumer-{reason}")) {
-                    unsafe { fatal(cmsg.as_ptr()) };
-                }
-            }
+        if !reason.starts_with("nodata-")
+            && let Some(fatal) = self.api.fatal
+            && let Ok(cmsg) = CString::new(format!("consumer-{reason}"))
+        {
+            unsafe { fatal(cmsg.as_ptr()) };
         }
     }
 
@@ -668,18 +892,52 @@ impl DmaBufConsumer {
             unsafe { self.log_fallback(window, "context-switch-failed") };
             return None;
         }
-        let mut slot = ShirazWindowSlot::default();
-        slot.fence_fd = -1;
-        let res = unsafe {
-            (self.api.acquire.unwrap())(window, self.token, self.frame_serial, &mut slot)
+        let (
+            Some(acquire),
+            Some(nodata_reason),
+            Some(export_buffer),
+            Some(create_image),
+            Some(destroy_image),
+            Some(gen_textures),
+            Some(delete_textures),
+            Some(bind_texture),
+            Some(tex_parameteri),
+            Some(image_target_texture),
+            Some(get_error),
+        ) = (
+            self.api.acquire,
+            self.api.nodata_reason,
+            self.api.export_buffer,
+            self.api.create_image,
+            self.api.destroy_image,
+            self.api.gen_textures,
+            self.api.delete_textures,
+            self.api.bind_texture,
+            self.api.tex_parameteri,
+            self.api.image_target_texture,
+            self.api.get_error,
+        )
+        else {
+            unsafe {
+                self.log_fallback(window, "missing-procs");
+                self.leave_context(saved);
+            }
+            return None;
         };
+        let mut slot = ShirazWindowSlot {
+            fence_fd: -1,
+            ..Default::default()
+        };
+        let res = unsafe { acquire(window, self.token, self.frame_serial, &mut slot) };
         if res != 0 {
             let reason = if res == -libc::ENODATA {
-                let p = unsafe { (self.api.nodata_reason.unwrap())(window) };
+                let p = unsafe { nodata_reason(window) };
                 if p.is_null() {
                     "nodata-unknown"
                 } else {
-                    unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("nodata-unknown")
+                    unsafe { CStr::from_ptr(p) }
+                        .to_str()
+                        .unwrap_or("nodata-unknown")
                 }
             } else if res == -libc::EBUSY {
                 "busy"
@@ -705,27 +963,24 @@ impl DmaBufConsumer {
             index: slot.index,
             generation: slot.generation,
         });
-        if self.windows.insert(win_key) {
-            if let Some(acq) = self.api.acquire_window {
-                unsafe { acq(window) };
-            }
+        if self.windows.insert(win_key)
+            && let Some(acq) = self.api.acquire_window
+        {
+            unsafe { acq(window) };
         }
 
         let key = (win_key, slot.index);
-        if let Some(existing) = self.cache.get(&key) {
-            if existing.generation != slot.generation {
-                if let Some(old) = self.cache.remove(&key) {
-                    self.retire_after_flush.push(old);
-                }
-            }
+        if let Some(existing) = self.cache.get(&key)
+            && existing.generation != slot.generation
+            && let Some(old) = self.cache.remove(&key)
+        {
+            self.retire_after_flush.push(old);
         }
 
         if !self.cache.contains_key(&key) {
             let mut fourcc: u32 = 0;
             let mut pitch: u32 = 0;
-            let dma_fd = unsafe {
-                (self.api.export_buffer.unwrap())(slot.buffer, &mut fourcc, &mut pitch)
-            };
+            let dma_fd = unsafe { export_buffer(slot.buffer, &mut fourcc, &mut pitch) };
             if dma_fd < 0 {
                 if fence_fd >= 0 {
                     unsafe { libc::close(fence_fd) };
@@ -752,7 +1007,7 @@ impl DmaBufConsumer {
                 EGL_NONE,
             ];
             let image = unsafe {
-                (self.api.create_image.unwrap())(
+                create_image(
                     self.display,
                     std::ptr::null_mut(),
                     EGL_LINUX_DMA_BUF_EXT,
@@ -773,11 +1028,10 @@ impl DmaBufConsumer {
             }
             let mut tex: c_uint = 0;
             unsafe {
-                (self.api.gen_textures.unwrap())(1, &mut tex);
-                (self.api.bind_texture.unwrap())(GL_TEXTURE_2D, tex);
+                gen_textures(1, &mut tex);
+                bind_texture(GL_TEXTURE_2D, tex);
             }
             let mut cleared = false;
-            let get_error = self.api.get_error.unwrap();
             for _ in 0..16 {
                 if unsafe { get_error() } == 0 {
                     cleared = true;
@@ -785,13 +1039,13 @@ impl DmaBufConsumer {
                 }
             }
             if cleared {
-                unsafe { (self.api.image_target_texture.unwrap())(GL_TEXTURE_2D, image) };
+                unsafe { image_target_texture(GL_TEXTURE_2D, image) };
             }
             if !cleared || unsafe { get_error() } != 0 || tex == 0 {
                 unsafe {
-                    (self.api.bind_texture.unwrap())(GL_TEXTURE_2D, 0);
-                    (self.api.delete_textures.unwrap())(1, &tex);
-                    (self.api.destroy_image.unwrap())(self.display, image);
+                    bind_texture(GL_TEXTURE_2D, 0);
+                    delete_textures(1, &tex);
+                    destroy_image(self.display, image);
                     if fence_fd >= 0 {
                         libc::close(fence_fd);
                     }
@@ -801,12 +1055,11 @@ impl DmaBufConsumer {
                 return None;
             }
             unsafe {
-                let tp = self.api.tex_parameteri.unwrap();
-                tp(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-                tp(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                tp(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                tp(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                (self.api.bind_texture.unwrap())(GL_TEXTURE_2D, 0);
+                tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                tex_parameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                bind_texture(GL_TEXTURE_2D, 0);
             }
             self.cache.insert(
                 key,
@@ -814,18 +1067,22 @@ impl DmaBufConsumer {
                     generation: slot.generation,
                     image,
                     texture: tex,
-                    width: slot.width,
-                    height: slot.height,
                 },
             );
         }
 
         if fence_fd >= 0 {
             let mut waited_gpu = false;
-            if self.has_native_fence {
+            if self.has_native_fence
+                && let (Some(create_sync), Some(wait_sync), Some(destroy_sync)) = (
+                    self.api.create_sync,
+                    self.api.wait_sync,
+                    self.api.destroy_sync,
+                )
+            {
                 let attribs = [EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence_fd, EGL_NONE];
                 let sync = unsafe {
-                    (self.api.create_sync.unwrap())(
+                    create_sync(
                         self.display,
                         EGL_SYNC_NATIVE_FENCE_ANDROID,
                         attribs.as_ptr(),
@@ -834,13 +1091,13 @@ impl DmaBufConsumer {
                 if !sync.is_null() {
                     fence_fd = -1; // EGL owns fence_fd on success.
                     unsafe {
-                        (self.api.wait_sync.unwrap())(self.display, sync, 0);
-                        (self.api.destroy_sync.unwrap())(self.display, sync);
+                        wait_sync(self.display, sync, 0);
+                        destroy_sync(self.display, sync);
                     }
-                    if let Some(count) = self.api.count {
-                        if let Ok(cname) = CString::new("consumer_waits_gpu") {
-                            unsafe { count(cname.as_ptr(), 1) };
-                        }
+                    if let Some(count) = self.api.count
+                        && let Ok(cname) = CString::new("consumer_waits_gpu")
+                    {
+                        unsafe { count(cname.as_ptr(), 1) };
                     }
                     waited_gpu = true;
                 }
@@ -853,24 +1110,25 @@ impl DmaBufConsumer {
                 };
                 loop {
                     let rc = unsafe { libc::poll(&mut pf, 1, 1000) };
-                    if rc >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR)
+                    if rc >= 0
+                        || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR)
                     {
                         break;
                     }
                 }
                 unsafe { libc::close(fence_fd) };
-                if let Some(count) = self.api.count {
-                    if let Ok(cname) = CString::new("consumer_waits_cpu") {
-                        unsafe { count(cname.as_ptr(), 1) };
-                    }
+                if let Some(count) = self.api.count
+                    && let Ok(cname) = CString::new("consumer_waits_cpu")
+                {
+                    unsafe { count(cname.as_ptr(), 1) };
                 }
             }
         }
 
-        if let Some(count) = self.api.count {
-            if let Ok(cname) = CString::new("gpu_draws") {
-                unsafe { count(cname.as_ptr(), 1) };
-            }
+        if let Some(count) = self.api.count
+            && let Ok(cname) = CString::new("gpu_draws")
+        {
+            unsafe { count(cname.as_ptr(), 1) };
         }
 
         let entry = self.cache.get(&key)?;
@@ -878,8 +1136,6 @@ impl DmaBufConsumer {
         Some((
             ImportedWindow {
                 texture: glow::NativeTexture(nz),
-                width: entry.width,
-                height: entry.height,
                 bottom_up: (slot.flags & SHIRAZ_SLOT_BOTTOM_UP) != 0,
             },
             saved,

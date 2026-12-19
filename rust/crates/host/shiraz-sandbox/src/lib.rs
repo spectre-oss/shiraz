@@ -4,6 +4,7 @@
 pub mod darwin_seatbelt;
 pub mod error;
 pub mod linux_landlock;
+pub mod linux_namespaces;
 pub mod linux_seccomp;
 pub mod policy;
 pub mod rlimits;

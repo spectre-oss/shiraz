@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! F-Droid repository CLI subcommand (fail-closed while `shiraz-fdroid` is a scaffold).
+//! F-Droid repository CLI subcommand (`sync` and `fetch`).
 
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
+use serde_json::json;
+use shiraz_fdroid::{fetch_apk, sync_repo};
 
 use crate::commands::{CliError, CliResult};
 
@@ -36,8 +38,29 @@ pub enum FdroidAction {
     },
 }
 
-pub fn cmd_fdroid(_args: FdroidArgs) -> CliResult<i32> {
-    Err(CliError::Message(
-        "F-Droid client is not implemented in this build".to_owned(),
-    ))
+pub fn cmd_fdroid(args: FdroidArgs) -> CliResult<i32> {
+    match args.action {
+        FdroidAction::Sync { cache, max_age } => {
+            let catalog =
+                sync_repo(&cache, max_age).map_err(|err| CliError::Message(err.to_string()))?;
+            let compatible = catalog.apps.iter().filter(|a| a.compatible).count();
+            let payload = json!({
+                "catalog": cache.join("catalog.json").to_string_lossy(),
+                "apps": catalog.apps.len(),
+                "compatible": compatible,
+                "timestamp": catalog.repo.timestamp,
+            });
+            println!("{}", serde_json::to_string(&payload)?);
+        }
+        FdroidAction::Fetch {
+            package,
+            cache,
+            output,
+        } => {
+            let result = fetch_apk(&cache, &package, &output)
+                .map_err(|err| CliError::Message(err.to_string()))?;
+            println!("{}", serde_json::to_string(&result)?);
+        }
+    }
+    Ok(0)
 }

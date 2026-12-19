@@ -9,5 +9,17 @@ publish.workspace = true
 
 [dependencies]
 shiraz-types.workspace = true
-shiraz-wire.workspace = true
-shiraz-session.workspace = true
+shiraz-apk.workspace = true
+shiraz-platform.workspace = true
+clap.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+str0m.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

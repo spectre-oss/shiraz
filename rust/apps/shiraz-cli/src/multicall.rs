@@ -113,7 +113,7 @@ pub fn fast_control_socket_path() -> PathBuf {
         Some(val) if !val.is_empty() && Path::new(&val).is_absolute() => PathBuf::from(val),
         _ => {
             let uid = rustix::process::getuid().as_raw();
-            std::env::temp_dir().join(format!("shiraz-runtime-{uid}"))
+            std::env::temp_dir().join(format!("shiraz-rt-{uid}"))
         }
     };
     base.join("shiraz").join("control.sock")
@@ -260,7 +260,8 @@ pub fn try_fast_ipc(effective_args: &[OsString]) -> Option<ExitCode> {
         return Some(ExitCode::from(1));
     }
 
-    if let Ok(pretty) = serde_json::to_string_pretty(&resp) {
+    let sorted = sort_json_keys(resp);
+    if let Ok(pretty) = serde_json::to_string_pretty(&sorted) {
         println!("{pretty}");
     }
     Some(if ok {

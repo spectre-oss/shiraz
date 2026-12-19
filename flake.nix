@@ -13,9 +13,9 @@
         in {
           default = pkgs.mkShellNoCC {
             packages = with pkgs; [
-              autoconf automake bison cmake curl erofs-utils file flex gettext git
-              go gnumake gzip jdk17_headless libtool libunwind meson ninja nodejs_22
-              patchelf python3 ripgrep unzip uv xz zip zstd
+              autoconf automake bison cargo clippy cmake curl erofs-utils file flex
+              gettext git go gnumake gzip jdk17_headless libtool libunwind meson ninja
+              nodejs_22 patchelf python3 ripgrep rustc rustfmt unzip uv xz zip zstd
             ];
             shellHook = ''
               export PKG_CONFIG_PATH="${pkgs.libunwind.dev}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"

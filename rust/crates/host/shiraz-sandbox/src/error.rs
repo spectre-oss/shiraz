@@ -22,6 +22,9 @@ pub enum SandboxError {
     #[error("Landlock error (errno {errno}): {message}")]
     Landlock { errno: i32, message: String },
 
+    #[error("Namespace error (errno {errno}): {message}")]
+    Namespace { errno: i32, message: String },
+
     #[error("Seccomp error (errno {errno}): {message}")]
     Seccomp { errno: i32, message: String },
 

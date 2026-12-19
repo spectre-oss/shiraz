@@ -2110,12 +2110,19 @@ fn test_dex_041_provider_dedup_and_extract_native_libs() {
     let m = inspect_manifest(xml.as_bytes()).expect("manifest");
     assert_eq!(m.application_extract_native_libs.as_deref(), Some("true"));
     assert_eq!(m.providers.len(), 2);
-    assert_eq!(m.providers[0].name, "androidx.startup.InitializationProvider");
+    assert_eq!(
+        m.providers[0].name,
+        "androidx.startup.InitializationProvider"
+    );
     assert_eq!(m.providers[0].metadata.len(), 1);
     assert_eq!(m.providers[1].name, "org.mozilla.fenix.OtherProvider");
 
     let serialized_present = serde_json::to_value(&m).expect("serialize");
-    assert!(serialized_present.get("application_extract_native_libs").is_none());
+    assert!(
+        serialized_present
+            .get("application_extract_native_libs")
+            .is_none()
+    );
 
     let xml_omit = format!(
         r#"<manifest xmlns:android="{ANDROID_NS}" package="org.mozilla.fenix">

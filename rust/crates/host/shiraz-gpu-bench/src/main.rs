@@ -10,9 +10,7 @@
 
 use glow::HasContext;
 use skia_rs_core::{Color4f, Matrix, Rect};
-use skia_rs_gpu::{
-    GlColorFilter, GlPaintFill, GlRenderTarget, GlScissorRect, OpenGL2DRenderer,
-};
+use skia_rs_gpu::{GlColorFilter, GlPaintFill, GlRenderTarget, GlScissorRect, OpenGL2DRenderer};
 use skia_rs_paint::{BlendMode, Paint, Style, TileMode};
 use skia_rs_path::{Path, PathBuilder};
 use std::ffi::{CString, c_char, c_uint, c_void};
@@ -55,16 +53,28 @@ fn init_egl() -> Result<Egl, String> {
             }};
         }
         let get_display = sym!("eglGetDisplay", unsafe extern "C" fn(P) -> P);
-        let init = sym!("eglInitialize", unsafe extern "C" fn(P, *mut i32, *mut i32) -> c_uint);
+        let init = sym!(
+            "eglInitialize",
+            unsafe extern "C" fn(P, *mut i32, *mut i32) -> c_uint
+        );
         let bind = sym!("eglBindAPI", unsafe extern "C" fn(c_uint) -> c_uint);
         let choose = sym!(
             "eglChooseConfig",
             unsafe extern "C" fn(P, *const i32, *mut P, i32, *mut i32) -> c_uint
         );
-        let pbuf = sym!("eglCreatePbufferSurface", unsafe extern "C" fn(P, P, *const i32) -> P);
-        let ctxf = sym!("eglCreateContext", unsafe extern "C" fn(P, P, P, *const i32) -> P);
+        let pbuf = sym!(
+            "eglCreatePbufferSurface",
+            unsafe extern "C" fn(P, P, *const i32) -> P
+        );
+        let ctxf = sym!(
+            "eglCreateContext",
+            unsafe extern "C" fn(P, P, P, *const i32) -> P
+        );
         let make = sym!("eglMakeCurrent", unsafe extern "C" fn(P, P, P, P) -> c_uint);
-        let get_proc = sym!("eglGetProcAddress", unsafe extern "C" fn(*const c_char) -> P);
+        let get_proc = sym!(
+            "eglGetProcAddress",
+            unsafe extern "C" fn(*const c_char) -> P
+        );
         let plat_c = CString::new("eglGetPlatformDisplay").unwrap();
         let plat = libc::dlsym(lib, plat_c.as_ptr());
         let mut display = std::ptr::null_mut();
@@ -80,14 +90,21 @@ fn init_egl() -> Result<Egl, String> {
             return Err("eglInitialize failed".into());
         }
         bind(0x30A0);
-        let cfg_attr = [0x3033, 1, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3040, 4, 0x3038];
+        let cfg_attr = [
+            0x3033, 1, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3040, 4, 0x3038,
+        ];
         let mut cfg: P = std::ptr::null_mut();
         let mut n = 0;
         if choose(display, cfg_attr.as_ptr(), &mut cfg, 1, &mut n) == 0 || n == 0 {
             return Err("eglChooseConfig failed".into());
         }
         let surf = pbuf(display, cfg, [0x3057, 16, 0x3056, 16, 0x3038].as_ptr());
-        let ctx = ctxf(display, cfg, std::ptr::null_mut(), [0x3098, 2, 0x3038].as_ptr());
+        let ctx = ctxf(
+            display,
+            cfg,
+            std::ptr::null_mut(),
+            [0x3098, 2, 0x3038].as_ptr(),
+        );
         if surf.is_null() || ctx.is_null() || make(display, surf, surf, ctx) == 0 {
             return Err("EGL context creation failed".into());
         }
@@ -98,7 +115,10 @@ fn init_egl() -> Result<Egl, String> {
 struct Lcg(u64);
 impl Lcg {
     fn next(&mut self) -> f32 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((self.0 >> 33) as f32) / (1u64 << 31) as f32
     }
     fn color(&mut self, a: f32) -> Color4f {
@@ -211,7 +231,10 @@ fn s_oval_300(e: &mut Env) {
 fn s_path_star_100(e: &mut Env) {
     let mut r = Lcg(5);
     for _ in 0..100 {
-        let (x, y) = (r.next() * (e.w - 120.0) + 60.0, r.next() * (e.h - 120.0) + 60.0);
+        let (x, y) = (
+            r.next() * (e.w - 120.0) + 60.0,
+            r.next() * (e.h - 120.0) + 60.0,
+        );
         let c = r.color(1.0);
         let path = star_path(x, y, 50.0);
         unsafe {
@@ -234,12 +257,23 @@ fn s_path_unique_100(e: &mut Env) {
     let base = N.fetch_add(100, std::sync::atomic::Ordering::Relaxed);
     let mut r = Lcg(18);
     for i in 0..100u32 {
-        let (x, y) = (r.next() * (e.w - 120.0) + 60.0, r.next() * (e.h - 120.0) + 60.0);
+        let (x, y) = (
+            r.next() * (e.w - 120.0) + 60.0,
+            r.next() * (e.h - 120.0) + 60.0,
+        );
         let c = r.color(1.0);
         let path = star_path(x, y, 30.0 + ((base + i) % 5000) as f32 * 0.011);
         unsafe {
-            e.gl.draw_path(e.target, &path, &Matrix::IDENTITY, &paint_fill(),
-                &GlPaintFill::Solid(c), GlColorFilter::None, None, false);
+            e.gl.draw_path(
+                e.target,
+                &path,
+                &Matrix::IDENTITY,
+                &paint_fill(),
+                &GlPaintFill::Solid(c),
+                GlColorFilter::None,
+                None,
+                false,
+            );
         }
     }
 }
@@ -277,8 +311,16 @@ fn s_stroke_oval_sdf_200(e: &mut Env) {
         let (x, y) = (r.next() * (e.w - 80.0), r.next() * (e.h - 80.0));
         let c = r.color(1.0);
         unsafe {
-            e.gl.draw_oval(e.target, Rect::new(x, y, x + 70.0, y + 70.0), &Matrix::IDENTITY,
-                &p, &GlPaintFill::Solid(c), GlColorFilter::None, None, false);
+            e.gl.draw_oval(
+                e.target,
+                Rect::new(x, y, x + 70.0, y + 70.0),
+                &Matrix::IDENTITY,
+                &p,
+                &GlPaintFill::Solid(c),
+                GlColorFilter::None,
+                None,
+                false,
+            );
         }
     }
 }
@@ -291,8 +333,18 @@ fn s_stroke_rrect_200(e: &mut Env) {
         let (x, y) = (r.next() * (e.w - 160.0), r.next() * (e.h - 70.0));
         let c = r.color(1.0);
         unsafe {
-            e.gl.draw_rrect(e.target, Rect::new(x, y, x + 150.0, y + 60.0), 12.0, 12.0,
-                &Matrix::IDENTITY, &p, &GlPaintFill::Solid(c), GlColorFilter::None, None, false);
+            e.gl.draw_rrect(
+                e.target,
+                Rect::new(x, y, x + 150.0, y + 60.0),
+                12.0,
+                12.0,
+                &Matrix::IDENTITY,
+                &p,
+                &GlPaintFill::Solid(c),
+                GlColorFilter::None,
+                None,
+                false,
+            );
         }
     }
 }
@@ -358,9 +410,22 @@ fn s_icons_multitex_300(e: &mut Env) {
         let c = r.color(1.0);
         unsafe {
             e.gl.draw_texture_rect(
-                fbo, e.target.width, e.target.height, true, e.icons[i % 8].tex,
-                [x, y, x + 48.0, y + 48.0], [0.0, 0.0, 1.0, 1.0], &Matrix::IDENTITY,
-                false, false, 1.0, GlColorFilter::SrcIn(c), BlendMode::SrcOver, false, None, false,
+                fbo,
+                e.target.width,
+                e.target.height,
+                true,
+                e.icons[i % 8].tex,
+                [x, y, x + 48.0, y + 48.0],
+                [0.0, 0.0, 1.0, 1.0],
+                &Matrix::IDENTITY,
+                false,
+                false,
+                1.0,
+                GlColorFilter::SrcIn(c),
+                BlendMode::SrcOver,
+                false,
+                None,
+                false,
             );
         }
     }
@@ -372,9 +437,22 @@ fn s_fullscreen_opaque_blit_10(e: &mut Env) {
     for _ in 0..10 {
         unsafe {
             e.gl.draw_texture_rect(
-                fbo, e.target.width, e.target.height, true, tex, [0.0, 0.0, e.w, e.h],
-                [0.0, 0.0, 1.0, 1.0], &Matrix::IDENTITY, false, false, 1.0, GlColorFilter::None,
-                BlendMode::Src, false, None, false,
+                fbo,
+                e.target.width,
+                e.target.height,
+                true,
+                tex,
+                [0.0, 0.0, e.w, e.h],
+                [0.0, 0.0, 1.0, 1.0],
+                &Matrix::IDENTITY,
+                false,
+                false,
+                1.0,
+                GlColorFilter::None,
+                BlendMode::Src,
+                false,
+                None,
+                false,
             );
         }
     }
@@ -434,7 +512,13 @@ fn s_clip_rrect_50(e: &mut Env) {
 /// Realistic app frame: background, cards, icons, list rows ("text-like" small rects).
 fn s_ui_frame_mix(e: &mut Env) {
     let mut r = Lcg(10);
-    unsafe { rect(e, Rect::new(0.0, 0.0, e.w, e.h), Color4f::new(0.95, 0.95, 0.97, 1.0)) };
+    unsafe {
+        rect(
+            e,
+            Rect::new(0.0, 0.0, e.w, e.h),
+            Color4f::new(0.95, 0.95, 0.97, 1.0),
+        )
+    };
     for i in 0..14 {
         let y = 60.0 + i as f32 * 150.0;
         unsafe {
@@ -454,16 +538,34 @@ fn s_ui_frame_mix(e: &mut Env) {
         let fbo = e.target.fbo;
         unsafe {
             e.gl.draw_texture_rect(
-                fbo, e.target.width, e.target.height, true, e.icons[i % 8].tex,
-                [48.0, y + 41.0, 96.0, y + 89.0], [0.0, 0.0, 1.0, 1.0], &Matrix::IDENTITY,
-                false, false, 1.0, GlColorFilter::SrcIn(r.color(1.0)), BlendMode::SrcOver,
-                false, None, false,
+                fbo,
+                e.target.width,
+                e.target.height,
+                true,
+                e.icons[i % 8].tex,
+                [48.0, y + 41.0, 96.0, y + 89.0],
+                [0.0, 0.0, 1.0, 1.0],
+                &Matrix::IDENTITY,
+                false,
+                false,
+                1.0,
+                GlColorFilter::SrcIn(r.color(1.0)),
+                BlendMode::SrcOver,
+                false,
+                None,
+                false,
             );
         }
         for l in 0..3 {
             let ly = y + 30.0 + l as f32 * 28.0;
             let lw = 300.0 + r.next() * 400.0;
-            unsafe { rect(e, Rect::new(130.0, ly, 130.0 + lw, ly + 14.0), Color4f::new(0.2, 0.2, 0.25, 1.0)) };
+            unsafe {
+                rect(
+                    e,
+                    Rect::new(130.0, ly, 130.0 + lw, ly + 14.0),
+                    Color4f::new(0.2, 0.2, 0.25, 1.0),
+                )
+            };
         }
     }
 }
@@ -481,8 +583,16 @@ fn s_stroke_icon_matrix_200(e: &mut Env) {
         let (x, y) = (r.next() * (e.w - 80.0), r.next() * (e.h - 80.0));
         let c = r.color(1.0);
         unsafe {
-            e.gl.draw_path(e.target, &path, &Matrix::translate(x, y), &p,
-                &GlPaintFill::Solid(c), GlColorFilter::None, None, false);
+            e.gl.draw_path(
+                e.target,
+                &path,
+                &Matrix::translate(x, y),
+                &p,
+                &GlPaintFill::Solid(c),
+                GlColorFilter::None,
+                None,
+                false,
+            );
         }
     }
 }
@@ -492,7 +602,11 @@ fn s_convex_poly_300(e: &mut Env) {
     for i in 0..6 {
         let a = i as f32 * std::f32::consts::PI / 3.0;
         let (x, y) = (30.0 + 28.0 * a.cos(), 30.0 + 28.0 * a.sin());
-        if i == 0 { pb.move_to(x, y); } else { pb.line_to(x, y); }
+        if i == 0 {
+            pb.move_to(x, y);
+        } else {
+            pb.line_to(x, y);
+        }
     }
     pb.close();
     let path = pb.build();
@@ -500,8 +614,16 @@ fn s_convex_poly_300(e: &mut Env) {
         let (x, y) = (r.next() * (e.w - 70.0), r.next() * (e.h - 70.0));
         let c = r.color(1.0);
         unsafe {
-            e.gl.draw_path(e.target, &path, &Matrix::translate(x, y), &paint_fill(),
-                &GlPaintFill::Solid(c), GlColorFilter::None, None, false);
+            e.gl.draw_path(
+                e.target,
+                &path,
+                &Matrix::translate(x, y),
+                &paint_fill(),
+                &GlPaintFill::Solid(c),
+                GlColorFilter::None,
+                None,
+                false,
+            );
         }
     }
 }
@@ -512,8 +634,16 @@ fn s_concave_star_matrix_100(e: &mut Env) {
         let (x, y) = (r.next() * (e.w - 70.0), r.next() * (e.h - 70.0));
         let c = r.color(1.0);
         unsafe {
-            e.gl.draw_path(e.target, &path, &Matrix::translate(x, y), &paint_fill(),
-                &GlPaintFill::Solid(c), GlColorFilter::None, None, false);
+            e.gl.draw_path(
+                e.target,
+                &path,
+                &Matrix::translate(x, y),
+                &paint_fill(),
+                &GlPaintFill::Solid(c),
+                GlColorFilter::None,
+                None,
+                false,
+            );
         }
     }
 }
@@ -542,7 +672,9 @@ const SCENES: &[(&str, Scene)] = &[
 
 fn arg(name: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
-    a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
+    a.iter()
+        .position(|x| x == name)
+        .and_then(|i| a.get(i + 1).cloned())
 }
 
 fn main() {
@@ -552,19 +684,40 @@ fn main() {
         let path = pb.build();
         let mut t = skia_rs_gpu::PathTessellator::new();
         t.set_view_matrix(&Matrix::IDENTITY);
-        let st = skia_rs_gpu::StrokeStyle { width: 3.0, miter_limit: 4.0, cap: skia_rs_gpu::StrokeCap::Butt, join: skia_rs_gpu::StrokeJoin::Miter };
+        let st = skia_rs_gpu::StrokeStyle {
+            width: 3.0,
+            miter_limit: 4.0,
+            cap: skia_rs_gpu::StrokeCap::Butt,
+            join: skia_rs_gpu::StrokeJoin::Miter,
+        };
         let t0 = Instant::now();
         let mut n = 0;
-        for _ in 0..200 { let m = t.tessellate_stroke_styled(&path, &st); n = m.vertices.len(); }
-        eprintln!("stroke circle mesh: {} verts; tessellate x200 = {:.2} ms", n, t0.elapsed().as_secs_f64()*1000.0);
+        for _ in 0..200 {
+            let m = t.tessellate_stroke_styled(&path, &st);
+            n = m.vertices.len();
+        }
+        eprintln!(
+            "stroke circle mesh: {} verts; tessellate x200 = {:.2} ms",
+            n,
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
         let t0 = Instant::now();
-        for _ in 0..200 { let m = t.tessellate_fill(&path); n = m.vertices.len(); }
-        eprintln!("fill circle mesh: {} verts; tessellate x200 = {:.2} ms", n, t0.elapsed().as_secs_f64()*1000.0);
+        for _ in 0..200 {
+            let m = t.tessellate_fill(&path);
+            n = m.vertices.len();
+        }
+        eprintln!(
+            "fill circle mesh: {} verts; tessellate x200 = {:.2} ms",
+            n,
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
         return;
     }
     let samples: usize = arg("--samples").and_then(|s| s.parse().ok()).unwrap_or(30);
     let filter = arg("--filter");
-    let warmup_ms: u128 = arg("--warmup-ms").and_then(|s| s.parse().ok()).unwrap_or(400);
+    let warmup_ms: u128 = arg("--warmup-ms")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(400);
     let (w, h): (i32, i32) = arg("--size")
         .and_then(|s| {
             let (a, b) = s.split_once('x')?;
@@ -575,16 +728,20 @@ fn main() {
     let mut restore: Option<(std::path::PathBuf, u64)> = None;
     if gpu_lock {
         // Pin the GPU clock floor to max for stable, comparable numbers.
-        for e in std::fs::read_dir("/sys/class/devfreq").into_iter().flatten().flatten() {
+        for e in std::fs::read_dir("/sys/class/devfreq")
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             let n = e.file_name().to_string_lossy().to_lowercase();
             if n.contains("gpu") {
                 let max = std::fs::read_to_string(e.path().join("max_freq")).unwrap_or_default();
                 let min = std::fs::read_to_string(e.path().join("min_freq")).unwrap_or_default();
-                if let (Ok(max), Ok(min)) = (max.trim().parse::<u64>(), min.trim().parse::<u64>()) {
-                    if std::fs::write(e.path().join("min_freq"), max.to_string()).is_ok() {
-                        eprintln!("gpu clock locked to {} MHz", max / 1_000_000);
-                        restore = Some((e.path(), min));
-                    }
+                if let (Ok(max), Ok(min)) = (max.trim().parse::<u64>(), min.trim().parse::<u64>())
+                    && std::fs::write(e.path().join("min_freq"), max.to_string()).is_ok()
+                {
+                    eprintln!("gpu clock locked to {} MHz", max / 1_000_000);
+                    restore = Some((e.path(), min));
                 }
             }
         }
@@ -615,10 +772,19 @@ fn main() {
             t
         })
         .collect();
-    let freq = |p: &str| std::fs::read_to_string(p).map(|v| v.trim().to_owned()).unwrap_or_default();
+    let freq = |p: &str| {
+        std::fs::read_to_string(p)
+            .map(|v| v.trim().to_owned())
+            .unwrap_or_default()
+    };
     let gpu_freq_start = freq("/sys/class/devfreq/5000000.gpu/cur_freq");
-    eprintln!("shiraz-gpu-bench  {vendor} / {renderer}  target={w}x{h}  samples={samples}  gpu_freq_start={gpu_freq_start}");
-    eprintln!("{:<28} {:>9} {:>9} {:>9} {:>9}", "bench", "min_ms", "median_ms", "mean_ms", "p95_ms");
+    eprintln!(
+        "shiraz-gpu-bench  {vendor} / {renderer}  target={w}x{h}  samples={samples}  gpu_freq_start={gpu_freq_start}"
+    );
+    eprintln!(
+        "{:<28} {:>9} {:>9} {:>9} {:>9}",
+        "bench", "min_ms", "median_ms", "mean_ms", "p95_ms"
+    );
     let mut json = String::new();
     for (name, scene) in SCENES {
         if filter.as_deref().is_some_and(|f| !name.contains(f)) {
@@ -631,7 +797,14 @@ fn main() {
             let fbo = target.fbo.unwrap();
             unsafe { gl.clear(Some(fbo), w, h, 0xFF202020) };
             {
-                let mut env = Env { gl: &mut gl, target: &mut target, icon: &icon, icons: &icons, w: w as f32, h: h as f32 };
+                let mut env = Env {
+                    gl: &mut gl,
+                    target: &mut target,
+                    icon: &icon,
+                    icons: &icons,
+                    w: w as f32,
+                    h: h as f32,
+                };
                 scene(&mut env);
             }
             unsafe {
@@ -644,7 +817,14 @@ fn main() {
             unsafe { gl.clear(Some(fbo), w, h, 0xFF202020) };
             let t0 = Instant::now();
             {
-                let mut env = Env { gl: &mut gl, target: &mut target, icon: &icon, icons: &icons, w: w as f32, h: h as f32 };
+                let mut env = Env {
+                    gl: &mut gl,
+                    target: &mut target,
+                    icon: &icon,
+                    icons: &icons,
+                    w: w as f32,
+                    h: h as f32,
+                };
                 scene(&mut env);
             }
             unsafe {

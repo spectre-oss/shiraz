@@ -286,6 +286,27 @@ pub struct ShirazDaemon {
     pub shutdown_notify: Notify,
 }
 
+fn sort_json_value(val: serde_json::Value) -> serde_json::Value {
+    match val {
+        serde_json::Value::Object(map) => {
+            let mut sorted: Vec<(String, serde_json::Value)> = map
+                .into_iter()
+                .map(|(k, v)| (k, sort_json_value(v)))
+                .collect();
+            sorted.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut out = serde_json::Map::with_capacity(sorted.len());
+            for (k, v) in sorted {
+                out.insert(k, v);
+            }
+            serde_json::Value::Object(out)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(sort_json_value).collect())
+        }
+        other => other,
+    }
+}
+
 impl ShirazDaemon {
     pub fn new(config: DaemonConfig, tokio_handle: tokio::runtime::Handle) -> Result<Arc<Self>> {
         let cfg = config.normalized()?;
@@ -658,11 +679,13 @@ impl ShirazDaemon {
             ok: bool,
             status: &'a DaemonStatus,
         }
-        let mut bytes = serde_json::to_vec(&StatusReplyWire {
+        let raw_val = serde_json::to_value(&StatusReplyWire {
             ok: true,
             status: &snap,
         })
         .ok()?;
+        let sorted_val = sort_json_value(raw_val);
+        let mut bytes = serde_json::to_vec(&sorted_val).ok()?;
         bytes.push(b'\n');
 
         let post_key = self.current_status_reply_key(post_gen, &snap.running_packages);
@@ -927,17 +950,18 @@ impl ShirazDaemon {
                         true
                     }
                     Err(err) => {
-                        eprintln!("shiraz-daemon: AOT for {} failed (using JIT fallback): {err}", pkg_for_aot);
+                        eprintln!(
+                            "shiraz-daemon: AOT for {} failed (using JIT fallback): {err}",
+                            pkg_for_aot
+                        );
                         false
                     }
                 }
             })
             .await
             .unwrap_or(false);
-            if app_has_aot {
-                if let Ok(mut guard) = self.apps_cache.lock() {
-                    guard.0 = None;
-                }
+            if app_has_aot && let Ok(mut guard) = self.apps_cache.lock() {
+                guard.0 = None;
             }
         }
 
@@ -1008,6 +1032,9 @@ impl ShirazDaemon {
         settings_map.insert("height".to_owned(), serde_json::Value::from(height));
         settings_map.insert("sandbox".to_owned(), serde_json::Value::Bool(sandbox));
         settings_map.insert("allow_network".to_owned(), serde_json::Value::Bool(true));
+        if let Some(nc) = args.native_code {
+            settings_map.insert("native_code".to_owned(), serde_json::Value::Bool(nc));
+        }
         if let Some(frames) = args.frames {
             settings_map.insert("frames".to_owned(), serde_json::Value::from(frames));
         }
@@ -1050,7 +1077,11 @@ impl ShirazDaemon {
             .await;
         for _ in 0..20 {
             match &launch_res {
-                Err(err) if err.to_string().contains("already has a live broker session") => {
+                Err(err)
+                    if err
+                        .to_string()
+                        .contains("already has a live broker session") =>
+                {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     launch_res = self
                         .session

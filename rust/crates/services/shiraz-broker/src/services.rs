@@ -49,10 +49,7 @@ pub fn isolated_service_process_name(package: &str, component: &str) -> String {
     let trimmed = component.trim_start_matches('.');
     let suffix = format!("isolated.{trimmed}");
     let candidate = format!("{package}:{suffix}");
-    if !trimmed.is_empty()
-        && candidate.len() <= 1024
-        && shiraz_types::is_valid_java_name(&suffix)
-    {
+    if !trimmed.is_empty() && candidate.len() <= 1024 && shiraz_types::is_valid_java_name(&suffix) {
         return candidate;
     }
     use sha2::Digest;
@@ -266,6 +263,36 @@ fn status_to_code(status: std::process::ExitStatus) -> i32 {
         .unwrap_or_else(|| status.signal().map_or(1, |s| -s))
 }
 
+fn find_rust_worker_subcommand(worker_kind: &str) -> Option<&'static str> {
+    match worker_kind {
+        "service" => Some("service-worker"),
+        "receiver" => Some("receiver-worker"),
+        "job" => Some("job-worker"),
+        _ => None,
+    }
+}
+
+fn find_sibling_rust_cli() -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("SHIRAZ_WORKER_BIN") {
+        let p = PathBuf::from(explicit);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    for name in ["shiraz-cli", "shiraz"] {
+        let cand = dir.join(name);
+        if cand.is_file() && cand != exe {
+            return Some(cand);
+        }
+    }
+    if exe.file_name().and_then(|s| s.to_str()) == Some("shiraz-cli") {
+        return Some(exe);
+    }
+    None
+}
+
 impl WorkerSpawner for CommandWorkerSpawner {
     fn spawn(&self, spec: WorkerSpawnSpec) -> Result<Box<dyn WorkerHandle>> {
         let work_base = self
@@ -283,10 +310,25 @@ impl WorkerSpawner for CommandWorkerSpawner {
         let session_num = spec.session_fd.as_raw_fd();
         let lifetime_num = spec.lifetime_fd.as_ref().map(|f| f.as_raw_fd());
 
-        let mut cmd = Command::new(&self.python_executable);
-        cmd.arg("-m")
-            .arg(&spec.worker_module)
-            .arg(&spec.registry_root)
+        let force_python = std::env::var("SHIRAZ_USE_PYTHON_WORKERS")
+            .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        let rust_sub = if force_python {
+            None
+        } else {
+            find_rust_worker_subcommand(&spec.worker_kind)
+                .and_then(|sub| find_sibling_rust_cli().map(|bin| (bin, sub)))
+        };
+
+        let mut cmd = if let Some((cli_bin, sub)) = rust_sub {
+            let mut c = Command::new(cli_bin);
+            c.arg(sub);
+            c
+        } else {
+            let mut c = Command::new(&self.python_executable);
+            c.arg("-m").arg(&spec.worker_module);
+            c
+        };
+        cmd.arg(&spec.registry_root)
             .arg(&spec.package)
             .arg(&spec.apk_sha256)
             .arg(&spec.component)
