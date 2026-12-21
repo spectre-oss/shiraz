@@ -274,6 +274,7 @@ pub fn cmd_serve_jobs(args: ServeJobsArgs) -> CliResult<i32> {
 
     let (root, _host) = resolve_shiraz_paths();
     let mut env = current_env_map();
+    shiraz_play_services::Policy::resolve(&env, None)?.apply(&mut env);
     ensure_nix_runtime_env(&mut env, Some(&root));
     let spawner = Arc::new(RustWorkerSpawner::new(
         Some(root),

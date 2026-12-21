@@ -49,6 +49,8 @@ pub struct UninstallAppArgs {
 #[derive(Debug, Args)]
 pub struct LaunchAppArgs {
     pub package: String,
+    #[command(flatten)]
+    pub google: super::play_services::GoogleOptions,
     #[arg(long)]
     pub width: Option<i64>,
     #[arg(long)]
@@ -335,6 +337,9 @@ pub fn cmd_launch_app(args: LaunchAppArgs) -> CliResult<i32> {
     let mut payload = Map::new();
     payload.insert("cmd".into(), Value::String("launch".to_owned()));
     payload.insert("package".into(), Value::String(args.package));
+    if let Some(choice) = args.google.choice() {
+        payload.insert("enable_google_services".into(), Value::Bool(choice));
+    }
     if let Some(w) = args.width {
         payload.insert("width".into(), Value::from(w));
     }

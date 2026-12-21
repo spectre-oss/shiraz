@@ -14,6 +14,7 @@ shiraz-apk.workspace = true
 shiraz-verify.workspace = true
 shiraz-fdroid.workspace = true
 shiraz-store.workspace = true
+shiraz-play-services.workspace = true
 shiraz-platform.workspace = true
 shiraz-sandbox.workspace = true
 shiraz-desktop.workspace = true

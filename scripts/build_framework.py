@@ -3,6 +3,7 @@
 """Build the initial Android API subset and host activity entry point to DEX."""
 
 import fcntl
+import json
 import re
 import shutil
 import struct
@@ -15,6 +16,34 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from shiraz.android_attributes import ANDROID_ATTRIBUTE_NAMES  # noqa: E402
 from shiraz.host_layout import host_out_dir  # noqa: E402
+
+
+def service_catalog(path):
+    """Share protocol names, service IDs and negotiated features with the Rust host."""
+    catalog = json.loads(
+        (ROOT / 'rust/crates/services/shiraz-play-services/services.json').read_text()
+    )
+    rows = []
+    for service in catalog['services']:
+        features = service.get('features', {})
+        names = ','.join(map(json.dumps, features))
+        versions = ','.join(f'{int(v)}L' for v in features.values())
+        actions = ','.join(map(json.dumps, service['actions']))
+        rows.append(
+            'new ServiceSpec('
+            + json.dumps(service['name'])
+            + f', {int(service.get("id", 0))}, '
+            + json.dumps(service['descriptor'])
+            + f',new String[]{{{actions}}},new String[]{{{names}}},new long[]{{{versions}}})'
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        '// Generated from shiraz-play-services/services.json.\n'
+        'package shiraz.runtime.gms;\nfinal class ServiceCatalog {\n'
+        f'static final int PROTOCOL = {int(catalog["protocol_version"])};\n'
+        f'static final String PACKAGE = {json.dumps(catalog["package"])};\n'
+        'static final ServiceSpec[] SERVICES = {\n' + ',\n'.join(rows) + '\n};\n}\n'
+    )
 
 
 def main():
@@ -51,7 +80,9 @@ def main():
         + '\n'.join(cases)
         + '\ndefault: return null; } }\n}\n'
     )
-    all_sources = sorted((ROOT / 'java').rglob('*.java')) + [generated, attributes]
+    services = generated.parent / 'gms/ServiceCatalog.java'
+    service_catalog(services)
+    all_sources = sorted((ROOT / 'java').rglob('*.java')) + [generated, attributes, services]
     java9_shim_rel = {
         Path('java/java/lang/ref/Cleaner.java'),
         Path('java/java/util/concurrent/Flow.java'),

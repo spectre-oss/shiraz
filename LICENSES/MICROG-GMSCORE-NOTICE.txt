@@ -1,0 +1,20 @@
+Shiraz Play services compatibility
+
+Protocol and behavior reference
+microG GmsCore by the microG Project and contributors
+https://github.com/microg/GmsCore/tree/998388eba3cc2e09deae4a5387c962e3fc6770e4
+https://github.com/microg/GmsCore/blob/998388eba3cc2e09deae4a5387c962e3fc6770e4/LICENSE
+Apache License, Version 2.0
+
+Shiraz implements its own host policy and local Android service endpoints.
+Reference material includes microG's GmsService service identifiers, manifests,
+AbstractGmsServiceBroker, service AIDL declarations, SafeParcelable field
+numbers and the corresponding service implementations. The Shiraz adapter
+uses the app's local Android framework and private storage. No microG APK,
+Google client libraries, signing certificates or Google credentials are bundled.
+
+The original Shiraz implementation is distributed under GPL-3.0-only.
+The Apache license is included in LICENSES/Apache-2.0.txt and accessible
+with "shiraz play-services license". Google Play and Google Play services
+are names of Google products. This independent project is unaffiliated
+with Google and the microG Project.

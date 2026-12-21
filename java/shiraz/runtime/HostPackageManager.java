@@ -5,25 +5,39 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Process;
 import java.util.Properties;
+import shiraz.runtime.gms.PlayServices;
 
 /** Immutable manifest facts with fresh mutable Android metadata snapshots. */
 public final class HostPackageManager extends PackageManager {
+    /** A registered GmsCore package takes precedence over local compatibility. */
+    public boolean hasLocalPlayServices(){
+        return PlayServices.enabled() && !PlayServices.PACKAGE.equals(context.getPackageName())
+                && installedMetadata(PlayServices.PACKAGE)==null;
+    }
+    private boolean playPackage(String target){
+        return PlayServices.PACKAGE.equals(target) && hasLocalPlayServices();
+    }
     @Override public String[] getSystemSharedLibraryNames(){return bool("runtime.library.apacheHttpLegacy",false)?new String[]{"org.apache.http.legacy"}:null;}
     @Override public int checkSignatures(String first,String second){
+        if(playPackage(first)||playPackage(second))return first!=null&&first.equals(second)?SIGNATURE_NEITHER_SIGNED:SIGNATURE_NO_MATCH;
         ServiceBrokerClient broker=RuntimeBroker.client();if(broker==null)throw new UnsupportedOperationException("Verified package registry required");
         try{return broker.compareSignatures(first,second);}catch(java.io.IOException error){throw new IllegalStateException("Verified signature comparison unavailable",error);}
     }
     @Override public int checkSignatures(int first,int second){
+        if((first==PlayServices.UID||second==PlayServices.UID)&&hasLocalPlayServices())
+            return first==second?SIGNATURE_NEITHER_SIGNED:SIGNATURE_NO_MATCH;
         ServiceBrokerClient broker=RuntimeBroker.client();if(broker==null)throw new UnsupportedOperationException("Verified package registry required");
         try{return broker.compareSignatures(first,second);}catch(java.io.IOException error){throw new IllegalStateException("Verified signature comparison unavailable",error);}
     }
     @Override public String[] getPackagesForUid(int uid){
+        if(uid==PlayServices.UID&&hasLocalPlayServices())return new String[]{PlayServices.PACKAGE};
         if(uid<0)return null;ServiceBrokerClient broker=RuntimeBroker.client();
         if(broker==null)return uid==Process.myUid()?new String[]{context.getPackageName()}:null;
         try{ServiceBrokerClient.PackageIdentity identity=broker.lookupUid(uid);return identity==null?null:new String[]{identity.packageName};}
         catch(java.io.IOException error){throw new IllegalStateException("Registered package lookup unavailable",error);}
     }
     @Override public int getPackageUid(String packageName,int flags)throws NameNotFoundException{
+        if(playPackage(packageName))return PlayServices.UID;
         ServiceBrokerClient broker=RuntimeBroker.client();
         if(broker==null)return super.getPackageUid(packageName,flags);
         if(flags!=0)throw new UnsupportedOperationException("Registered package UID lookup flags");
@@ -32,6 +46,7 @@ public final class HostPackageManager extends PackageManager {
     }
     @Override public int checkPermission(String permission,String packageName){
         if(permission==null||packageName==null)throw new IllegalArgumentException("Permission/package name");
+        if(playPackage(packageName))return PERMISSION_DENIED;
         ServiceBrokerClient broker=RuntimeBroker.client();
         if(broker!=null&&!permission.startsWith("android.")){
             try{return broker.checkPermission(permission,"package",packageName);}
@@ -48,6 +63,7 @@ public final class HostPackageManager extends PackageManager {
             try{for(ServiceBrokerClient.PackageIdentity identity:broker.installedPackages())packages.add(identity.packageName);}
             catch(java.io.IOException error){throw new IllegalStateException("Installed package enumeration unavailable",error);}
         }else{packages.add(name);for(String pkg:HostAppInstaller.packages())if(!name.equals(pkg))packages.add(pkg);}
+        if(!packages.contains(PlayServices.PACKAGE)&&hasLocalPlayServices())packages.add(PlayServices.PACKAGE);
         java.util.ArrayList<PackageInfo> result=new java.util.ArrayList<PackageInfo>();
         for(String pkg:packages)try{result.add(getPackageInfo(pkg,flags));}catch(NameNotFoundException removed){/* Package removed after enumeration. */}
         return result;
@@ -233,6 +249,14 @@ public final class HostPackageManager extends PackageManager {
     }
     @Override public java.util.List<android.content.pm.ResolveInfo> queryIntentServices(android.content.Intent intent,int flags){
         if(intent==null)throw new NullPointerException("intent");
+        if(PlayServices.enabled()&&(PlayServices.targeted(intent)||intent.getComponent()==null&&intent.getPackage()==null)){
+            android.content.pm.ResolveInfo local=PlayServices.resolve(intent,flags);
+            if((local!=null||PlayServices.targeted(intent))&&hasLocalPlayServices()){
+                java.util.ArrayList<android.content.pm.ResolveInfo> matches=new java.util.ArrayList<android.content.pm.ResolveInfo>();
+                if(local!=null)matches.add(local);
+                return matches;
+            }
+        }
         int allowed=MATCH_DEFAULT_ONLY|MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|GET_RESOLVED_FILTER;
         if((flags&~allowed)!=0)throw new UnsupportedOperationException("Service resolution flags: "+flags);
         java.util.ArrayList<android.content.pm.ResolveInfo> result=new java.util.ArrayList<android.content.pm.ResolveInfo>();
@@ -368,6 +392,7 @@ public final class HostPackageManager extends PackageManager {
         try{return broker.packageMetadata(target);}catch(java.io.IOException error){throw new IllegalStateException("Installed package metadata unavailable",error);}
     }
     @Override public android.content.pm.ServiceInfo getServiceInfo(android.content.ComponentName component,int flags) throws NameNotFoundException {
+        if(component!=null&&playPackage(component.getPackageName()))return PlayServices.service(component,flags);
         if(component==null)throw new NullPointerException("component");if(!name.equals(component.getPackageName())){
             Properties facts=installedMetadata(component.getPackageName());if(facts==null)throw new NameNotFoundException(component.flattenToString());
             return new HostPackageManager(facts,context).getServiceInfo(component,flags);
@@ -413,6 +438,7 @@ public final class HostPackageManager extends PackageManager {
         return info;
     }
     @Override public android.content.pm.ProviderInfo getProviderInfo(android.content.ComponentName component,int flags) throws NameNotFoundException {
+        if(component!=null&&playPackage(component.getPackageName()))return PlayServices.providerInfo(component,flags);
         if(component==null)throw new NullPointerException("component");if(!name.equals(component.getPackageName()))throw new NameNotFoundException(component.flattenToString());
         int count=integer("provider.count",0);if(count<0||count>256)throw new IllegalArgumentException("Provider declaration count");
         for(int i=0;i<count;i++) {
@@ -423,6 +449,10 @@ public final class HostPackageManager extends PackageManager {
     }
     @Override public android.content.pm.ProviderInfo resolveContentProvider(String authority,int flags){
         if(authority==null||authority.isEmpty())return null;
+        if(PlayServices.enabled()){
+            android.content.pm.ProviderInfo builtIn=PlayServices.providerInfo(authority,flags);
+            if(builtIn!=null&&hasLocalPlayServices())return builtIn;
+        }
         int allowed=MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|MATCH_UNINSTALLED_PACKAGES;
         if((flags&~allowed)!=0)throw new UnsupportedOperationException("Provider query flags are not implemented: "+flags);
         int count=integer("provider.count",0);if(count<0||count>256)throw new IllegalArgumentException("Provider declaration count");
@@ -459,6 +489,7 @@ public final class HostPackageManager extends PackageManager {
         return result.isEmpty()?null:result.toArray(new android.content.pm.ActivityInfo[result.size()]);
     }
     @Override public PackageInfo getPackageInfo(String packageName, int flags) throws NameNotFoundException {
+        if(playPackage(packageName))return PlayServices.info(flags);
         if(!name.equals(packageName)){Properties facts=installedMetadata(packageName);if(facts==null)throw new NameNotFoundException(packageName);return new HostPackageManager(facts,context).getPackageInfo(packageName,flags);}
         query(packageName, flags);
         PackageInfo info = new PackageInfo();
@@ -546,6 +577,7 @@ public final class HostPackageManager extends PackageManager {
         return info;
     }
     @Override public ApplicationInfo getApplicationInfo(String packageName, int flags) throws NameNotFoundException {
+        if(playPackage(packageName))return PlayServices.application(flags);
         if(!name.equals(packageName)){Properties facts=installedMetadata(packageName);if(facts==null)throw new NameNotFoundException(packageName);return new HostPackageManager(facts,context).getApplicationInfo(packageName,flags);}
         query(packageName, flags);
         ApplicationInfo info = new ApplicationInfo();
@@ -596,6 +628,7 @@ public final class HostPackageManager extends PackageManager {
     }
     @Override public CharSequence getApplicationLabel(ApplicationInfo info) {
         if(info==null)throw new NullPointerException("application");
+        if(playPackage(info.packageName))return PlayServices.LABEL;
         if(!name.equals(info.packageName)){Properties facts=installedMetadata(info.packageName);if(facts==null)throw new IllegalArgumentException("Unknown application");return new HostPackageManager(facts,context).getApplicationLabel(info);}
         if (info.nonLocalizedLabel != null) return info.nonLocalizedLabel;
         if (info.labelRes != 0) return packageString(info.labelRes);
@@ -606,10 +639,12 @@ public final class HostPackageManager extends PackageManager {
         try{return context.getResources().getXml(resid);}catch(RuntimeException error){return null;}
     }
     @Override public android.content.res.Resources getResourcesForApplication(ApplicationInfo app) throws NameNotFoundException {
+        if(app!=null&&playPackage(app.packageName))return android.content.res.Resources.getSystem();
         if(app==null||!name.equals(app.packageName))throw new NameNotFoundException(app==null?"null":app.packageName);
         return context.getResources();
     }
     @Override public android.content.res.Resources getResourcesForApplication(String appPackageName) throws NameNotFoundException {
+        if(playPackage(appPackageName))return android.content.res.Resources.getSystem();
         if(!name.equals(appPackageName))throw new NameNotFoundException(String.valueOf(appPackageName));
         return context.getResources();
     }

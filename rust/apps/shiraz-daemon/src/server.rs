@@ -316,6 +316,7 @@ impl ShirazDaemon {
             &cfg.env,
         );
         let mut runtime_env = cfg.env.clone();
+        shiraz_play_services::Policy::resolve(&runtime_env, None)?.apply(&mut runtime_env);
         ensure_nix_runtime_env(&mut runtime_env, Some(&root));
         if cfg.aot_enabled {
             runtime_env
@@ -966,6 +967,14 @@ impl ShirazDaemon {
         }
 
         let mut launch_env = BTreeMap::new();
+        match shiraz_play_services::Policy::resolve(&self.env, args.enable_google_services) {
+            Ok(policy) => policy.apply(&mut launch_env),
+            Err(error) => {
+                return DaemonReply::Error {
+                    error: error.to_string(),
+                };
+            }
+        }
         launch_env.insert("SHIRAZ_ART_MODE".to_owned(), "jit".to_owned());
         launch_env.insert(
             "SHIRAZ_AOT_DIR".to_owned(),

@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package shiraz.runtime.gms;
+
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.RemoteException;
+
+/** Synchronous AIDL callback, including typed output and exception propagation. */
+final class Callback implements AutoCloseable {
+    private final IBinder remote;
+    private final int code;
+    final Parcel out;
+
+    Callback(IBinder remote, String descriptor, int code) {
+        if (remote == null) throw new IllegalArgumentException("Callback is required");
+        this.remote = remote;
+        this.code = code;
+        out = Parcel.obtain();
+        out.writeInterfaceToken(descriptor);
+    }
+
+    void send() throws RemoteException {
+        Parcel response = Parcel.obtain();
+        try {
+            if (!remote.transact(code, out, response, 0)) throw new RemoteException("Unsupported services callback");
+            response.readException();
+        } finally {
+            response.recycle();
+        }
+    }
+
+    void sendOneWay() throws RemoteException {
+        if (!remote.transact(code, out, null, IBinder.FLAG_ONEWAY)) {
+            throw new RemoteException("Unsupported one-way services callback");
+        }
+    }
+
+    @Override public void close() { out.recycle(); }
+}

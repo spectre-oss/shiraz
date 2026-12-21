@@ -4,15 +4,15 @@
 version: 1
 blueprint: shiraz-cli
 progress:
-  total: 68
-  done: 68
+  total: 71
+  done: 71
   in_progress: 0
   pending: 0
 global_options:
   - "--help, -h"
 groups:
   - name: "Version & Help"
-    progress: "5/5"
+    progress: "6/6"
     commands:
       # --version is a standalone invocation. It is not inherited by subcommands.
       - command: "shiraz --version"
@@ -22,6 +22,8 @@ groups:
       - command: "shiraz fdroid help [<command>]"
         status: done
       - command: "shiraz store help [<command>]"
+        status: done
+      - command: "shiraz play-services help [<command>]"
         status: done
       - command: "shiraz pkg help [<command>]"
         status: done
@@ -71,9 +73,11 @@ groups:
         status: done
         options:
           - "--registry <dir>"
-      - command: "shiraz launch-app <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>]"
+      - command: "shiraz launch-app <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>] [--enable-google-services | --disable-google-services]"
         status: done
         options: &launch-options
+          - "--enable-google-services"
+          - "--disable-google-services"
           - "--width <pixels>"
           - "--height <pixels>"
           - "--frames <count>"
@@ -102,9 +106,11 @@ groups:
   - name: "Execution & Sessions"
     progress: "3/3"
     commands:
-      - command: "shiraz run <apk> [--registry <dir> | --native-split <apk>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network] | --no-sandbox]"
+      - command: "shiraz run <apk> [--registry <dir> | --native-split <apk>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network] | --no-sandbox] [--enable-google-services | --disable-google-services]"
         status: done
         options:
+          - "--enable-google-services"
+          - "--disable-google-services"
           - "--registry <dir>"
           - "--native-split <apk>"
           - "--width <pixels>"
@@ -118,14 +124,18 @@ groups:
           - "--no-sandbox"
           - "--no-network"
       # A session accepts 1 to 16 distinct registered packages.
-      - command: "shiraz run-session --registry <dir> [--timeout <seconds>] <package...>"
+      - command: "shiraz run-session --registry <dir> [--timeout <seconds>] [--enable-google-services | --disable-google-services] <package...>"
         status: done
         options:
+          - "--enable-google-services"
+          - "--disable-google-services"
           - "--registry <dir>"
           - "--timeout <seconds>"
-      - command: "shiraz serve-session --registry <dir> [--library <dir>]"
+      - command: "shiraz serve-session --registry <dir> [--library <dir>] [--enable-google-services | --disable-google-services]"
         status: done
         options:
+          - "--enable-google-services"
+          - "--disable-google-services"
           - "--registry <dir>"
           - "--library <dir>"
 
@@ -259,9 +269,11 @@ groups:
           - "--asset <filename>"
           - "--sha256 <hex>"
           - "--json"
-      - command: "shiraz store run <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--offline] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network]"
+      - command: "shiraz store run <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--offline] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network] [--enable-google-services | --disable-google-services]"
         status: done
         options:
+          - "--enable-google-services"
+          - "--disable-google-services"
           - "--version <tag>"
           - "--asset <filename>"
           - "--sha256 <hex>"
@@ -275,6 +287,16 @@ groups:
           - "--log-level <level>"
           - "--no-network"
       - command: "shiraz store license"
+        status: done
+
+  - name: "Play Services"
+    progress: "2/2"
+    commands:
+      - command: "shiraz play-services status [--json]"
+        status: done
+        options:
+          - "--json"
+      - command: "shiraz play-services license"
         status: done
 
   - name: "F-Droid"
@@ -346,7 +368,7 @@ groups:
       - command: "shiraz-install-apk <apk> [--registry <dir>] [--no-aot] [--strict-abi]"
         status: done
         options: *install-options
-      - command: "shiraz-launch <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>]"
+      - command: "shiraz-launch <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>] [--enable-google-services | --disable-google-services]"
         status: done
         options: *launch-options
       - command: "shiraz-daemon [--registry <dir>] [--no-prewarm] [--no-aot] [--sandbox|--no-sandbox] [--width <pixels>] [--height <pixels>] [--scale <number>]"

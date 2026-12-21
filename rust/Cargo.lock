@@ -3057,6 +3057,7 @@ dependencies = [
  "shiraz-fdroid",
  "shiraz-pkg",
  "shiraz-platform",
+ "shiraz-play-services",
  "shiraz-registry",
  "shiraz-sandbox",
  "shiraz-session",
@@ -3086,6 +3087,7 @@ dependencies = [
  "shiraz-broker",
  "shiraz-desktop",
  "shiraz-platform",
+ "shiraz-play-services",
  "shiraz-registry",
  "shiraz-resources",
  "shiraz-session",
@@ -3238,6 +3240,15 @@ dependencies = [
  "shiraz-types",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "shiraz-play-services"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

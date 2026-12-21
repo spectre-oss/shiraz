@@ -9,6 +9,7 @@ pub mod inspect;
 pub mod jobs;
 pub mod package;
 pub mod pkg;
+pub mod play_services;
 pub mod resources;
 pub mod run;
 pub mod store;
@@ -204,8 +205,16 @@ pub enum Commands {
         about = "F-Droid repository: signed index and verified APK downloads"
     )]
     Fdroid(fdroid::FdroidArgs),
-    #[command(visible_alias = "komi", about = "Browse Komi Store and run signed Android APKs from GitHub Releases")]
+    #[command(
+        visible_alias = "komi",
+        about = "Browse Komi Store and run signed Android APKs from GitHub Releases"
+    )]
     Store(store::StoreArgs),
+    #[command(
+        visible_alias = "gms",
+        about = "Inspect the opt-in Play services implementation and microG credits"
+    )]
+    PlayServices(play_services::PlayServicesArgs),
     #[command(
         name = "install-desktop",
         about = "Install a native OS desktop launcher for an APK"
@@ -302,6 +311,7 @@ fn dispatch_command(cmd: Commands) -> CliResult<i32> {
         Commands::JobServiceUnit(args) => jobs::cmd_job_service_unit(args),
         Commands::Fdroid(args) => fdroid::cmd_fdroid(args),
         Commands::Store(args) => store::cmd_store(args),
+        Commands::PlayServices(args) => play_services::cmd_play_services(args),
         Commands::InstallDesktop(args) => desktop::cmd_install_desktop(args),
         Commands::UninstallDesktop(args) => desktop::cmd_uninstall_desktop(args),
         Commands::Daemon(args) => daemon::cmd_daemon(args),

@@ -190,6 +190,38 @@ storage and leaves the installed version selected. One app can be tracked
 per repository. Apps launched with older Shiraz versions need one new
 `store install` or `store run` to create their installation record.
 
+### Optional local Play services
+
+Shiraz starts with its Play services compatibility layer **off**. A launch
+keeps normal APK internet access unless you specify `--no-network`. Shiraz
+doesn't automatically contact Google in either mode. Apps can still contact
+servers directly, including Google's, when you allow them internet access.
+
+```sh
+shiraz play-services status
+shiraz play-services status --json
+shiraz run app.apk --enable-google-services
+shiraz store run OWNER/REPO --enable-google-services
+shiraz run app.apk --disable-google-services
+shiraz play-services license
+```
+
+For a persistent opt-in, set `"enable_google_services": true` in the JSON
+object in `$XDG_CONFIG_HOME/shiraz/config.json` (normally
+`~/.config/shiraz/config.json`). Use `false` or remove the key to turn it
+off. A launch flag takes precedence over the file. The same flags work
+with `launch-app`, `run-session` and `serve-session`. Restart an already
+running app to change its mode. The configuration is host-only.
+
+The [implementation](rust/crates/services/shiraz-play-services/services.json)
+uses [microG GmsCore](https://github.com/microg/GmsCore) as a protocol
+reference. An enabled app can discover local Android services and bind
+using its own SDK libraries. The advertising ID is all zeros. Local IDs
+and Block Store data stay in that app's private profile. There's no Google
+account enrollment, cloud backup, remote push delivery, device attestation
+or Google signing certificate. Clients that require Google's signature
+can reject this implementation. See `play-services status` for current coverage.
+
 ### F-Droid
 
 To verify and fetch an open-source APK from F-Droid using Shiraz's pinned repository check:
@@ -302,6 +334,7 @@ Shiraz's original code is licensed under [GPL-3.0-only](LICENSE). Third-party co
 | Skia & libsndfile | BSD-3-Clause / LGPL-2.1-or-later · [Skia notice](LICENSES/SKIA-NOTICE.txt) · [sndfile notice](LICENSES/SNDFILE-NOTICE.txt) |
 | Noto fonts | SIL Open Font License 1.1 · [Noto fonts notice](LICENSES/NOTO-FONTS.txt) |
 | [Komi Store](https://github.com/komi-store/komi-store) Android discovery and release selection reference | [Apache-2.0](LICENSES/Apache-2.0.txt) · [Komi Store notice](LICENSES/KOMI-STORE-NOTICE.txt) |
+| [microG GmsCore](https://github.com/microg/GmsCore) Android service protocol reference | [Apache-2.0](LICENSES/Apache-2.0.txt) · [microG notice](LICENSES/MICROG-GMSCORE-NOTICE.txt) |
 | macOS text, path, and image libraries | FreeType (FTL), HarfBuzz / fontconfig / pixman (MIT-style), cairo (LGPL-2.1), libwebp (BSD-3-Clause + patent grant), libjpeg-turbo (IJG, BSD-3-Clause, zlib) · [macOS graphics notice](LICENSES/MACOS-GRAPHICS-NOTICE.txt). *This software is based in part on the work of the Independent JPEG Group.* |
 | [unkernel](https://github.com/pithings/unkernel) (`Linux 7.3` + `kwemu` on WebAssembly, by Pooya Parsa) | MIT (JS SDK) & GPL-2.0 (kernel bundle) · [unkernel notice](LICENSES/UNKERNEL-NOTICE.txt) |
 | macOS OpenGL ES & GPU canvas libraries | ANGLE (BSD-3-Clause), Abseil (Apache-2.0), Chromium zlib (Zlib), Chromium zlib/google & anglebase (BSD-3-Clause), xxHash (BSD-2-Clause), Skia with skcms (BSD-3-Clause) · [macOS GPU notice](LICENSES/MACOS-GPU-NOTICE.txt) |

@@ -9,9 +9,18 @@ from .apk import FormatError, inspect_apk
 from .apk_signer import certificate_digests
 from .app_icon import extract_icon, resolve_label
 from . import fdroid
+from .play_services import POLICY_VAR, google_services_enabled
 from .runtime import properties_text, registry_metadata, run_activity
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _google_options(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        '--enable-google-services', dest='google_services', action='store_true', default=None
+    )
+    group.add_argument('--disable-google-services', dest='google_services', action='store_false')
 
 
 def main(argv=None):
@@ -50,6 +59,7 @@ def main(argv=None):
                 help='Receives icon.json and the unchanged icon image files',
             )
         if command == 'run':
+            _google_options(p)
             p.add_argument(
                 '--registry',
                 type=Path,
@@ -100,6 +110,7 @@ def main(argv=None):
         'run-session', help='Launch registered app packages with one shared service broker'
     )
     session.add_argument('--registry', type=Path, required=True)
+    _google_options(session)
     session.add_argument(
         '--timeout', type=int, help='Maximum lifetime in seconds for the whole session'
     )
@@ -133,6 +144,7 @@ def main(argv=None):
         'serve-session', help='Private launcher-owned shared host over stdin/stdout'
     )
     control.add_argument('--registry', type=Path, required=True)
+    _google_options(control)
     control.add_argument(
         '--library', type=Path, help='Launcher-owned library; creates a private inbox per launch'
     )
@@ -242,6 +254,7 @@ def main(argv=None):
         help='Launch an installed Android app through the warm Shiraz daemon',
     )
     launch_p.add_argument('package')
+    _google_options(launch_p)
     launch_p.add_argument('--width', type=int)
     launch_p.add_argument('--height', type=int)
     launch_p.add_argument('--frames', type=int)
@@ -256,7 +269,13 @@ def main(argv=None):
     list_p.add_argument('--registry', type=Path)
 
     args = parser.parse_args(argv)
+    marker = POLICY_VAR
+    previous = os.environ.get(marker)
+    launch = args.command in ('run', 'run-session', 'serve-session', 'serve-jobs', 'daemon')
     try:
+        if launch:
+            enabled = google_services_enabled(getattr(args, 'google_services', None))
+            os.environ[marker] = '1' if enabled else '0'
         if args.command in ('daemon', 'run', 'install-app', 'launch-app'):
             from .nix_env import ensure_nix_runtime_env
 
@@ -323,6 +342,7 @@ def main(argv=None):
                 timeout=args.timeout,
                 sandbox=False if args.no_sandbox else None,
                 native_code=True if args.native_code else None,
+                enable_google_services=args.google_services,
             )
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0
@@ -525,3 +545,9 @@ def main(argv=None):
     except (FormatError, OSError, zipfile.BadZipFile, RuntimeError) as exc:
         print(f'shiraz: {exc}', file=sys.stderr)
         return 1
+    finally:
+        if launch:
+            if previous is None:
+                os.environ.pop(marker, None)
+            else:
+                os.environ[marker] = previous

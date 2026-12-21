@@ -35,6 +35,22 @@ this protection. Store launches always request confinement.
   the restriction to secondary launches and future workers in the session.
   Local graphics and media sockets can still communicate with host services.
 
+## Play services and network access
+
+Shiraz's local Play services package and its providers are absent by default.
+An explicit `--enable-google-services` or the host's boolean
+`enable_google_services` setting opts in. `--disable-google-services` overrides
+the setting. The host resolves the policy before launching the Android process.
+The app gets no access to the settings file. The service adapters run inside
+the app process with the same permissions and storage limits. The package UID
+shown in metadata grants no additional privileges. The adapters carry no
+Google signing key, device registration or Google account tokens.
+
+Shiraz makes no automatic Google requests. A networked APK, including any
+separately installed service implementation, can make its own requests. Use
+`--no-network` for an offline APK. With `store run`, also use `--offline`
+to skip lookup and download requests from the host.
+
 ## Limits
 
 Use trusted APKs. This is an experimental compatibility layer. It does not

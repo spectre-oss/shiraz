@@ -168,7 +168,7 @@ runtime-aot-smoke: framework build/libshiraz-jni.so build/libshiraz-test-input.s
 	python3 scripts/art_smoke.py --program surface --aot
 
 framework: build/shiraz-framework.jar
-build/shiraz-framework.jar: $(shell rg --files java optional-java/icu-inner-overlay -g '*.java') src/shiraz/android_attributes.py scripts/build_framework.py VERSION
+build/shiraz-framework.jar: $(shell rg --files java optional-java/icu-inner-overlay -g '*.java') src/shiraz/android_attributes.py scripts/build_framework.py rust/crates/services/shiraz-play-services/services.json VERSION
 	python3 scripts/build_framework.py
 apk-fixture: build/apk-fixture/fixture.apk
 build/apk-fixture/fixture.apk: $(shell rg --files tests/apk) scripts/build_apk_fixture.py scripts/fixture_images.py
@@ -1625,6 +1625,12 @@ resolver-properties-smoke: framework build/libshiraz-host.so
 	javac --release 8 -cp build/framework/classes -d build/resolver-properties-smoke tests/java/ResolverPropertiesSmoke.java
 	$(JAVA) -Djava.library.path=build -cp build/resolver-properties-smoke:build/framework/classes:context/art_standalone/out/host/common/obj/JAVA_LIBRARIES/core-libart-hostdex_intermediates/classes.jar shiraz.runtime.ResolverPropertiesSmoke
 check: resolver-properties-smoke
+
+.PHONY: play-services-smoke
+play-services-smoke: framework build/libshiraz-host.so
+	SHIRAZ_INTERNAL_GOOGLE_SERVICES=0 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayServicesSmoke --marker PLAY_SERVICES_OFF_OK
+	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayServicesSmoke --marker PLAY_SERVICES_LOCAL_OK
+check: play-services-smoke
 
 .PHONY: archive-package-smoke
 archive-package-smoke: framework apk-fixture framework-resources build/libshiraz-host.so build/libshiraz-resources.so build/libshiraz-image.so

@@ -20,6 +20,7 @@ public final class FixtureApplication extends Application {
     @Override public void onCreate() {
         super.onCreate();
         PrivateFilesFixture.check(this);
+        PlayServicesFixture.check(this);
         PermissionFixture.check(this);
         BuildFixture.check(Build.VERSION.INCREMENTAL);
         if (!initialPrimary.equals(android.os.Environment.getExternalStorageDirectory())) throw new AssertionError("Storage before Application class initialization");

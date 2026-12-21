@@ -4,6 +4,8 @@ import android.app.*;
 import android.content.*;
 import android.os.*;
 import java.util.*;
+import shiraz.runtime.gms.PlayBindings;
+import shiraz.runtime.gms.PlayServices;
 /** Main-queue lifecycle for declared local services and registered external bindings. */
 public final class HostServices implements AutoCloseable {
  private android.location.LocationManager locations;
@@ -33,6 +35,7 @@ public final class HostServices implements AutoCloseable {
  private final HashMap<String,Integer> declarations=new HashMap<String,Integer>();private final LinkedHashMap<ComponentName,Record> active=new LinkedHashMap<ComponentName,Record>();private final ArrayList<Record> records=new ArrayList<Record>();private final LinkedHashSet<Command> pending=new LinkedHashSet<Command>();private long queuedBytes;private boolean closed;
  private final IdentityHashMap<ServiceConnection,Boolean> deadBindings=new IdentityHashMap<ServiceConnection,Boolean>();
  private final IdentityHashMap<ServiceConnection,Boolean> unavailableBindings=new IdentityHashMap<ServiceConnection,Boolean>();
+ private PlayBindings playBindings;
  private final HashSet<ComponentName> deadServices=new HashSet<ComponentName>();
  /** Bind declared local services or explicit external services admitted by the host broker. */
  public boolean bindUnavailable(Intent intent,ServiceConnection connection,int flags){return bindUnavailable(intent,connection,flags,context);}
@@ -107,6 +110,12 @@ public final class HostServices implements AutoCloseable {
  }
  private synchronized boolean bindInternal(Intent intent,ServiceConnection connection,int flags,Context caller,String instanceName,java.util.concurrent.Executor executor){
   live();if(intent==null||connection==null)throw new IllegalArgumentException("Service intent and connection are required");
+  if(PlayServices.targeted(intent)&&PlayServices.available(context)){
+   if(instanceName!=null||PlayServices.resolve(intent,0)==null)return unavailable(connection);
+   bindingFlags(flags,caller,false);
+   if(playBindings==null)playBindings=new PlayBindings(context,main);
+   return playBindings.bind(intent,connection,executor);
+  }
   try{intent=resolvePackageAction(intent);}catch(ServiceBrokerClient.ServiceUnavailableException absent){return unavailable(connection);}
   ComponentName name=intent.getComponent();String packageName=intent.getPackage();
   if(name==null&&packageName==null)throw new IllegalArgumentException("Service binding requires a component or package");
@@ -273,7 +282,8 @@ public final class HostServices implements AutoCloseable {
   live();if(connection==null)throw new IllegalArgumentException("Service connection was not registered");
   ArrayList<Record> matches=new ArrayList<Record>();
   for(Record record:records)for(ServiceConnection existing:record.bound)if(existing==connection){matches.add(record);break;}
-  if(matches.isEmpty()&&!unavailableBindings.containsKey(connection)&&!deadBindings.containsKey(connection))throw new IllegalArgumentException("Service connection was not registered");
+  boolean play=playBindings!=null&&playBindings.contains(connection);
+  if(!play&&matches.isEmpty()&&!unavailableBindings.containsKey(connection)&&!deadBindings.containsKey(connection))throw new IllegalArgumentException("Service connection was not registered");
   ArrayList<Command> scheduled=new ArrayList<Command>();
   try{for(final Record record:matches){
    final Binding binding=record.bindingClients.get(connection);
@@ -284,6 +294,7 @@ public final class HostServices implements AutoCloseable {
   }}catch(RuntimeException error){for(Command command:scheduled){main.removeCallbacks(command);pending.remove(command);}throw error;}
   // Commit removal only after every last-client lifecycle callback is queued.
   for(Record record:matches)for(int i=0;i<record.bound.size();i++)if(record.bound.get(i)==connection){record.bound.remove(i);record.executors.remove(connection);Binding binding=record.bindingClients.remove(connection);if(binding!=null)binding.references--;break;}
+  if(play)playBindings.unbind(connection);
   unavailableBindings.remove(connection);deadBindings.remove(connection);
  }
  private static final class Record {final ArrayList<Binding> bindings=new ArrayList<Binding>();final IdentityHashMap<ServiceConnection,Binding> bindingClients=new IdentityHashMap<ServiceConnection,Binding>();final IdentityHashMap<ServiceConnection,java.util.concurrent.Executor> executors=new IdentityHashMap<ServiceConnection,java.util.concurrent.Executor>();StartedListener startedListener;String process;final String instanceName;ServiceProcess remote;boolean remoteStarting,external,reconnecting;int remoteAttempts;Command remoteRetry;final ComponentName name;volatile Service service;int lastId,finishedId,foregroundId,foregroundType,retainedNotificationId;Runnable foregroundDeadline;boolean created,destroyed,started,binderReady,rebind,workerOwned;IBinder binder;Intent bindIntent;final java.util.HashSet<android.app.job.JobParameters> jobs=new java.util.HashSet<android.app.job.JobParameters>();final ArrayList<ServiceConnection> bound=new ArrayList<ServiceConnection>();Record(ComponentName name){this(name,null);}Record(ComponentName name,String instanceName){this.name=name;this.instanceName=instanceName;}}
@@ -499,5 +510,5 @@ public final class HostServices implements AutoCloseable {
  }
  /** Includes queued destruction so the background loop delivers onDestroy before exiting. */
  public synchronized boolean hasWork(){return !closed&&(!records.isEmpty()||!pending.isEmpty());}
- public void close(){if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Service teardown requires main Looper");Record[] snapshot;synchronized(this){if(closed)return;closed=true;unavailableBindings.clear();deadBindings.clear();main.removeCallbacksAndMessages(this);pending.clear();queuedBytes=0;snapshot=records.toArray(new Record[records.size()]);}Throwable first=null;for(Record record:snapshot)try{destroy(record);}catch(RuntimeException|Error error){if(first==null)first=error;}if(first instanceof Error)throw (Error)first;if(first!=null)throw (RuntimeException)first;}
+ public void close(){if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Service teardown requires main Looper");Record[] snapshot;synchronized(this){if(closed)return;closed=true;if(playBindings!=null)playBindings.close();unavailableBindings.clear();deadBindings.clear();main.removeCallbacksAndMessages(this);pending.clear();queuedBytes=0;snapshot=records.toArray(new Record[records.size()]);}Throwable first=null;for(Record record:snapshot)try{destroy(record);}catch(RuntimeException|Error error){if(first==null)first=error;}if(first instanceof Error)throw (Error)first;if(first!=null)throw (RuntimeException)first;}
 }

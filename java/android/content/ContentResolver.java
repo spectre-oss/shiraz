@@ -61,6 +61,8 @@ public class ContentResolver {
   return call(new Uri.Builder().scheme("content").authority(authority).build(),method,arg,extras);
  }
  private ContentProvider localProvider(Uri uri)throws FileNotFoundException{
+  ContentProvider builtIn=shiraz.runtime.gms.PlayServices.provider(context,uri.getAuthority());
+  if(builtIn!=null)return builtIn;
   if(shiraz.runtime.HostDocuments.AUTHORITY.equals(uri.getAuthority()))return shiraz.runtime.HostDocuments.forContext(context);
   String authority=uri.getAuthority();if("downloads".equals(authority)){android.app.DownloadManager manager=(android.app.DownloadManager)context.getSystemService(Context.DOWNLOAD_SERVICE);if(manager!=null)return manager.shirazProvider();}
   ContentProvider provider=ContentProvider.shirazLocal(authority);

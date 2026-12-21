@@ -1,0 +1,55 @@
+{
+  "package": "com.google.android.gms",
+  "protocol_version": 252432000,
+  "services": [
+    {
+      "name": "AdvertisingId",
+      "actions": ["com.google.android.gms.ads.identifier.service.START"],
+      "descriptor": "com.google.android.gms.ads.identifier.internal.IAdvertisingIdService",
+      "description": "Tracking disabled. Returns the zero advertising ID."
+    },
+    {
+      "name": "AppSet",
+      "id": 300,
+      "actions": ["com.google.android.gms.appset.service.START"],
+      "descriptor": "com.google.android.gms.appset.internal.IAppSetService",
+      "features": {"app_set_id": 1},
+      "description": "Persistent app-scoped ID inside the private profile."
+    },
+    {
+      "name": "PseudonymousId",
+      "id": 38,
+      "actions": ["com.google.android.gms.pseudonymous.service.START"],
+      "descriptor": "com.google.android.gms.pseudonymous.internal.IPseudonymousIdService",
+      "features": {"get_last_reset_time_api": 1},
+      "description": "App-private token and reset time. No device-wide identifier."
+    },
+    {
+      "name": "Common",
+      "id": 39,
+      "actions": ["com.google.android.gms.common.service.START"],
+      "descriptor": "com.google.android.gms.common.internal.service.ICommonService",
+      "description": "Clear the app's local default account selection."
+    },
+    {
+      "name": "Blockstore",
+      "id": 258,
+      "actions": ["com.google.android.gms.auth.blockstore.service.START"],
+      "descriptor": "com.google.android.gms.auth.blockstore.internal.IBlockstoreService",
+      "features": {
+        "auth_blockstore": 3,
+        "blockstore_store_bytes_with_options": 2,
+        "blockstore_is_end_to_end_encryption_available": 1,
+        "blockstore_delete_bytes": 2,
+        "blockstore_retrieve_bytes_with_options": 3
+      },
+      "description": "Local key and byte storage. Cloud backups are unavailable."
+    }
+  ],
+  "unavailable": [
+    "Google account sign-in and Google-issued tokens",
+    "Google-backed device registration and FCM delivery",
+    "Play Integrity, SafetyNet attestation and licensed purchases",
+    "Google Maps tiles and proprietary dynamic modules"
+  ]
+}

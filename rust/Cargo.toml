@@ -22,6 +22,7 @@ members = [
     "crates/services/shiraz-registry",
     "crates/services/shiraz-broker",
     "crates/services/shiraz-session",
+    "crates/services/shiraz-play-services",
     "crates/packaging/shiraz-ostree",
     "crates/packaging/shiraz-pkg",
     "crates/ndk/shiraz-ndk",
@@ -62,6 +63,7 @@ shiraz-warm-pool-jni = { path = "crates/art/shiraz-warm-pool-jni" }
 shiraz-registry = { path = "crates/services/shiraz-registry" }
 shiraz-broker = { path = "crates/services/shiraz-broker" }
 shiraz-session = { path = "crates/services/shiraz-session" }
+shiraz-play-services = { path = "crates/services/shiraz-play-services" }
 shiraz-ostree = { path = "crates/packaging/shiraz-ostree" }
 shiraz-pkg = { path = "crates/packaging/shiraz-pkg" }
 shiraz-ndk = { path = "crates/ndk/shiraz-ndk" }

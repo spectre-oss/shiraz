@@ -47,6 +47,8 @@ pub struct RunArgs {
 
 #[derive(Debug, Args)]
 pub struct RunOptions {
+    #[command(flatten)]
+    pub google: super::play_services::GoogleOptions,
     #[arg(long, default_value_t = 360)]
     pub width: u32,
     #[arg(long, default_value_t = 640)]
@@ -74,6 +76,8 @@ pub struct RunOptions {
 
 #[derive(Debug, Args)]
 pub struct RunSessionArgs {
+    #[command(flatten)]
+    pub google: super::play_services::GoogleOptions,
     #[arg(long)]
     pub registry: PathBuf,
     #[arg(long, help = "Maximum lifetime in seconds for the whole session")]
@@ -84,6 +88,8 @@ pub struct RunSessionArgs {
 
 #[derive(Debug, Args)]
 pub struct ServeSessionArgs {
+    #[command(flatten)]
+    pub google: super::play_services::GoogleOptions,
     #[arg(long)]
     pub registry: PathBuf,
     #[arg(
@@ -137,6 +143,7 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
 
     let (root, host) = resolve_shiraz_paths();
     let mut env = current_env_map();
+    args.google.apply(&mut env)?;
     ensure_nix_runtime_env(&mut env, Some(&root));
 
     let use_sandbox = !no_sandbox;
@@ -276,6 +283,7 @@ pub fn cmd_run_session(args: RunSessionArgs) -> CliResult<i32> {
 
     let (root, host) = resolve_shiraz_paths();
     let mut env = current_env_map();
+    args.google.apply(&mut env)?;
     ensure_nix_runtime_env(&mut env, Some(&root));
 
     let session = HostSession::new(
@@ -300,6 +308,7 @@ pub fn cmd_run_session(args: RunSessionArgs) -> CliResult<i32> {
 pub fn cmd_serve_session(args: ServeSessionArgs) -> CliResult<i32> {
     let (root, host) = resolve_shiraz_paths();
     let mut env = current_env_map();
+    args.google.apply(&mut env)?;
     ensure_nix_runtime_env(&mut env, Some(&root));
 
     let stdin = std::io::stdin();

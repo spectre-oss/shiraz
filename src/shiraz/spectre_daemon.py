@@ -1049,7 +1049,11 @@ class ShirazDaemon:
             if is_darwin
             else self._resolve_wayland_display(str(req.get('wayland_display') or '') or None)
         )
+        from .play_services import POLICY_VAR, google_services_enabled
+
+        local_play = google_services_enabled(req.get('enable_google_services'))
         launch_env = {
+            POLICY_VAR: '1' if local_play else '0',
             'SHIRAZ_ART_MODE': 'interpreter' if is_darwin else 'jit',
             'SHIRAZ_AOT_DIR': str(self.aot_root) if (self.aot_enabled and not is_darwin) else '',
             'SHIRAZ_CHECK_JNI': '0',
@@ -1405,6 +1409,7 @@ def launch_app_via_daemon(
     timeout: Optional[int] = None,
     sandbox: Optional[bool] = None,
     native_code: Optional[bool] = None,
+    enable_google_services: Optional[bool] = None,
     env: Optional[Dict[str, str]] = None,
 ) -> Dict[str, object]:
     """Launch an installed Android app via the warm Shiraz daemon (auto-starting if needed)."""
@@ -1425,6 +1430,8 @@ def launch_app_via_daemon(
         payload['sandbox'] = bool(sandbox)
     if native_code is not None:
         payload['native_code'] = bool(native_code)
+    if enable_google_services is not None:
+        payload['enable_google_services'] = enable_google_services
     resp = ctl_request(payload, env=env, timeout=30.0)
     if not resp.get('ok'):
         raise RuntimeError(str(resp.get('error') or 'Launch failed'))
