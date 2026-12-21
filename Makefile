@@ -2041,6 +2041,35 @@ rust-build:
 	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace
 rust-release:
 	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace --release
+
+# Copyable Linux CLI. Keep the Cargo-only developer build independent of ART.
+RUST_STANDALONE_TARGET := x86_64-unknown-linux-musl
+RUST_STANDALONE_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),rust/target)
+.PHONY: rust-standalone rust-standalone-bins rust-standalone-package rust-standalone-smoke
+rust-standalone:
+	$(MAKE) runtime-art
+	$(MAKE) build framework ndk-build system-video build/libEGL_shiraz.so.1
+	$(MAKE) rust-standalone-package
+
+rust-standalone-bins:
+	@set -e; \
+	if ! command -v musl-gcc >/dev/null && command -v zig >/dev/null; then \
+		export CC_x86_64_unknown_linux_musl="$${CC_x86_64_unknown_linux_musl:-$(CURDIR)/scripts/zig_musl_cc.sh}"; \
+		export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$${CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER:-$(CURDIR)/scripts/zig_musl_cc.sh}"; \
+		export ZIG_GLOBAL_CACHE_DIR="$${ZIG_GLOBAL_CACHE_DIR:-$(abspath $(RUST_STANDALONE_DIR))/zig-cache}"; \
+	fi; \
+	$(CARGO) build --manifest-path $(RUST_MANIFEST) --locked --release --bins \
+		--target $(RUST_STANDALONE_TARGET) --target-dir "$(RUST_STANDALONE_DIR)" \
+		-p shiraz-cli -p shiraz-daemon -p shiraz-sandbox-exec -p shiraz-standalone
+
+rust-standalone-package: rust-standalone-bins
+	python3 scripts/build_standalone_cli.py --bin-dir "$(RUST_STANDALONE_DIR)/$(RUST_STANDALONE_TARGET)/release"
+
+rust-standalone-smoke:
+	python3 scripts/build_macos_fixture.py --fixture standalone
+	$(CC) -shared -fPIC -nostdlib -Wl,-z,defs $(JNI_CFLAGS) tests/bionic_load.c -o build/standalone-apk/libshiraz-bionic-probe.so
+	python3 scripts/standalone_smoke.py
+
 rust-check:
 	$(CARGO) check --manifest-path $(RUST_MANIFEST) --workspace --all-targets
 rust-clippy:

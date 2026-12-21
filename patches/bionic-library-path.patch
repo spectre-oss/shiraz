@@ -1,0 +1,29 @@
+--- a/linker/linker.c
++++ b/linker/linker.c
+@@ -857,5 +857,5 @@
+ {
+ 	int fd;
+-	char buf[512];
++	char buf[SOINFO_NAME_LEN];
+ 	const char **path;
+ 	int n;
+@@ -866,10 +866,7 @@
+ 	TRACE("[ %5d opening %s ]\n", apkenv_pid, name);
+ 
+-	if (name == 0)
++	/* ART supplies the absolute path, including the per-process cache. */
++	if (!name || apkenv_strlcpy(fullpath, name, SOINFO_NAME_LEN) >= SOINFO_NAME_LEN)
+ 		return -1;
+-	if (strlen(name) > 256)
+-		return -1;
+-
+-	strcpy(fullpath, name);
+ 
+ 	tmp_name = strdup(name);
+@@ -1393,5 +1390,5 @@
+ apkenv_load_library(const char *name, const bool try_glibc, int glibc_flag, void **_glibc_handle)
+ {
+-	char fullpath[512];
++	char fullpath[SOINFO_NAME_LEN];
+ 	int fd = apkenv_open_library(name, fullpath);
+ 	int cnt;

@@ -239,6 +239,7 @@ pub fn install_desktop_app(opts: &DesktopInstallOptions) -> Result<DesktopInstal
     let exe = opts
         .executable
         .clone()
+        .or_else(|| crate::xdg::standalone_exe(&env).map(str::to_owned))
         .unwrap_or_else(|| "shiraz-cli".to_owned());
     let prefix = opts
         .extra_prefix_args

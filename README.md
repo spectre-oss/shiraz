@@ -79,6 +79,11 @@ Shiraz executes Android DEX bytecode with a standalone host build of **ART** (An
 make build
 make run APK=/absolute/path/application.apk
 
+# Build a single-file Rust CLI for Linux x86-64
+make rust-standalone
+make rust-standalone-smoke
+dist/rust-cli/bin/shiraz run /absolute/path/application.apk
+
 # Package a standalone Linux AppImage or sandboxed Flatpak (.flatpak)
 make appimage APK=/absolute/path/application.apk
 make flatpak APK=/absolute/path/application.apk
@@ -86,6 +91,17 @@ make flatpak APK=/absolute/path/application.apk
 # Or install a per-APK desktop entry (Linux .desktop, macOS ~/Applications, Windows Start Menu)
 python3 -m shiraz install-desktop /absolute/path/application.apk
 ```
+
+The standalone build needs the Linux runtime and packaging prerequisites, Rust's
+`x86_64-unknown-linux-musl` target, and either musl GCC or Zig. Copy just
+`dist/rust-cli/bin/shiraz` to the destination machine. It includes the CLI, daemon,
+sandbox helper, ART, Android framework, fonts and native bridges. The first launch
+unpacks a private runtime under `$XDG_CACHE_HOME/shiraz/standalone` (default
+`~/.cache/shiraz/standalone`). Apps keep their data under `$XDG_DATA_HOME/shiraz/data/apps`
+(default `~/.local/share/shiraz/data/apps`). The cache can be removed while Shiraz
+is stopped. A regular Cargo build still uses the source tree's runtime.
+Graphical apps need a Linux desktop, and APKs with native libraries need compatible
+x86-64 code. Android API coverage remains experimental.
 
 To verify and fetch an open-source APK from F-Droid using Shiraz's pinned repository check:
 

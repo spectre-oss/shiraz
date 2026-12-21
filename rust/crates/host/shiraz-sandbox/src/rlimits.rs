@@ -38,7 +38,8 @@ pub fn apply_linux_rlimits(rlimit_as_bytes: Option<u64>, rlimit_nproc: Option<u3
 
 #[cfg(target_os = "linux")]
 fn apply_single_rlimit(
-    resource: libc::__rlimit_resource_t,
+    #[cfg(target_env = "musl")] resource: libc::c_int,
+    #[cfg(not(target_env = "musl"))] resource: libc::__rlimit_resource_t,
     name: &'static str,
     requested: u64,
 ) -> Result<()> {

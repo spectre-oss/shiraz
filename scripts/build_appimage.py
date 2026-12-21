@@ -484,16 +484,14 @@ def package_bionic_libc(libraries):
     }
 
 
-def notices(share, libraries):
+def notices(share, libraries, *, standalone_cli=False):
     dest = share / 'licenses'
     shutil.copytree(ROOT / 'LICENSES', dest)
     copy_file(ROOT / 'LICENSE', dest / 'Shiraz-GPL-3.0.txt')
     shutil.copytree(ROOT / 'third_party/opensles', dest / 'opensles-headers')
-    candidates = [
-        'context/art_standalone/libcore/LICENSE',
-        'context/osmand/LICENSE',
-        'context/osmand/LICENSE.md',
-    ]
+    candidates = ['context/art_standalone/libcore/LICENSE']
+    if not standalone_cli:
+        candidates.extend(['context/osmand/LICENSE', 'context/osmand/LICENSE.md'])
     candidates += [
         str(p.relative_to(ROOT)) for p in (ROOT / '.deps').glob('*/COPYING*') if p.is_file()
     ]
@@ -532,7 +530,7 @@ def notices(share, libraries):
     if capture_notices.is_dir():
         shutil.copytree(capture_notices, dest / 'capture-codec', symlinks=False)
     (dest / 'system-packages.json').write_text(json.dumps(packages, indent=2) + '\n')
-    (dest / 'README.txt').write_text(
+    text = (
         'This bundle combines Shiraz GPL-3.0-only with independently licensed components.\n'
         'The original APK is unchanged and retains its own license and notices.\n'
         'Runtime sources: https://gitlab.com/android_translation_layer/art_standalone and the AOSP sources referenced in AOSP-NOTICE.txt.\n'
@@ -542,9 +540,150 @@ def notices(share, libraries):
         'Public CA roots: https://curl.se/docs/caextract.html (Mozilla certificate data).\n'
         'No private app data, host trust stores, credentials or local maps are included.\n'
     )
+    if standalone_cli:
+        text = ''.join(
+            line
+            for line in text.splitlines(keepends=True)
+            if not line.startswith(('The original APK', 'OsmAnd sources', 'Packaging tools'))
+        )
+    (dest / 'README.txt').write_text(text)
 
 
 from package_native import extract_native  # noqa: E402
+
+
+def select_unwind(libraries, multiarch):
+    # The bridge is compiled with the flake's libunwind headers. Select the
+    # matching shared library before transitive scanning can pick Ubuntu's
+    # older libunwind with the same SONAME.
+    unwind_override = os.environ.get('SHIRAZ_LIBUNWIND_SO8')
+    if unwind_override:
+        # The Nix libunwind RUNPATH points at Nix glibc. Use Ubuntu only while
+        # scanning this library; other bundled Nix tools need their own ABI.
+        library_path = libraries.env['LD_LIBRARY_PATH']
+        try:
+            libraries.env['LD_LIBRARY_PATH'] = library_path + ':/usr/lib/' + multiarch
+            libraries.add(Path(unwind_override), 'libunwind.so.8')
+        finally:
+            libraries.env['LD_LIBRARY_PATH'] = library_path
+
+
+def package_display(libraries, multiarch):
+    appdir = libraries.appdir
+    for name in DISPLAY_LIBS:
+        libraries.system(name)
+    # GLVND loads its EGL vendor and Mesa loads its DRI driver with dlopen(),
+    # so ldd on libEGL.so.1 cannot discover either dependency. Without these,
+    # a Wayland window can be created but SDL cannot create a renderer.
+    if (appdir / 'usr/lib/libEGL.so.1').is_file():
+        libraries.system('libEGL_mesa.so.0')
+        dri_roots = (
+            Path('/usr/lib') / multiarch / 'dri',
+            Path('/lib') / multiarch / 'dri',
+            Path('/usr/lib/dri'),
+            Path('/lib/dri'),
+        )
+        swrast = next(
+            (root / 'swrast_dri.so' for root in dri_roots if (root / 'swrast_dri.so').is_file()),
+            None,
+        )
+        if swrast is None:
+            raise RuntimeError('Missing Mesa swrast_dri.so for portable Wayland rendering')
+        libraries.add(swrast, 'swrast_dri.so')
+        vendor = appdir / 'usr/share/glvnd/egl_vendor.d/50_mesa.json'
+        vendor.parent.mkdir(parents=True, exist_ok=True)
+        vendor.write_text(
+            '{"file_format_version":"1.0.0","ICD":{"library_path":"libEGL_mesa.so.0"}}\n'
+        )
+    validate_unwind_abi(libraries.directory)
+    for name in ('libnss_dns.so.2', 'libnss_files.so.2'):
+        if (Path('/usr/lib') / name).is_file():
+            libraries.add(Path('/usr/lib') / name)
+
+
+def package_bionic_config(share):
+    copy_file(
+        ROOT / '.local/share/bionic_translation/cfg.d/bionic_translation.cfg',
+        share / 'bionic_translation/cfg.d/bionic_translation.cfg',
+    )
+    cfg = share / 'bionic_translation/cfg.d/bionic_translation.cfg'
+    cfg_text = cfg.read_text()
+    for android_name, host_name in (
+        ('libEGL.so', 'libEGL.so.1'),
+        ('libGLESv2.so', 'libGLESv2.so.2'),
+        ('libGLESv3.so', 'libGLESv2.so.2'),
+    ):
+        cfg_text = re.sub(
+            r'^' + re.escape(android_name) + r'\s+' + re.escape(host_name) + r'\b',
+            android_name + ' libEGL_shiraz.so.1',
+            cfg_text,
+            flags=re.M,
+        )
+    cfg.write_text(cfg_text)
+    copy_file(
+        ROOT / 'packaging/bionic-host.cfg', share / 'bionic_translation/cfg.d/shiraz-host.cfg'
+    )
+
+
+def package_fontconfig(share):
+    (share / 'fonts.conf').write_text(
+        '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd"><fontconfig><dir prefix="relative">fonts</dir><cachedir prefix="xdg">fontconfig</cachedir><alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias><alias><family>serif</family><prefer><family>Noto Serif</family></prefer></alias><alias><family>monospace</family><prefer><family>Droid Sans Mono</family></prefer></alias></fontconfig>\n'
+    )
+
+
+def package_media(libraries):
+    appdir = libraries.appdir
+    # ALSA/PipeWire plugins are dlopened and are not in the normal ELF closure.
+    for name in ('alsa-lib', 'pipewire-0.3', 'spa-0.2'):
+        roots = [
+            Path(p) for p in os.environ.get('SHIRAZ_SYSTEM_LIBRARY_PATH', '').split(':') if p
+        ] + [Path('/usr/lib')]
+        folder = next(
+            (root / name for root in roots if (root / name).is_dir()), Path('/usr/lib') / name
+        )
+        if folder.is_dir():
+            for path in folder.rglob('*.so'):
+                target = appdir / 'usr/lib' / name / path.relative_to(folder)
+                copy_file(path, target)
+                libraries.extra_sources[str(target.relative_to(appdir))] = {
+                    'source': str(path.resolve()),
+                    'sha256': sha256(path),
+                }
+                libraries.scan(path)
+    for name in ('alsa', 'pipewire', 'X11/xkb'):
+        roots = [Path(p) for p in os.environ.get('SHIRAZ_SYSTEM_DATA_PATH', '').split(':') if p] + [
+            Path('/usr/share')
+        ]
+        folder = next(
+            (root / name for root in roots if (root / name).is_dir()), Path('/usr/share') / name
+        )
+        if folder.is_dir():
+            shutil.copytree(folder, appdir / 'usr/share' / name, symlinks=False)
+            for path in folder.rglob('*'):
+                if path.is_file():
+                    target = appdir / 'usr/share' / name / path.relative_to(folder)
+                    libraries.extra_sources[str(target.relative_to(appdir))] = {
+                        'source': str(path.resolve()),
+                        'sha256': sha256(path),
+                    }
+    # Host /etc/alsa symlinks are not portable inside the package.
+    alsa_config = appdir / 'usr/share/alsa/alsa.conf'
+    pipewire_config = appdir / 'usr/share/alsa/alsa.conf.d/50-pipewire.conf'
+    if alsa_config.is_file() and pipewire_config.is_file():
+        with alsa_config.open('a') as stream:
+            stream.write('\n' + pipewire_config.read_text())
+
+
+def package_trust_store(work, share, ca):
+    classes = work / 'trust-classes'
+    classes.mkdir(exist_ok=True)
+    subprocess.run(
+        ['javac', '-d', str(classes), str(ROOT / 'packaging/BuildTrustStore.java')], check=True
+    )
+    subprocess.run(
+        ['java', '-cp', str(classes), 'BuildTrustStore', str(ca), str(share / 'cacerts.jks')],
+        check=True,
+    )
 
 
 def build(args):
@@ -603,19 +742,7 @@ def build(args):
     (appdir / 'AppRun').chmod(0o755)
     libraries = Libraries(appdir)
     multiarch = 'aarch64-linux-gnu' if architecture == 'aarch64' else 'x86_64-linux-gnu'
-    # The bridge is compiled with the flake's libunwind headers. Select the
-    # matching shared library before transitive scanning can pick Ubuntu's
-    # older libunwind with the same SONAME.
-    unwind_override = os.environ.get('SHIRAZ_LIBUNWIND_SO8')
-    if unwind_override:
-        # The Nix libunwind RUNPATH points at Nix glibc. Use Ubuntu only while
-        # scanning this library; other bundled Nix tools need their own ABI.
-        library_path = libraries.env['LD_LIBRARY_PATH']
-        try:
-            libraries.env['LD_LIBRARY_PATH'] = library_path + ':/usr/lib/' + multiarch
-            libraries.add(Path(unwind_override), 'libunwind.so.8')
-        finally:
-            libraries.env['LD_LIBRARY_PATH'] = library_path
+    select_unwind(libraries, multiarch)
     libraries.scan(binaries / 'shiraz-app')
     for name in RUNTIME_LIBS:
         libraries.add(ROOT / 'build' / ('lib' + name + '.so'))
@@ -632,35 +759,7 @@ def build(args):
         for path in sorted(folder.glob('*.so*')):
             if elf(path):
                 libraries.add(path)
-    for name in DISPLAY_LIBS:
-        libraries.system(name)
-    # GLVND loads its EGL vendor and Mesa loads its DRI driver with dlopen(),
-    # so ldd on libEGL.so.1 cannot discover either dependency. Without these,
-    # a Wayland window can be created but SDL cannot create a renderer.
-    if (appdir / 'usr/lib/libEGL.so.1').is_file():
-        libraries.system('libEGL_mesa.so.0')
-        dri_roots = (
-            Path('/usr/lib') / multiarch / 'dri',
-            Path('/lib') / multiarch / 'dri',
-            Path('/usr/lib/dri'),
-            Path('/lib/dri'),
-        )
-        swrast = next(
-            (root / 'swrast_dri.so' for root in dri_roots if (root / 'swrast_dri.so').is_file()),
-            None,
-        )
-        if swrast is None:
-            raise RuntimeError('Missing Mesa swrast_dri.so for portable Wayland rendering')
-        libraries.add(swrast, 'swrast_dri.so')
-        vendor = appdir / 'usr/share/glvnd/egl_vendor.d/50_mesa.json'
-        vendor.parent.mkdir(parents=True, exist_ok=True)
-        vendor.write_text(
-            '{"file_format_version":"1.0.0","ICD":{"library_path":"libEGL_mesa.so.0"}}\n'
-        )
-    validate_unwind_abi(libraries.directory)
-    for name in ('libnss_dns.so.2', 'libnss_files.so.2'):
-        if (Path('/usr/lib') / name).is_file():
-            libraries.add(Path('/usr/lib') / name)
+    package_display(libraries, multiarch)
     for name in ('dalvikvm', 'dex2oat'):
         source = HOST / 'bin' / name
         if name == 'dalvikvm' and (HOST / 'bin/dalvikvm64').is_file():
@@ -695,79 +794,11 @@ def build(args):
     native_arch = 'aarch64' if use_digitalis else architecture
     native_payload = extract_native(share / 'original.apk', appdir / 'usr/android-lib', native_arch)
     digitalis_meta = bundle_digitalis(appdir, libraries, digitalis_dir) if use_digitalis else None
-    copy_file(
-        ROOT / '.local/share/bionic_translation/cfg.d/bionic_translation.cfg',
-        share / 'bionic_translation/cfg.d/bionic_translation.cfg',
-    )
-    cfg = share / 'bionic_translation/cfg.d/bionic_translation.cfg'
-    cfg_text = cfg.read_text()
-    for android_name, host_name in (
-        ('libEGL.so', 'libEGL.so.1'),
-        ('libGLESv2.so', 'libGLESv2.so.2'),
-        ('libGLESv3.so', 'libGLESv2.so.2'),
-    ):
-        cfg_text = re.sub(
-            r'^' + re.escape(android_name) + r'\s+' + re.escape(host_name) + r'\b',
-            android_name + ' libEGL_shiraz.so.1',
-            cfg_text,
-            flags=re.M,
-        )
-    cfg.write_text(cfg_text)
-    copy_file(
-        ROOT / 'packaging/bionic-host.cfg', share / 'bionic_translation/cfg.d/shiraz-host.cfg'
-    )
+    package_bionic_config(share)
     (appdir / 'usr/lib/libandroid.so.0').symlink_to('libandroid.so')
-    (share / 'fonts.conf').write_text(
-        '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd"><fontconfig><dir prefix="relative">fonts</dir><cachedir prefix="xdg">fontconfig</cachedir><alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias><alias><family>serif</family><prefer><family>Noto Serif</family></prefer></alias><alias><family>monospace</family><prefer><family>Droid Sans Mono</family></prefer></alias></fontconfig>\n'
-    )
-    # ALSA/PipeWire plugins are dlopened and are not in the normal ELF closure.
-    for name in ('alsa-lib', 'pipewire-0.3', 'spa-0.2'):
-        roots = [
-            Path(p) for p in os.environ.get('SHIRAZ_SYSTEM_LIBRARY_PATH', '').split(':') if p
-        ] + [Path('/usr/lib')]
-        folder = next(
-            (root / name for root in roots if (root / name).is_dir()), Path('/usr/lib') / name
-        )
-        if folder.is_dir():
-            for path in folder.rglob('*.so'):
-                target = appdir / 'usr/lib' / name / path.relative_to(folder)
-                copy_file(path, target)
-                libraries.extra_sources[str(target.relative_to(appdir))] = {
-                    'source': str(path.resolve()),
-                    'sha256': sha256(path),
-                }
-                libraries.scan(path)
-    for name in ('alsa', 'pipewire', 'X11/xkb'):
-        roots = [Path(p) for p in os.environ.get('SHIRAZ_SYSTEM_DATA_PATH', '').split(':') if p] + [
-            Path('/usr/share')
-        ]
-        folder = next(
-            (root / name for root in roots if (root / name).is_dir()), Path('/usr/share') / name
-        )
-        if folder.is_dir():
-            shutil.copytree(folder, appdir / 'usr/share' / name, symlinks=False)
-            for path in folder.rglob('*'):
-                if path.is_file():
-                    target = appdir / 'usr/share' / name / path.relative_to(folder)
-                    libraries.extra_sources[str(target.relative_to(appdir))] = {
-                        'source': str(path.resolve()),
-                        'sha256': sha256(path),
-                    }
-    # Host /etc/alsa symlinks are not portable inside the package.
-    alsa_config = appdir / 'usr/share/alsa/alsa.conf'
-    pipewire_config = appdir / 'usr/share/alsa/alsa.conf.d/50-pipewire.conf'
-    if alsa_config.is_file() and pipewire_config.is_file():
-        with alsa_config.open('a') as stream:
-            stream.write('\n' + pipewire_config.read_text())
-    classes = work / 'trust-classes'
-    classes.mkdir(exist_ok=True)
-    subprocess.run(
-        ['javac', '-d', str(classes), str(ROOT / 'packaging/BuildTrustStore.java')], check=True
-    )
-    subprocess.run(
-        ['java', '-cp', str(classes), 'BuildTrustStore', str(ca), str(share / 'cacerts.jks')],
-        check=True,
-    )
+    package_fontconfig(share)
+    package_media(libraries)
+    package_trust_store(work, share, ca)
     aot = (
         None
         if args.no_aot

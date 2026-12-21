@@ -48,6 +48,12 @@ def graphics_assets(directory):
 
 # name: (source tree, default output, work directory, asset generator or None)
 FIXTURES = {
+    'standalone': (
+        ROOT / 'tests/standalone-apk',
+        ROOT / 'build/standalone-apk/fixture.apk',
+        ROOT / 'build/standalone-apk/work',
+        None,
+    ),
     "job-work": (
         ROOT / "tests/job-work-apk",
         ROOT / "build/macos-apk/job-work.apk",

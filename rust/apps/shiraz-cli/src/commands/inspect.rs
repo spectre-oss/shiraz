@@ -146,10 +146,11 @@ pub fn cmd_metadata(args: MetadataArgs) -> CliResult<i32> {
     }
     let (root, _) = resolve_shiraz_paths();
     let report = inspect_apk_path(&args.apk, true)?;
-    let data_dir = root
-        .join("data")
-        .join("apps")
-        .join(&report.manifest.package);
+    let data_dir = shiraz_art::art_command::app_data_path(
+        &root,
+        &report.manifest.package,
+        &super::current_env_map(),
+    )?;
     let facts =
         registry_metadata_for_apk(&args.apk, &data_dir, &report, args.installer.as_deref())?;
     use std::io::Write;

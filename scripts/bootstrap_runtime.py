@@ -106,6 +106,12 @@ PATCHES = {
                 'linker/linker.c': '120cbd7b332b69ca1a937dd269438dacbe520f204374fc2838081e6006a4f9f7',
             },
         ),
+        (
+            'bionic-library-path.patch',
+            {
+                'linker/linker.c': '7bd71f838c35bfa445971688ab2e47ebbff0d2ab607fc73d9783e0286eb544f9',
+            },
+        ),
     ],
     'art_standalone': [
         (

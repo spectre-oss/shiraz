@@ -458,10 +458,12 @@ impl WorkerSpawner for RustWorkerSpawner {
         let session_num = spec.session_fd.as_raw_fd();
         let lifetime_num = spec.lifetime_fd.as_ref().map(|f| f.as_raw_fd());
 
-        let mut cmd = if let Some(loader) = self
-            .env
-            .get("SHIRAZ_RUNTIME_LOADER")
-            .filter(|s| !s.is_empty() && Path::new(s.as_str()).is_file())
+        // The standalone CLI is static. Its loader is only for ART.
+        let mut cmd = if !cfg!(target_feature = "crt-static")
+            && let Some(loader) = self
+                .env
+                .get("SHIRAZ_RUNTIME_LOADER")
+                .filter(|s| !s.is_empty() && Path::new(s.as_str()).is_file())
         {
             let mut c = Command::new(loader);
             if let Some(lib_path) = self

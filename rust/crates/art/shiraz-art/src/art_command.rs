@@ -202,6 +202,56 @@ pub fn local_path(root: &Path, path: &Path, directory: &str) -> Result<PathBuf> 
     Ok(resolved_path)
 }
 
+/// Use the same persistent data root as the registry and service broker. A
+/// standalone runtime can be replaced or its cache cleared between launches.
+pub fn app_data_path(
+    root: &Path,
+    package: &str,
+    env: &BTreeMap<String, String>,
+) -> Result<PathBuf> {
+    if !is_valid_java_name(package) {
+        return Err(ArtError::Format("Invalid package name".to_owned()));
+    }
+    let base = env
+        .get("SHIRAZ_DATA_ROOT")
+        .filter(|value| !value.is_empty())
+        .map(Path::new)
+        .unwrap_or(root);
+    local_path(base, &base.join("data/apps").join(package), "data")
+}
+
+pub(crate) fn create_app_data(path: &Path) -> Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)?;
+    Ok(())
+}
+
+pub(crate) fn add_android_preloads(root: &Path, env: &mut BTreeMap<String, String>) {
+    let names = [
+        "libshiraz-android-process.so",
+        "libandroid.so",
+        "libshiraz-resources.so",
+        "libshiraz-android-fonts.so",
+    ];
+    // ld.so splits --preload at both colons and spaces. The standalone loader
+    // already searches the private library and build directories before APK code.
+    let mut preload = if env.contains_key("SHIRAZ_STANDALONE_EXE") {
+        names.join(":")
+    } else {
+        names
+            .map(|name| root.join("build").join(name).display().to_string())
+            .join(":")
+    };
+    if let Some(existing) = env.get("LD_PRELOAD").filter(|s| !s.is_empty()) {
+        preload.push(':');
+        preload.push_str(existing);
+    }
+    env.insert("LD_PRELOAD".to_owned(), preload);
+}
+
 /// Normalizes a declared Android process name without accepting paths/argv (`runtime.py:1510-1518`).
 pub fn normalize_process_name(package: &str, process: &str) -> Result<String> {
     if process.is_empty() || process.len() > 1024 {
@@ -918,22 +968,7 @@ pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap
         env.insert("SHIRAZ_AUDIO_DEVICE".to_owned(), detected.to_owned());
     }
 
-    let platform_libs = [
-        spec.root.join("build/libshiraz-android-process.so"),
-        spec.root.join("build/libandroid.so"),
-        spec.root.join("build/libshiraz-resources.so"),
-        spec.root.join("build/libshiraz-android-fonts.so"),
-    ];
-    let mut ld_preload = platform_libs
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join(":");
-    if let Some(existing_preload) = env.get("LD_PRELOAD").filter(|s| !s.is_empty()) {
-        ld_preload.push(':');
-        ld_preload.push_str(existing_preload);
-    }
-    env.insert("LD_PRELOAD".to_owned(), ld_preload);
+    add_android_preloads(&spec.root, &mut env);
 
     let (aot_args, gc_args, check_jni_args, trace_aot_args) =
         compute_gc_and_boot_aot_args(&environ, &spec.execution_options, &machine, "0", "1");
@@ -1294,11 +1329,7 @@ pub fn prepare_direct_activity_ref(
         &opts.root.join("build/runs").join(&opts.report.apk_sha256),
         "build",
     )?;
-    let data = local_path(
-        opts.root,
-        &opts.root.join("data/apps").join(&package),
-        "data",
-    )?;
+    let data = app_data_path(opts.root, &package, &env_in)?;
     let process_identity = if activity_process.starts_with(':') {
         format!("{package}{activity_process}")
     } else {
@@ -1308,7 +1339,7 @@ pub fn prepare_direct_activity_ref(
         .join("processes")
         .join(format_sha256_str(&process_identity));
     std::fs::create_dir_all(&work)?;
-    std::fs::create_dir_all(&data)?;
+    create_app_data(&data)?;
 
     let session = package_session(&data, &opts.report.apk_sha256, Some(&process_identity))?;
     let timestamps = session.timestamps();

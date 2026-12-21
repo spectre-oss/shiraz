@@ -21,9 +21,10 @@ use shiraz_types::{HostOs, LogLevel, PackageName, SandboxPolicy, is_valid_java_n
 use shiraz_wire::properties::properties_text;
 
 use crate::art_command::{
-    LaunchCommandSpec, SENSITIVE_HOST_ENV, activity_process_name, art_execution_options,
-    explicit_activity, format_sha256_str, launch_command, local_path, manifest_bool,
-    runtime_inputs, staged_aot_substitution, validate_common_launch_bounds,
+    LaunchCommandSpec, SENSITIVE_HOST_ENV, activity_process_name, app_data_path,
+    art_execution_options, create_app_data, explicit_activity, format_sha256_str, launch_command,
+    local_path, manifest_bool, runtime_inputs, staged_aot_substitution,
+    validate_common_launch_bounds,
 };
 use crate::darwin::{
     DARWIN_GLES, DARWIN_LIBRARIES, darwin_fontconfig_failure, darwin_guest_bridge,
@@ -872,7 +873,9 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             )));
         }
         return Err(ArtError::Format(format!(
-            "Runtime is not built; run make runtime-art build framework. Missing: {}",
+            "This CLI needs the Android runtime at {}. Use the standalone shiraz executable \
+             (make rust-standalone) or run make runtime-art build framework in the source tree. Missing: {}",
+            opts.root.display(),
             missing.join(", ")
         )));
     }
@@ -927,11 +930,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         &opts.root.join("build/runs").join(&opts.report.apk_sha256),
         "build",
     )?;
-    let data = local_path(
-        &opts.root,
-        &opts.root.join("data/apps").join(&package),
-        "data",
-    )?;
+    let data = app_data_path(&opts.root, &package, &opts.environ)?;
     let mut process_identity: Option<String> = None;
     if opts.registry.is_some() {
         let raw_id = service_process
@@ -947,7 +946,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         process_identity = Some(norm_id);
     }
     std::fs::create_dir_all(&work)?;
-    std::fs::create_dir_all(&data)?;
+    create_app_data(&data)?;
 
     let _session_guard =
         package_session(&data, &opts.report.apk_sha256, process_identity.as_deref())?;
@@ -1326,12 +1325,9 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     ) {
         Ok(rc) => rc,
         Err(ArtError::Timeout(_)) => {
-            let rel = work
-                .strip_prefix(&opts.root)
-                .unwrap_or(&work)
-                .to_string_lossy();
             return Err(ArtError::Timeout(format!(
-                "Activity timed out; inspect {rel}/stderr.log"
+                "Activity timed out. Inspect {}",
+                work.join("stderr.log").display()
             )));
         }
         Err(err) => return Err(err),
@@ -1416,10 +1412,6 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     std::fs::write(work.join("result.json"), &json_bytes)?;
 
     if exit_code != 0 {
-        let rel = work
-            .strip_prefix(&opts.root)
-            .unwrap_or(&work)
-            .to_string_lossy();
         let detail = if let Some(c) = missing_cls {
             format!("; missing framework class {c}")
         } else if let Some(m) = missing_meth {
@@ -1428,7 +1420,8 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             String::new()
         };
         return Err(ArtError::Format(format!(
-            "Activity failed ({exit_code}){detail}; inspect {rel}/stderr.log"
+            "Activity failed ({exit_code}){detail}. Inspect {}",
+            stderr_path.display()
         )));
     }
 

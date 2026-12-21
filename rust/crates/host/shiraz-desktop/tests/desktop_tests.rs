@@ -118,6 +118,42 @@ impl ReadBytesHelper for PathBuf {
 }
 
 #[test]
+fn standalone_desktop_entries_use_the_copy_outside_the_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = test_env(dir.path());
+    let exe = dir.path().join("Shiraz 100%");
+    fs::write(&exe, b"test").unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+    env.insert("SHIRAZ_STANDALONE_EXE".into(), exe.display().to_string());
+    let cmd = desktop_exec_quote(exe.to_str().unwrap()).unwrap();
+    let resolver = ExecResolver::default();
+    let shortcut = write_desktop_entry_with_resolver(
+        "org.example.app",
+        "Example",
+        None,
+        false,
+        &env,
+        &resolver,
+    )
+    .unwrap();
+    let body = fs::read_to_string(shortcut).unwrap();
+    assert!(body.contains(&format!("Exec={cmd} launch-app org.example.app\n")));
+    assert!(body.contains(&format!("Exec={cmd} ctl stop org.example.app\n")));
+    let mime = ensure_mime_apk_handler_with_resolver(&env, &resolver).unwrap();
+    assert!(
+        fs::read_to_string(mime.installer_desktop)
+            .unwrap()
+            .contains(&format!("Exec={cmd} install-app %f\n"))
+    );
+    let auto = sync_autostart_entry_with_resolver(true, &env, &resolver).unwrap();
+    assert!(
+        fs::read_to_string(auto)
+            .unwrap()
+            .contains(&format!("Exec={cmd} daemon\n"))
+    );
+}
+
+#[test]
 fn test_xdg_desktop_entry_categories_mime_and_autostart() {
     let dir = tempfile::tempdir().unwrap();
     let env = test_env(dir.path());

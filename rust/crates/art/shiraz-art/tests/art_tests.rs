@@ -14,8 +14,9 @@ use std::time::Duration;
 
 use shiraz_apk::inspect_apk_path;
 use shiraz_art::art_command::{
-    DirectActivityOptions, LaunchCommandSpec, activity_process_name, art_execution_options,
-    explicit_activity, launch_command, prepare_direct_activity, runtime_inputs,
+    DirectActivityOptions, LaunchCommandSpec, activity_process_name, app_data_path,
+    art_execution_options, explicit_activity, launch_command, prepare_direct_activity,
+    runtime_inputs,
 };
 use shiraz_art::art_runner::{
     LaunchTargetKind, RunActivityOptions, art_sandbox_max_processes, run_activity,
@@ -40,6 +41,27 @@ fn repo_root() -> PathBuf {
         .join("../../../..")
         .canonicalize()
         .expect("repo root")
+}
+
+#[test]
+fn standalone_data_survives_runtime_changes_and_respects_confinement() {
+    let tmp = tempfile::tempdir().unwrap();
+    let first = tmp.path().join("runtime-a");
+    let next = tmp.path().join("runtime-b");
+    let state = tmp.path().join("state");
+    let mut env = BTreeMap::new();
+    assert_eq!(
+        app_data_path(&first, "org.example", &env).unwrap(),
+        first.join("data/apps/org.example")
+    );
+    env.insert("SHIRAZ_DATA_ROOT".into(), state.display().to_string());
+    let data = app_data_path(&first, "org.example", &env).unwrap();
+    assert_eq!(data, state.join("data/apps/org.example"));
+    assert_eq!(app_data_path(&next, "org.example", &env).unwrap(), data);
+    assert!(app_data_path(&next, "../other", &env).is_err());
+    fs::create_dir_all(&state).unwrap();
+    std::os::unix::fs::symlink(&first, state.join("data")).unwrap();
+    assert!(app_data_path(&next, "org.example", &env).is_err());
 }
 
 fn minimal_dex() -> Vec<u8> {

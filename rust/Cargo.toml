@@ -30,6 +30,7 @@ members = [
     "crates/ndk/shiraz-icu",
     "crates/ndk/shiraz-elf-loader",
     "apps/shiraz-cli",
+    "apps/shiraz-standalone",
     "apps/shiraz-daemon",
     "apps/shiraz-sandbox-exec",
     "apps/shiraz-appimage-run",

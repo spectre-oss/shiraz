@@ -1901,10 +1901,12 @@ fn default_spawn_worker(
     } else {
         let cli = crate::service_worker::resolve_worker_cli(shiraz_root.as_deref(), &req.env)
             .ok_or_else(|| SessionError::Runtime("Activity worker requires shiraz-cli".into()))?;
-        if let Some(loader) = req
-            .env
-            .get("SHIRAZ_RUNTIME_LOADER")
-            .filter(|s| !s.is_empty())
+        // The standalone CLI is static. Its loader is only for ART.
+        if !cfg!(target_feature = "crt-static")
+            && let Some(loader) = req
+                .env
+                .get("SHIRAZ_RUNTIME_LOADER")
+                .filter(|s| !s.is_empty())
         {
             cmd_argv.push(loader.clone());
             if let Some(libs) = req

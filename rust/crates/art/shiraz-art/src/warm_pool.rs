@@ -26,8 +26,8 @@ pub use shiraz_platform::perf_boost::{boost_process_big_cores, detect_big_cpus};
 pub use shiraz_wire::warm_pool::{READY_BANNER, WarmPoolHandoff, encode_handoff_payload};
 
 use crate::art_command::{
-    JARS, SENSITIVE_HOST_ENV, art_execution_options, compute_gc_and_boot_aot_args,
-    detect_pipewire_alsa, runtime_inputs, staged_aot_substitution,
+    JARS, SENSITIVE_HOST_ENV, add_android_preloads, art_execution_options,
+    compute_gc_and_boot_aot_args, detect_pipewire_alsa, runtime_inputs, staged_aot_substitution,
 };
 use crate::darwin::{DARWIN_FONTCONFIG_FILE, DARWIN_JARS, DARWIN_LIBRARIES};
 use crate::error::{ArtError, Result};
@@ -285,22 +285,7 @@ pub fn build_standby_command_with_machine(
     }
 
     if !darwin {
-        let platform_libs = [
-            root.join("build/libshiraz-android-process.so"),
-            root.join("build/libandroid.so"),
-            root.join("build/libshiraz-resources.so"),
-            root.join("build/libshiraz-android-fonts.so"),
-        ];
-        let mut preload = platform_libs
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-            .join(":");
-        if let Some(existing) = env.get("LD_PRELOAD").filter(|s| !s.is_empty()) {
-            preload.push(':');
-            preload.push_str(existing);
-        }
-        env.insert("LD_PRELOAD".to_owned(), preload);
+        add_android_preloads(root, &mut env);
     }
 
     let machine = machine_override
