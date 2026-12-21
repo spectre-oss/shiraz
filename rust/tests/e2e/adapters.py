@@ -158,9 +158,14 @@ def rust_profile() -> str:
     return os.environ.get('SHIRAZ_RUST_PROFILE', 'debug').strip().lower() or 'debug'
 
 
+def rust_target_dir() -> Path:
+    """Resolve paths the same way as Cargo launched from the Rust workspace."""
+    return RUST_ROOT / (os.environ.get('CARGO_TARGET_DIR') or 'target')
+
+
 def rust_binary_path(name: str) -> Path:
     """Return expected path to a compiled Rust debug (or release) binary."""
-    return RUST_ROOT / 'target' / rust_profile() / name
+    return rust_target_dir() / rust_profile() / name
 
 
 def rust_binaries_available() -> bool:
@@ -195,7 +200,9 @@ def require_rust_crate_verified(*crate_names: str) -> None:
             any_failed = any(m.group(1) != 'ok' for m in matches)
             err: Optional[str] = None
             if proc.returncode != 0:
-                tail = (proc.stderr or proc.stdout).strip()[-1000:]
+                # libtest prints failing assertions on stdout. Cargo's stderr
+                # alone reports only which test binary to run again.
+                tail = '\n'.join((proc.stdout.strip()[-1800:], proc.stderr.strip()[-600:]))
                 err = f'cargo test -p {crate} --locked failed (rc={proc.returncode}): {tail}'
             elif not matches:
                 err = f'cargo test -p {crate} --locked emitted no test result lines'
@@ -287,7 +294,7 @@ def _ensure_wire_parity_proc() -> subprocess.Popen[str]:
     )
     if build.returncode != 0:
         raise RuntimeError(f'Failed to build wire_parity example:\n{build.stderr}')
-    target_dir = Path(os.environ.get('CARGO_TARGET_DIR', str(RUST_ROOT / 'target')))
+    target_dir = rust_target_dir()
     exe_name = 'wire_parity.exe' if os.name == 'nt' else 'wire_parity'
     exe = target_dir / 'debug' / 'examples' / exe_name
     if not exe.is_file():

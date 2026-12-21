@@ -153,6 +153,16 @@ fn broker_call(sock: &StdUnixStream, req: &Value) -> (Value, Vec<OwnedFd>) {
     read_packet_sync(sock, Some(Duration::from_secs(5)), 1).unwrap()
 }
 
+// The control acknowledgement opens a channel. It doesn't mean the worker
+// has accepted the ticket yet. Releasing the lease before its service reply
+// would revoke the pending ticket and race the restart under test.
+fn wait_for_start_reply(mut fds: Vec<OwnedFd>) {
+    assert_eq!(fds.len(), 1);
+    let client = StdUnixStream::from(fds.pop().unwrap());
+    let (reply, _) = read_packet_sync(&client, Some(Duration::from_secs(5)), 0).unwrap();
+    assert_eq!(reply, json!({"started": true}));
+}
+
 // ---------------------------------------------------------------------------
 // In-process real-socket WorkerSpawner for testing ServiceProcess / ReceiverProcess
 // ---------------------------------------------------------------------------
@@ -178,7 +188,8 @@ impl WorkerHandle for ThreadWorkerHandle {
     fn wait_timeout(&mut self, timeout: Duration) -> shiraz_broker::Result<Option<i32>> {
         let deadline = std::time::Instant::now() + timeout;
         loop {
-            if let Some(code) = *self.exit_code.lock().unwrap() {
+            // The worker needs the exit-code lock to finish. Release it before joining.
+            if let Some(code) = self.try_wait()? {
                 if let Some(j) = self.join.take() {
                     let _ = j.join();
                 }
@@ -643,7 +654,7 @@ async fn test_service_lifecycle_start_stop_and_crash_restart() {
                 let kind = u32::from_be_bytes(payload[4..8].try_into().unwrap());
                 let ticket = u64::from_be_bytes(payload[8..16].try_into().unwrap());
                 assert_eq!(kind, 2);
-                fds.clear();
+                let client = StdUnixStream::from(fds.pop().unwrap());
                 write_packet_sync(
                     &ctrl,
                     &json!({"uid": caller_uid, "start_ticket": ticket}),
@@ -667,6 +678,7 @@ async fn test_service_lifecycle_start_stop_and_crash_restart() {
                     }),
                 );
                 assert_eq!(comp["ok"], true);
+                write_packet_sync(&client, &json!({"started": true}), &[]).unwrap();
 
                 // Crash: close session abruptly while started=true & restart_mode=3!
                 *exit_code.lock().unwrap() = Some(1);
@@ -743,8 +755,7 @@ async fn test_service_lifecycle_start_stop_and_crash_restart() {
         &json!({"op": "open_service_for_start", "package": "org.svc.host", "component": "org.svc.host.StickySvc"}),
     );
     assert_eq!(started["ok"], true);
-    assert_eq!(fds.len(), 1);
-    drop(fds);
+    wait_for_start_reply(fds);
 
     // Release caller's lease; worker #1 has started=true so it stays alive until it crashes, then auto-restarts!
     let (rel, _) = broker_call(
@@ -996,7 +1007,7 @@ async fn test_receiver_process_offline_timeout_and_prompt_close() {
         fn wait_timeout(&mut self, timeout: Duration) -> shiraz_broker::Result<Option<i32>> {
             let deadline = std::time::Instant::now() + timeout;
             loop {
-                if let Some(code) = *self.exit_code.lock().unwrap() {
+                if let Some(code) = self.try_wait()? {
                     if let Some(j) = self.join.take() {
                         let _ = j.join();
                     }
@@ -1636,7 +1647,6 @@ async fn test_sticky_service_crash_restart_with_slow_owned_receiver_lease() {
     );
 
     struct SlowReceiverHandle {
-        spawned_at: std::time::Instant,
         exit_code: Arc<Mutex<Option<i32>>>,
         join: Option<std::thread::JoinHandle<()>>,
         control_shutdown: StdUnixStream,
@@ -1653,17 +1663,7 @@ async fn test_sticky_service_crash_restart_with_slow_owned_receiver_lease() {
         fn wait_timeout(&mut self, timeout: Duration) -> shiraz_broker::Result<Option<i32>> {
             let deadline = std::time::Instant::now() + timeout;
             loop {
-                if self.spawned_at.elapsed() >= Duration::from_millis(1000) {
-                    let mut g = self.exit_code.lock().unwrap();
-                    if g.is_none() {
-                        *g = Some(0);
-                    }
-                    if let Some(j) = self.join.take() {
-                        let _ = j.join();
-                    }
-                    return Ok(*g);
-                }
-                if let Some(code) = *self.exit_code.lock().unwrap() {
+                if let Some(code) = self.try_wait()? {
                     if let Some(j) = self.join.take() {
                         let _ = j.join();
                     }
@@ -1711,7 +1711,6 @@ async fn test_sticky_service_crash_restart_with_slow_owned_receiver_lease() {
                     }
                 });
                 return Ok(Box::new(SlowReceiverHandle {
-                    spawned_at: std::time::Instant::now(),
                     exit_code,
                     join: Some(join),
                     control_shutdown: ctrl_dup,
@@ -1747,7 +1746,7 @@ async fn test_sticky_service_crash_restart_with_slow_owned_receiver_lease() {
                     assert_eq!(payload.len(), 16);
                     let caller_uid = u32::from_be_bytes(payload[0..4].try_into().unwrap());
                     let ticket = u64::from_be_bytes(payload[8..16].try_into().unwrap());
-                    fds.clear();
+                    let client = StdUnixStream::from(fds.pop().unwrap());
                     write_packet_sync(
                         &ctrl,
                         &json!({"uid": caller_uid, "start_ticket": ticket}),
@@ -1769,6 +1768,7 @@ async fn test_sticky_service_crash_restart_with_slow_owned_receiver_lease() {
                         }),
                     );
                     assert_eq!(comp["ok"], true, "service_start_completed failed: {comp}");
+                    write_packet_sync(&client, &json!({"started": true}), &[]).unwrap();
 
                     // Hold a slow-closing (~1s) owned receiver lease, then crash!
                     let (rcv_rep, rcv_fds) = broker_call(
@@ -1846,7 +1846,7 @@ async fn test_sticky_service_crash_restart_with_slow_owned_receiver_lease() {
         }),
     );
     assert_eq!(started["ok"], true);
-    drop(sfds);
+    wait_for_start_reply(sfds);
 
     let (rel, _) = broker_call(
         &caller,
@@ -2096,7 +2096,7 @@ async fn test_start_job_close_race_and_post_spawn_capacity_recheck() {
             fn wait_timeout(&mut self, timeout: Duration) -> shiraz_broker::Result<Option<i32>> {
                 let deadline = std::time::Instant::now() + timeout;
                 loop {
-                    if let Some(code) = *self.exit_code.lock().unwrap() {
+                    if let Some(code) = self.try_wait()? {
                         self.closed_flag.store(true, Ordering::Release);
                         if let Some(j) = self.join.take() {
                             let _ = j.join();

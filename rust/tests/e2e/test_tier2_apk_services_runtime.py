@@ -1482,7 +1482,7 @@ class TestTier2Aarch64Target(unittest.TestCase):
             self.assertEqual(rep['machine'], 183)
             self.assertIn('libc.so.6', rep['needed'])
             targets = [elf_out]
-            target_root = adapters.RUST_ROOT / 'target' / 'aarch64-unknown-linux-gnu'
+            target_root = adapters.rust_target_dir() / 'aarch64-unknown-linux-gnu'
             for prof in ('debug', 'release'):
                 for bname in ('shiraz-cli', 'shiraz-daemon', 'shiraz-sandbox-exec'):
                     cand = target_root / prof / bname

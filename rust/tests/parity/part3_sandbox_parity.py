@@ -2,8 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Differential parity tests comparing Rust `shiraz-sandbox` & `shiraz-sandbox-exec` against Python."""
 
-import ctypes
-import errno
 import json
 import os
 from pathlib import Path
@@ -24,8 +22,8 @@ for p in (str(SRC_DIR), str(PY_TESTS_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from shiraz import sandbox as py_sandbox
-from shiraz import sandbox_exec as py_sandbox_exec
+from shiraz import sandbox as py_sandbox  # noqa: E402
+from shiraz import sandbox_exec as py_sandbox_exec  # noqa: E402
 
 
 class SandboxParityTests(unittest.TestCase):
@@ -45,6 +43,8 @@ class SandboxParityTests(unittest.TestCase):
                 "--example",
                 "sandbox_parity",
                 "-p",
+                "shiraz-sandbox-exec",
+                "--bin",
                 "shiraz-sandbox-exec",
             ],
             cwd=str(RUST_ROOT),
@@ -218,12 +218,24 @@ class SandboxParityTests(unittest.TestCase):
                     )
                     self.assertEqual(
                         rs_launch["command"],
-                        ["/usr/bin/sandbox-exec", "-f", rs_launch["profile_path"], "/bin/echo", "ok"],
+                        [
+                            "/usr/bin/sandbox-exec",
+                            "-f",
+                            rs_launch["profile_path"],
+                            "/bin/echo",
+                            "ok",
+                        ],
                     )
                 elif system == "Linux":
                     self.assertEqual(
                         rs_launch["command"],
-                        [str(self.sandbox_exec_bin), rs_launch["plan_path"], "--", "/bin/echo", "ok"],
+                        [
+                            str(self.sandbox_exec_bin),
+                            rs_launch["plan_path"],
+                            "--",
+                            "/bin/echo",
+                            "ok",
+                        ],
                     )
                 else:
                     self.assertEqual(rs_launch["command"], py_launch.command)

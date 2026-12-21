@@ -280,11 +280,7 @@ class TestTier1ArscLabelIcon(unittest.TestCase):
         fg_png = fixtures.build_png(1, 1, (200, 210, 220, 255))
         arsc = fixtures.build_arsc_table(
             ['res/ic_launcher.xml', 'res/fg.png'],
-            [
-                fixtures.build_arsc_type_chunk(
-                    1, {1: (3, 0, False), 3: (3, 1, False)}
-                )
-            ],
+            [fixtures.build_arsc_type_chunk(1, {1: (3, 0, False), 3: (3, 1, False)})],
         )
         with fixtures.TempWorkspace() as ws:
             apk = fixtures.build_apk(
@@ -292,9 +288,7 @@ class TestTier1ArscLabelIcon(unittest.TestCase):
                 manifest_bytes=fixtures.build_axml_manifest(icon_res_id=0x7F010001),
                 arsc_bytes=arsc,
                 extra_files={
-                    'res/ic_launcher.xml': fixtures.build_adaptive_icon_xml(
-                        fg_res_id=0x7F010003
-                    ),
+                    'res/ic_launcher.xml': fixtures.build_adaptive_icon_xml(fg_res_id=0x7F010003),
                     'res/fg.png': fg_png,
                 },
             )
@@ -397,11 +391,7 @@ class TestTier1ManifestFlags(unittest.TestCase):
 
         arsc = fixtures.build_arsc_table(
             [],
-            [
-                fixtures.build_arsc_type_chunk(
-                    1, {0: (1, 0x7F010001, False), 1: (18, 1, False)}
-                )
-            ],
+            [fixtures.build_arsc_type_chunk(1, {0: (1, 0x7F010001, False), 1: (18, 1, False)})],
         )
         self.assertEqual(resolve_boolean(ResourceTable(arsc), 0x7F010000), 'true')
 
@@ -832,9 +822,7 @@ class TestTier1ServiceBroker(unittest.TestCase):
                     )
                     reg_resp, _ = read_packet(sock, idle_timeout=2.0)
                     self.assertTrue(reg_resp['ok'], reg_resp)
-                    write_packet(
-                        qsock, {'op': 'query_dynamic_receivers', 'action': 'org.rcv.PING'}
-                    )
+                    write_packet(qsock, {'op': 'query_dynamic_receivers', 'action': 'org.rcv.PING'})
                     q, _ = read_packet(qsock, idle_timeout=2.0)
                     self.assertEqual(len(q['receivers']), 1)
                     write_packet(
@@ -1458,7 +1446,7 @@ class TestTier1MulticallCli(unittest.TestCase):
 # Feature 30: aarch64 Cross-Compile & Poco F1 ELF/ABI Checks
 # ---------------------------------------------------------------------------
 def _find_aarch64_rust_binaries() -> list[Path]:
-    target_dir = adapters.RUST_ROOT / 'target' / 'aarch64-unknown-linux-gnu'
+    target_dir = adapters.rust_target_dir() / 'aarch64-unknown-linux-gnu'
     found: list[Path] = []
     for profile in ('release', 'debug'):
         for name in ('shiraz-cli', 'shiraz-daemon', 'shiraz-sandbox-exec'):

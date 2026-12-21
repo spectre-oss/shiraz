@@ -442,7 +442,11 @@ mod tests {
         assert_eq!(runs.len(), 1);
         let run = &runs[0];
         assert_eq!(run.glyphs.len(), 11);
-        assert!(run.width > 50.0, "expected positive width, got {}", run.width);
+        assert!(
+            run.width > 50.0,
+            "expected positive width, got {}",
+            run.width
+        );
         assert!(run.glyphs.iter().all(|g| g.x_advance > 0.0));
         // Clusters increase monotonically for LTR
         assert!(run.glyphs.windows(2).all(|w| w[0].cluster <= w[1].cluster));

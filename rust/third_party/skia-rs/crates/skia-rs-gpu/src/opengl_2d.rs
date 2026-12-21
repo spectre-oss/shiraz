@@ -21,8 +21,8 @@ use skia_rs_paint::{BlendMode, Paint, StrokeCap, StrokeJoin, Style, TileMode};
 use skia_rs_path::{FillType, Path, PathElement};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::ffi::{CString, c_char, c_void};
+use std::rc::Rc;
 
 /// Maximum gradient color stops supported directly in GPU shader uniforms.
 pub const MAX_GRADIENT_STOPS: usize = 16;
@@ -796,17 +796,49 @@ impl OpenGL2DRenderer {
         let geom_prog = unsafe { compile_program(&gl, gv, gf, is_es, &["a_pos"])? };
         let tex_prog = unsafe { compile_program(&gl, tv, tf, is_es, &["a_pos"])? };
         let (sv, sf, bv, bf) = if is_es {
-            (BATCH_SOLID_VERT_GLES, BATCH_SOLID_FRAG_GLES, BATCH_TEX_VERT_GLES, BATCH_TEX_FRAG_GLES)
+            (
+                BATCH_SOLID_VERT_GLES,
+                BATCH_SOLID_FRAG_GLES,
+                BATCH_TEX_VERT_GLES,
+                BATCH_TEX_FRAG_GLES,
+            )
         } else {
-            (BATCH_SOLID_VERT_GL33, BATCH_SOLID_FRAG_GL33, BATCH_TEX_VERT_GL33, BATCH_TEX_FRAG_GL33)
+            (
+                BATCH_SOLID_VERT_GL33,
+                BATCH_SOLID_FRAG_GL33,
+                BATCH_TEX_VERT_GL33,
+                BATCH_TEX_FRAG_GL33,
+            )
         };
         let solid_prog = unsafe {
-            compile_program(&gl, sv, sf, is_es, &["a_pos", "a_p", "a_geo", "a_color", "a_sw"])?
+            compile_program(
+                &gl,
+                sv,
+                sf,
+                is_es,
+                &["a_pos", "a_p", "a_geo", "a_color", "a_sw"],
+            )?
         };
         let flat_prog = if is_es {
-            unsafe { compile_program(&gl, BATCH_FLAT_VERT_GLES, BATCH_FLAT_FRAG_GLES, true, &["a_pos", "a_color"])? }
+            unsafe {
+                compile_program(
+                    &gl,
+                    BATCH_FLAT_VERT_GLES,
+                    BATCH_FLAT_FRAG_GLES,
+                    true,
+                    &["a_pos", "a_color"],
+                )?
+            }
         } else {
-            unsafe { compile_program(&gl, BATCH_FLAT_VERT_GL33, BATCH_FLAT_FRAG_GL33, false, &["a_pos", "a_color"])? }
+            unsafe {
+                compile_program(
+                    &gl,
+                    BATCH_FLAT_VERT_GL33,
+                    BATCH_FLAT_FRAG_GL33,
+                    false,
+                    &["a_pos", "a_color"],
+                )?
+            }
         };
         let btex_prog =
             unsafe { compile_program(&gl, bv, bf, is_es, &["a_pos", "a_uv", "a_color", "a_tex"])? };
@@ -821,7 +853,8 @@ impl OpenGL2DRenderer {
         }
         let btex_u_mode = unsafe { gl.get_uniform_location(btex_prog, "u_mode") };
         let batch_vbo = unsafe {
-            gl.create_buffer().map_err(|e| format!("create batch_vbo: {e}"))?
+            gl.create_buffer()
+                .map_err(|e| format!("create batch_vbo: {e}"))?
         };
 
         let geom_u = unsafe {
@@ -890,7 +923,9 @@ impl OpenGL2DRenderer {
                 .map_err(|e| format!("create mesh_ibo: {e}"))?
         };
         let batch_ibo = unsafe {
-            let b = gl.create_buffer().map_err(|e| format!("create batch_ibo: {e}"))?;
+            let b = gl
+                .create_buffer()
+                .map_err(|e| format!("create batch_ibo: {e}"))?;
             let mut idx: Vec<u16> = Vec::with_capacity(BATCH_MAX_QUADS * 6);
             for q in 0..BATCH_MAX_QUADS as u16 {
                 let o = q * 4;
@@ -1179,7 +1214,10 @@ impl OpenGL2DRenderer {
         let w = target.width;
         let h = target.height;
         let col_major = matrix_to_gl_col_major(matrix);
-        let even_odd = matches!(path.fill_type(), FillType::EvenOdd | FillType::InverseEvenOdd);
+        let even_odd = matches!(
+            path.fill_type(),
+            FillType::EvenOdd | FillType::InverseEvenOdd
+        );
 
         // Compute tight device-space bounding box of this clip path so we only touch
         // the affected tiles on tiled mobile GPUs (Adreno/Mali) instead of the whole screen!
@@ -1224,39 +1262,33 @@ impl OpenGL2DRenderer {
             self.gl.scissor(sl, st, (sr - sl).max(0), (sb - st).max(0));
             self.gl.color_mask(false, false, false, false);
             self.gl.stencil_mask(WINDING_STENCIL_MASK);
-            self.gl
-                .stencil_func(glow::ALWAYS, 0, WINDING_STENCIL_MASK);
+            self.gl.stencil_func(glow::ALWAYS, 0, WINDING_STENCIL_MASK);
             if even_odd {
                 self.gl.stencil_op(glow::KEEP, glow::KEEP, glow::INVERT);
             } else {
-                self.gl.stencil_op_separate(
-                    glow::FRONT,
-                    glow::KEEP,
-                    glow::KEEP,
-                    glow::INCR_WRAP,
-                );
-                self.gl.stencil_op_separate(
-                    glow::BACK,
-                    glow::KEEP,
-                    glow::KEEP,
-                    glow::DECR_WRAP,
-                );
+                self.gl
+                    .stencil_op_separate(glow::FRONT, glow::KEEP, glow::KEEP, glow::INCR_WRAP);
+                self.gl
+                    .stencil_op_separate(glow::BACK, glow::KEEP, glow::KEEP, glow::DECR_WRAP);
             }
             self.draw_raw_triangles(&fan[..], &col_major, w, h, true);
 
             // Pass 2: Combine bits 0..6 into clip bit 7 (0x80).
             let id_col = matrix_to_gl_col_major(&Matrix::IDENTITY);
             let tight_quad: [f32; 12] = [
-                sl as f32, st as f32, sr as f32, st as f32, sr as f32, sb as f32,
-                sl as f32, st as f32, sr as f32, sb as f32, sl as f32, sb as f32,
+                sl as f32, st as f32, sr as f32, st as f32, sr as f32, sb as f32, sl as f32,
+                st as f32, sr as f32, sb as f32, sl as f32, sb as f32,
             ];
             let mut winding_already_clear = false;
             if !had_existing_clip && !difference {
                 // Single resolve pass: where winding != 0 write 0x80 (sets clip bit and zeroes
                 // the winding bits in one go): test (ref & 0x7F)=0 != (s & 0x7F).
                 self.gl.stencil_mask(0xFF);
-                self.gl
-                    .stencil_func(glow::NOTEQUAL, CLIP_STENCIL_BIT as i32, WINDING_STENCIL_MASK);
+                self.gl.stencil_func(
+                    glow::NOTEQUAL,
+                    CLIP_STENCIL_BIT as i32,
+                    WINDING_STENCIL_MASK,
+                );
                 self.gl.stencil_op(glow::KEEP, glow::KEEP, glow::REPLACE);
                 self.draw_raw_triangles(&tight_quad, &id_col, w, h, true);
                 winding_already_clear = true;
@@ -1274,12 +1306,11 @@ impl OpenGL2DRenderer {
                 self.gl.enable(glow::SCISSOR_TEST);
                 self.gl.scissor(dl, dt, (dr - dl).max(0), (db - dt).max(0));
                 let full_quad: [f32; 12] = [
-                    dl as f32, dt as f32, dr as f32, dt as f32, dr as f32, db as f32,
-                    dl as f32, dt as f32, dr as f32, db as f32, dl as f32, db as f32,
+                    dl as f32, dt as f32, dr as f32, dt as f32, dr as f32, db as f32, dl as f32,
+                    dt as f32, dr as f32, db as f32, dl as f32, db as f32,
                 ];
                 self.gl.stencil_mask(CLIP_STENCIL_BIT);
-                self.gl
-                    .stencil_func(glow::EQUAL, 0, WINDING_STENCIL_MASK);
+                self.gl.stencil_func(glow::EQUAL, 0, WINDING_STENCIL_MASK);
                 self.gl.stencil_op(glow::KEEP, glow::KEEP, glow::ZERO);
                 self.draw_raw_triangles(&full_quad, &id_col, w, h, true);
             }
@@ -1453,7 +1484,14 @@ impl OpenGL2DRenderer {
             apply_clip_stencil(&self.gl, stencil_clip_active);
             apply_blend_mode(&self.gl, blend_mode);
 
-            self.bind_geom_uniforms(&col_major, target_w, target_h, target_is_top_down, fill, color_filter);
+            self.bind_geom_uniforms(
+                &col_major,
+                target_w,
+                target_h,
+                target_is_top_down,
+                fill,
+                color_filter,
+            );
 
             if let Some(v) = self.vao {
                 self.gl.bind_vertex_array(Some(v));
@@ -1481,27 +1519,17 @@ impl OpenGL2DRenderer {
                 let idx16: Vec<u16> = mesh.indices.iter().map(|&i| i as u16).collect();
                 let ibytes =
                     std::slice::from_raw_parts(idx16.as_ptr().cast::<u8>(), idx16.len() * 2);
-                self.gl.buffer_data_u8_slice(
-                    glow::ELEMENT_ARRAY_BUFFER,
-                    ibytes,
-                    glow::STREAM_DRAW,
-                );
-                self.gl.draw_elements(
-                    glow::TRIANGLES,
-                    idx16.len() as i32,
-                    glow::UNSIGNED_SHORT,
-                    0,
-                );
+                self.gl
+                    .buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, ibytes, glow::STREAM_DRAW);
+                self.gl
+                    .draw_elements(glow::TRIANGLES, idx16.len() as i32, glow::UNSIGNED_SHORT, 0);
             } else {
                 let ibytes = std::slice::from_raw_parts(
                     mesh.indices.as_ptr().cast::<u8>(),
                     mesh.indices.len() * 4,
                 );
-                self.gl.buffer_data_u8_slice(
-                    glow::ELEMENT_ARRAY_BUFFER,
-                    ibytes,
-                    glow::STREAM_DRAW,
-                );
+                self.gl
+                    .buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, ibytes, glow::STREAM_DRAW);
                 self.gl.draw_elements(
                     glow::TRIANGLES,
                     mesh.indices.len() as i32,
@@ -1556,7 +1584,10 @@ impl OpenGL2DRenderer {
         let w = target.width;
         let h = target.height;
         let col_major = matrix_to_gl_col_major(matrix);
-        let even_odd = matches!(path.fill_type(), FillType::EvenOdd | FillType::InverseEvenOdd);
+        let even_odd = matches!(
+            path.fill_type(),
+            FillType::EvenOdd | FillType::InverseEvenOdd
+        );
 
         unsafe {
             self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
@@ -1570,23 +1601,14 @@ impl OpenGL2DRenderer {
             self.gl.color_mask(false, false, false, false);
             self.gl.disable(glow::BLEND);
             self.gl.stencil_mask(WINDING_STENCIL_MASK);
-            self.gl
-                .stencil_func(glow::ALWAYS, 0, WINDING_STENCIL_MASK);
+            self.gl.stencil_func(glow::ALWAYS, 0, WINDING_STENCIL_MASK);
             if even_odd {
                 self.gl.stencil_op(glow::KEEP, glow::KEEP, glow::INVERT);
             } else {
-                self.gl.stencil_op_separate(
-                    glow::FRONT,
-                    glow::KEEP,
-                    glow::KEEP,
-                    glow::INCR_WRAP,
-                );
-                self.gl.stencil_op_separate(
-                    glow::BACK,
-                    glow::KEEP,
-                    glow::KEEP,
-                    glow::DECR_WRAP,
-                );
+                self.gl
+                    .stencil_op_separate(glow::FRONT, glow::KEEP, glow::KEEP, glow::INCR_WRAP);
+                self.gl
+                    .stencil_op_separate(glow::BACK, glow::KEEP, glow::KEEP, glow::DECR_WRAP);
             }
             self.draw_raw_triangles(&fan[..], &col_major, w, h, true);
 
@@ -1674,8 +1696,16 @@ impl OpenGL2DRenderer {
                     if let Some(mesh) = cached {
                         done = unsafe {
                             self.try_batch_mesh(
-                                fbo, target.width, target.height, &mesh, matrix, blend, fill,
-                                color_filter, scissor, stencil_clip_active,
+                                fbo,
+                                target.width,
+                                target.height,
+                                &mesh,
+                                matrix,
+                                blend,
+                                fill,
+                                color_filter,
+                                scissor,
+                                stencil_clip_active,
                             )
                         };
                     }
@@ -1684,8 +1714,15 @@ impl OpenGL2DRenderer {
             if !done && matches!(style, Style::Fill) {
                 done = unsafe {
                     self.try_atlas_path(
-                        target, path, matrix, paint, fill, color_filter, scissor,
-                        stencil_clip_active, None,
+                        target,
+                        path,
+                        matrix,
+                        paint,
+                        fill,
+                        color_filter,
+                        scissor,
+                        stencil_clip_active,
+                        None,
                     )
                 };
             }
@@ -1732,7 +1769,10 @@ impl OpenGL2DRenderer {
                 Some(Some(m)) => m,
                 _ => {
                     self.tessellator.set_view_matrix(matrix);
-                    let m = Rc::new(self.tessellator.tessellate_stroke_styled(path, &stroke_style));
+                    let m = Rc::new(
+                        self.tessellator
+                            .tessellate_stroke_styled(path, &stroke_style),
+                    );
                     self.mesh_cache_put(key, Some(m.clone()));
                     m
                 }
@@ -1740,24 +1780,34 @@ impl OpenGL2DRenderer {
             if matches!(style, Style::Stroke)
                 && unsafe {
                     self.try_atlas_path(
-                        target, path, matrix, paint, fill, color_filter, scissor,
+                        target,
+                        path,
+                        matrix,
+                        paint,
+                        fill,
+                        color_filter,
+                        scissor,
                         stencil_clip_active,
-                        Some((&mesh, {
-                            let hw = stroke_style.width * 0.5;
-                            let m = if matches!(paint.stroke_join(), StrokeJoin::Miter) {
-                                paint.stroke_miter().clamp(1.5, 4.0)
-                            } else {
-                                1.5
-                            };
-                            hw * m + 1.0
-                        }, {
-                            let mut sh = 0xabcdu64;
-                            fnv(&mut sh, stroke_style.width.to_bits());
-                            fnv(&mut sh, paint.stroke_miter().to_bits());
-                            fnv(&mut sh, paint.stroke_cap() as u32);
-                            fnv(&mut sh, paint.stroke_join() as u32);
-                            sh
-                        })),
+                        Some((
+                            &mesh,
+                            {
+                                let hw = stroke_style.width * 0.5;
+                                let m = if matches!(paint.stroke_join(), StrokeJoin::Miter) {
+                                    paint.stroke_miter().clamp(1.5, 4.0)
+                                } else {
+                                    1.5
+                                };
+                                hw * m + 1.0
+                            },
+                            {
+                                let mut sh = 0xabcdu64;
+                                fnv(&mut sh, stroke_style.width.to_bits());
+                                fnv(&mut sh, paint.stroke_miter().to_bits());
+                                fnv(&mut sh, paint.stroke_cap() as u32);
+                                fnv(&mut sh, paint.stroke_join() as u32);
+                                sh
+                            },
+                        )),
                     )
                 }
             {
@@ -1765,8 +1815,16 @@ impl OpenGL2DRenderer {
             }
             if unsafe {
                 self.try_batch_mesh(
-                    fbo, target.width, target.height, &mesh, matrix, blend, fill, color_filter,
-                    scissor, stencil_clip_active,
+                    fbo,
+                    target.width,
+                    target.height,
+                    &mesh,
+                    matrix,
+                    blend,
+                    fill,
+                    color_filter,
+                    scissor,
+                    stencil_clip_active,
                 )
             } {
                 return;
@@ -1808,16 +1866,33 @@ impl OpenGL2DRenderer {
             };
             if unsafe {
                 self.try_batch_solid(
-                    fbo, target.width, target.height, rect, 0.0, matrix, paint, fill,
-                    color_filter, scissor, stencil_clip_active,
+                    fbo,
+                    target.width,
+                    target.height,
+                    rect,
+                    0.0,
+                    matrix,
+                    paint,
+                    fill,
+                    color_filter,
+                    scissor,
+                    stencil_clip_active,
                 )
             } {
                 return;
             }
             if unsafe {
                 self.try_batch_lingrad_rect(
-                    fbo, target.width, target.height, rect, matrix, paint, fill,
-                    color_filter, scissor, stencil_clip_active,
+                    fbo,
+                    target.width,
+                    target.height,
+                    rect,
+                    matrix,
+                    paint,
+                    fill,
+                    color_filter,
+                    scissor,
+                    stencil_clip_active,
                 )
             } {
                 return;
@@ -1825,12 +1900,18 @@ impl OpenGL2DRenderer {
             unsafe { self.flush_batch() };
             // Fast path: draw filled rect directly with 6 floats (no TessMesh/Vec/IBO allocation).
             let rect_tris: [f32; 12] = [
-                rect.left, rect.top,
-                rect.right, rect.top,
-                rect.right, rect.bottom,
-                rect.left, rect.top,
-                rect.right, rect.bottom,
-                rect.left, rect.bottom,
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.top,
+                rect.right,
+                rect.bottom,
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.bottom,
+                rect.left,
+                rect.bottom,
             ];
             let col_major = matrix_to_gl_col_major(matrix);
             unsafe {
@@ -1841,7 +1922,14 @@ impl OpenGL2DRenderer {
                 apply_scissor(&self.gl, scissor, target.height, true);
                 apply_clip_stencil(&self.gl, stencil_clip_active);
                 apply_blend_mode(&self.gl, paint.blend_mode());
-                self.bind_geom_uniforms(&col_major, target.width, target.height, true, fill, color_filter);
+                self.bind_geom_uniforms(
+                    &col_major,
+                    target.width,
+                    target.height,
+                    true,
+                    fill,
+                    color_filter,
+                );
                 self.draw_bound_raw_triangles(&rect_tris);
                 self.gl.disable(glow::SCISSOR_TEST);
                 self.gl.disable(glow::STENCIL_TEST);
@@ -1893,8 +1981,21 @@ impl OpenGL2DRenderer {
         }
         if unsafe {
             self.try_batch_tex(
-                fbo, target_w, target_h, target_is_top_down, tex, dst_rect, uv_rect, matrix,
-                force_opaque, swap_rb, alpha, color_filter, blend_mode, nearest, scissor,
+                fbo,
+                target_w,
+                target_h,
+                target_is_top_down,
+                tex,
+                dst_rect,
+                uv_rect,
+                matrix,
+                force_opaque,
+                swap_rb,
+                alpha,
+                color_filter,
+                blend_mode,
+                nearest,
+                scissor,
                 stencil_clip_active,
             )
         } {
@@ -1927,8 +2028,11 @@ impl OpenGL2DRenderer {
 
             self.gl
                 .uniform_matrix_3_f32_slice(self.tex_u.matrix.as_ref(), false, &col_major);
-            self.gl
-                .uniform_2_f32(self.tex_u.viewport.as_ref(), target_w as f32, target_h as f32);
+            self.gl.uniform_2_f32(
+                self.tex_u.viewport.as_ref(),
+                target_w as f32,
+                target_h as f32,
+            );
             self.gl.uniform_1_f32(
                 self.tex_u.top_down.as_ref(),
                 if target_is_top_down { 1.0 } else { 0.0 },
@@ -1956,8 +2060,13 @@ impl OpenGL2DRenderer {
                 .uniform_1_f32(self.tex_u.swap_rb.as_ref(), if swap_rb { 1.0 } else { 0.0 });
             self.gl.uniform_1_f32(self.tex_u.alpha.as_ref(), alpha);
             self.gl.uniform_1_i32(self.tex_u.cf_mode.as_ref(), cf_mode);
-            self.gl
-                .uniform_4_f32(self.tex_u.cf_color.as_ref(), cf_c[0], cf_c[1], cf_c[2], cf_c[3]);
+            self.gl.uniform_4_f32(
+                self.tex_u.cf_color.as_ref(),
+                cf_c[0],
+                cf_c[1],
+                cf_c[2],
+                cf_c[3],
+            );
 
             if let Some(v) = self.vao {
                 self.gl.bind_vertex_array(Some(v));
@@ -2021,15 +2130,23 @@ impl OpenGL2DRenderer {
             self.gl.use_program(Some(self.geom_prog));
             self.gl
                 .uniform_matrix_3_f32_slice(self.geom_u.matrix.as_ref(), false, col_major);
-            self.gl
-                .uniform_2_f32(self.geom_u.viewport.as_ref(), target_w as f32, target_h as f32);
+            self.gl.uniform_2_f32(
+                self.geom_u.viewport.as_ref(),
+                target_w as f32,
+                target_h as f32,
+            );
             self.gl.uniform_1_f32(
                 self.geom_u.top_down.as_ref(),
                 if target_is_top_down { 1.0 } else { 0.0 },
             );
             self.gl.uniform_1_i32(self.geom_u.cf_mode.as_ref(), cf_mode);
-            self.gl
-                .uniform_4_f32(self.geom_u.cf_color.as_ref(), cf_c[0], cf_c[1], cf_c[2], cf_c[3]);
+            self.gl.uniform_4_f32(
+                self.geom_u.cf_color.as_ref(),
+                cf_c[0],
+                cf_c[1],
+                cf_c[2],
+                cf_c[3],
+            );
 
             match fill {
                 GlPaintFill::Solid(c) => {
@@ -2110,8 +2227,10 @@ impl OpenGL2DRenderer {
                 .uniform_matrix_3_f32_slice(self.geom_u.matrix.as_ref(), false, col_major);
             self.gl
                 .uniform_2_f32(self.geom_u.viewport.as_ref(), w as f32, h as f32);
-            self.gl
-                .uniform_1_f32(self.geom_u.top_down.as_ref(), if top_down { 1.0 } else { 0.0 });
+            self.gl.uniform_1_f32(
+                self.geom_u.top_down.as_ref(),
+                if top_down { 1.0 } else { 0.0 },
+            );
             self.gl.uniform_1_i32(self.geom_u.paint_kind.as_ref(), 0);
             self.gl.uniform_1_i32(self.geom_u.cf_mode.as_ref(), 0);
             self.draw_bound_raw_triangles(xy_verts);
@@ -2273,7 +2392,11 @@ unsafe fn apply_scissor(
         if let Some([sl, st, sr, sb]) = scissor {
             let sw = (sr - sl).max(0);
             let sh = (sb - st).max(0);
-            let sy = if target_is_top_down { st } else { target_h - sb };
+            let sy = if target_is_top_down {
+                st
+            } else {
+                target_h - sb
+            };
             gl.enable(glow::SCISSOR_TEST);
             gl.scissor(sl, sy, sw, sh);
         } else {
@@ -2287,11 +2410,7 @@ unsafe fn apply_clip_stencil(gl: &glow::Context, active: bool) {
         if active {
             gl.enable(glow::STENCIL_TEST);
             gl.stencil_mask(0x00);
-            gl.stencil_func(
-                glow::EQUAL,
-                CLIP_STENCIL_BIT as i32,
-                CLIP_STENCIL_BIT,
-            );
+            gl.stencil_func(glow::EQUAL, CLIP_STENCIL_BIT as i32, CLIP_STENCIL_BIT);
             gl.stencil_op(glow::KEEP, glow::KEEP, glow::KEEP);
         } else {
             gl.disable(glow::STENCIL_TEST);
@@ -2444,15 +2563,21 @@ fn cpu_coverage_mask(
     let mut acc = vec![0.0f32; stride * hu + 4];
     let map = |x: f32, y: f32| -> (f32, f32) {
         let (rx, ry) = (x - origin.0, y - origin.1);
-        (lin[0] * rx + lin[1] * ry - off.0, lin[2] * rx + lin[3] * ry - off.1)
+        (
+            lin[0] * rx + lin[1] * ry - off.0,
+            lin[2] * rx + lin[3] * ry - off.1,
+        )
     };
     let hf = h as f32;
     let mut line = |ax: f32, ay: f32, bx: f32, by: f32| {
         if ay == by {
             return;
         }
-        let (dir, (x0, y0), (x1, y1)) =
-            if ay < by { (1.0f32, (ax, ay), (bx, by)) } else { (-1.0, (bx, by), (ax, ay)) };
+        let (dir, (x0, y0), (x1, y1)) = if ay < by {
+            (1.0f32, (ax, ay), (bx, by))
+        } else {
+            (-1.0, (bx, by), (ax, ay))
+        };
         if y1 <= 0.0 || y0 >= hf {
             return;
         }
@@ -2606,7 +2731,6 @@ impl OpenGL2DRenderer {
         f
     }
 
-
     /// Try to draw a complex filled path through the coverage atlas. False if ineligible.
     #[allow(clippy::too_many_arguments)]
     unsafe fn try_atlas_path(
@@ -2624,7 +2748,10 @@ impl OpenGL2DRenderer {
         if !self.batching
             || color_filter != GlColorFilter::None
             || paint.blend_mode() != BlendMode::SrcOver
-            || matches!(path.fill_type(), FillType::InverseWinding | FillType::InverseEvenOdd)
+            || matches!(
+                path.fill_type(),
+                FillType::InverseWinding | FillType::InverseEvenOdd
+            )
             || (stroke.is_some() && !self.cpu_masks)
         {
             return false;
@@ -2652,7 +2779,10 @@ impl OpenGL2DRenderer {
             let (px, py) = (a * x + bq * y, c * x + d * y);
             bd = [bd[0].min(px), bd[1].min(py), bd[2].max(px), bd[3].max(py)];
         }
-        let (ew, eh) = ((bd[2] - bd[0]).ceil() as i32 + 3, (bd[3] - bd[1]).ceil() as i32 + 3);
+        let (ew, eh) = (
+            (bd[2] - bd[0]).ceil() as i32 + 3,
+            (bd[3] - bd[1]).ceil() as i32 + 3,
+        );
         if ew < 1 || eh < 1 || ew > ATLAS_MAX_ENTRY || eh > ATLAS_MAX_ENTRY {
             return false;
         }
@@ -2687,7 +2817,11 @@ impl OpenGL2DRenderer {
                 fnv(&mut h, (p.y * 16.0).round() as i32 as u32);
             }
         }
-        let key = h ^ if self.cpu_masks { 0x5bd1_e995_c0ff_ee11 } else { 0 };
+        let key = h ^ if self.cpu_masks {
+            0x5bd1_e995_c0ff_ee11
+        } else {
+            0
+        };
         let Ok(dst_fbo) = (unsafe { self.ensure_fbo(target, stencil) }) else {
             return false;
         };
@@ -2701,7 +2835,13 @@ impl OpenGL2DRenderer {
                 if let Some(f) = t.fbo {
                     unsafe { self.clear(Some(f), ATLAS_SIZE, ATLAS_SIZE, 0) };
                 }
-                PathAtlas { target: t, x: 0, y: 0, row_h: 0, entries: HashMap::new() }
+                PathAtlas {
+                    target: t,
+                    x: 0,
+                    y: 0,
+                    row_h: 0,
+                    entries: HashMap::new(),
+                }
             }
         };
         let rect = if let Some(r) = atlas.entries.get(&key) {
@@ -2732,8 +2872,10 @@ impl OpenGL2DRenderer {
             if cpu {
                 // CPU-assisted (Skia SoftwarePathRenderer-style): exact-area coverage computed on
                 // the CPU and uploaded; no GPU render-pass break / stencil passes on a miss.
-                let even_odd =
-                    matches!(path.fill_type(), FillType::EvenOdd | FillType::InverseEvenOdd);
+                let even_odd = matches!(
+                    path.fill_type(),
+                    FillType::EvenOdd | FillType::InverseEvenOdd
+                );
                 let mask = if let Some((mesh, _, _)) = stroke {
                     let mut tris: Vec<f32> = Vec::with_capacity(mesh.indices.len() * 2);
                     for t in mesh.indices.chunks_exact(3) {
@@ -2743,19 +2885,32 @@ impl OpenGL2DRenderer {
                         }
                     }
                     cpu_coverage_mask(
-                        &tris, true, [a, bq, c, d], (ox, oy), (bd[0] - 1.0, bd[1] - 1.0), ew, eh,
+                        &tris,
+                        true,
+                        [a, bq, c, d],
+                        (ox, oy),
+                        (bd[0] - 1.0, bd[1] - 1.0),
+                        ew,
+                        eh,
                         false,
                     )
                 } else {
                     let fan = self.fan_for(path);
                     cpu_coverage_mask(
-                        &fan, false, [a, bq, c, d], (ox, oy), (bd[0] - 1.0, bd[1] - 1.0), ew, eh,
+                        &fan,
+                        false,
+                        [a, bq, c, d],
+                        (ox, oy),
+                        (bd[0] - 1.0, bd[1] - 1.0),
+                        ew,
+                        eh,
                         even_odd,
                     )
                 };
                 unsafe {
                     self.gl.active_texture(glow::TEXTURE0);
-                    self.gl.bind_texture(glow::TEXTURE_2D, Some(atlas.target.tex));
+                    self.gl
+                        .bind_texture(glow::TEXTURE_2D, Some(atlas.target.tex));
                     self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
                     self.gl.tex_sub_image_2d(
                         glow::TEXTURE_2D,
@@ -2773,29 +2928,31 @@ impl OpenGL2DRenderer {
                 atlas.entries.insert(key, r);
                 Some(r)
             } else {
-            if let Some(f) = atlas.target.fbo {
-                unsafe {
-                    self.flush_batch();
-                    self.clear_rect(f, r);
+                if let Some(f) = atlas.target.fbo {
+                    unsafe {
+                        self.flush_batch();
+                        self.clear_rect(f, r);
+                    }
                 }
-            }
-            let tx = rx as f32 - 2.0 * (bd[0] - 1.0) - 2.0 * (a * ox + bq * oy);
-            let ty = ry as f32 - 2.0 * (bd[1] - 1.0) - 2.0 * (c * ox + d * oy);
-            let ma = Matrix { values: [2.0 * a, 2.0 * bq, tx, 2.0 * c, 2.0 * d, ty, 0.0, 0.0, 1.0] };
-            unsafe {
-                self.draw_path_stencil_cover(
-                    &mut atlas.target,
-                    path,
-                    &ma,
-                    &GlPaintFill::Solid(Color4f::new(1.0, 1.0, 1.0, 1.0)),
-                    GlColorFilter::None,
-                    BlendMode::SrcOver,
-                    Some(r),
-                    false,
-                );
-            }
-            atlas.entries.insert(key, r);
-            Some(r)
+                let tx = rx as f32 - 2.0 * (bd[0] - 1.0) - 2.0 * (a * ox + bq * oy);
+                let ty = ry as f32 - 2.0 * (bd[1] - 1.0) - 2.0 * (c * ox + d * oy);
+                let ma = Matrix {
+                    values: [2.0 * a, 2.0 * bq, tx, 2.0 * c, 2.0 * d, ty, 0.0, 0.0, 1.0],
+                };
+                unsafe {
+                    self.draw_path_stencil_cover(
+                        &mut atlas.target,
+                        path,
+                        &ma,
+                        &GlPaintFill::Solid(Color4f::new(1.0, 1.0, 1.0, 1.0)),
+                        GlColorFilter::None,
+                        BlendMode::SrcOver,
+                        Some(r),
+                        false,
+                    );
+                }
+                atlas.entries.insert(key, r);
+                Some(r)
             }
         };
         let tex = atlas.target.tex;
@@ -2816,7 +2973,12 @@ impl OpenGL2DRenderer {
                 true,
                 tex,
                 [dx, dy, dx + ew as f32, dy + eh as f32],
-                [r[0] as f32 / s, r[1] as f32 / s, r[2] as f32 / s, r[3] as f32 / s],
+                [
+                    r[0] as f32 / s,
+                    r[1] as f32 / s,
+                    r[2] as f32 / s,
+                    r[3] as f32 / s,
+                ],
                 &Matrix::IDENTITY,
                 false,
                 false,
@@ -2875,7 +3037,14 @@ impl OpenGL2DRenderer {
         }
     }
 
-    unsafe fn draw_batch(&self, key: BatchKey, verts: &[f32], indices: &[u16], textures: &[glow::NativeTexture], quads: usize) {
+    unsafe fn draw_batch(
+        &self,
+        key: BatchKey,
+        verts: &[f32],
+        indices: &[u16],
+        textures: &[glow::NativeTexture],
+        quads: usize,
+    ) {
         let gl = &self.gl;
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, key.fbo);
@@ -2893,7 +3062,11 @@ impl OpenGL2DRenderer {
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes, glow::STREAM_DRAW);
             if key.textured {
                 gl.use_program(Some(self.btex_prog));
-                let f = if key.nearest { glow::NEAREST } else { glow::LINEAR } as i32;
+                let f = if key.nearest {
+                    glow::NEAREST
+                } else {
+                    glow::LINEAR
+                } as i32;
                 for (i, t) in textures.iter().enumerate() {
                     gl.active_texture(glow::TEXTURE0 + i as u32);
                     gl.bind_texture(glow::TEXTURE_2D, Some(*t));
@@ -2928,9 +3101,15 @@ impl OpenGL2DRenderer {
             }
             if key.mesh {
                 gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(self.mesh_ibo));
-                let ib = std::slice::from_raw_parts(indices.as_ptr().cast::<u8>(), indices.len() * 2);
+                let ib =
+                    std::slice::from_raw_parts(indices.as_ptr().cast::<u8>(), indices.len() * 2);
                 gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, ib, glow::STREAM_DRAW);
-                gl.draw_elements(glow::TRIANGLES, indices.len() as i32, glow::UNSIGNED_SHORT, 0);
+                gl.draw_elements(
+                    glow::TRIANGLES,
+                    indices.len() as i32,
+                    glow::UNSIGNED_SHORT,
+                    0,
+                );
             } else {
                 gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(self.batch_ibo));
                 gl.draw_elements(glow::TRIANGLES, (quads * 6) as i32, glow::UNSIGNED_SHORT, 0);
@@ -2962,21 +3141,42 @@ impl OpenGL2DRenderer {
         {
             let mut bs = self.batch.borrow_mut();
             let n = bs.q.len();
-            let found = (0..n).rev().find(|&i| bs.q[i].key == Some(key) && bs.q[i].quads < BATCH_MAX_QUADS);
+            let found = (0..n)
+                .rev()
+                .find(|&i| bs.q[i].key == Some(key) && bs.q[i].quads < BATCH_MAX_QUADS);
             if let Some(i) = found {
                 if (i + 1..n).all(|j| !bbox_overlap(&bs.q[j].bbox, &bbox)) {
                     let b = &mut bs.q[i].bbox;
-                    *b = [b[0].min(bbox[0]), b[1].min(bbox[1]), b[2].max(bbox[2]), b[3].max(bbox[3])];
+                    *b = [
+                        b[0].min(bbox[0]),
+                        b[1].min(bbox[1]),
+                        b[2].max(bbox[2]),
+                        b[3].max(bbox[3]),
+                    ];
                     return i;
                 }
             } else if n < 2 {
-                bs.q.push(Batch { key: Some(key), verts: Vec::new(), quads: 0, indices: Vec::new(), textures: Vec::new(), bbox });
+                bs.q.push(Batch {
+                    key: Some(key),
+                    verts: Vec::new(),
+                    quads: 0,
+                    indices: Vec::new(),
+                    textures: Vec::new(),
+                    bbox,
+                });
                 return n;
             }
         }
         unsafe { self.flush_batch() };
         let mut bs = self.batch.borrow_mut();
-        bs.q.push(Batch { key: Some(key), verts: Vec::new(), quads: 0, indices: Vec::new(), textures: Vec::new(), bbox });
+        bs.q.push(Batch {
+            key: Some(key),
+            verts: Vec::new(),
+            quads: 0,
+            indices: Vec::new(),
+            textures: Vec::new(),
+            bbox,
+        });
         0
     }
 
@@ -3016,7 +3216,8 @@ impl OpenGL2DRenderer {
         // similarity transform so the ring width stays uniform, and rounded geometry.
         let mut sw = 0.0f32;
         if stroke {
-            let sim = (m[0] * m[0] + m[3] * m[3] - m[1] * m[1] - m[4] * m[4]).abs() < 1e-3 * scale * scale
+            let sim = (m[0] * m[0] + m[3] * m[3] - m[1] * m[1] - m[4] * m[4]).abs()
+                < 1e-3 * scale * scale
                 && (m[0] * m[1] + m[3] * m[4]).abs() < 1e-3 * scale * scale;
             if radius <= 0.0 || !sim {
                 return false;
@@ -3039,11 +3240,18 @@ impl OpenGL2DRenderer {
             tex_mode: 0,
         };
         let aa = 1.0 / scale;
-        let (hw, hh) = ((rect.right - rect.left) * 0.5, (rect.bottom - rect.top) * 0.5);
+        let (hw, hh) = (
+            (rect.right - rect.left) * 0.5,
+            (rect.bottom - rect.top) * 0.5,
+        );
         let (cx, cy) = (rect.left + hw, rect.top + hh);
         let r = radius.clamp(0.0, hw.min(hh));
         let col = [c.r * c.a, c.g * c.a, c.b * c.a, c.a];
-        let (ex, ey) = if flat { (hw, hh) } else { (hw + sw + aa, hh + sw + aa) };
+        let (ex, ey) = if flat {
+            (hw, hh)
+        } else {
+            (hw + sw + aa, hh + sw + aa)
+        };
         let (iw, ih) = (2.0 / w as f32, 2.0 / h as f32);
         let corners = [(-ex, -ey), (ex, -ey), (ex, ey), (-ex, ey)];
         let mut bb = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -3157,7 +3365,14 @@ impl OpenGL2DRenderer {
         let b = &mut bs.q[qi];
         let base = (b.verts.len() / 6) as u32;
         for d in &dev {
-            b.verts.extend_from_slice(&[d[0] * iw - 1.0, d[1] * ih - 1.0, col[0], col[1], col[2], col[3]]);
+            b.verts.extend_from_slice(&[
+                d[0] * iw - 1.0,
+                d[1] * ih - 1.0,
+                col[0],
+                col[1],
+                col[2],
+                col[3],
+            ]);
         }
         for &i in &mesh.indices {
             b.indices.push((base + i) as u16);
@@ -3185,15 +3400,31 @@ impl OpenGL2DRenderer {
         if !self.batching || color_filter != GlColorFilter::None {
             return false;
         }
-        let GlPaintFill::LinearGradient { start, end, colors, positions, tile_mode, inv_local_matrix } = fill else {
+        let GlPaintFill::LinearGradient {
+            start,
+            end,
+            colors,
+            positions,
+            tile_mode,
+            inv_local_matrix,
+        } = fill
+        else {
             return false;
         };
-        if *tile_mode != TileMode::Clamp || colors.is_empty() || colors.len() != positions.len() || colors.len() > 16 {
+        if *tile_mode != TileMode::Clamp
+            || colors.is_empty()
+            || colors.len() != positions.len()
+            || colors.len() > 16
+        {
             return false;
         }
         let iv = &inv_local_matrix.values;
         let ident = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-        if iv.iter().zip(ident.iter()).any(|(a, b)| (a - b).abs() > 1e-6) {
+        if iv
+            .iter()
+            .zip(ident.iter())
+            .any(|(a, b)| (a - b).abs() > 1e-6)
+        {
             return false;
         }
         let Some((m, _)) = batch_affine(matrix) else {
@@ -3330,9 +3561,15 @@ impl OpenGL2DRenderer {
         }
         let (mode, col) = match cf {
             GlColorFilter::None => (0, [alpha; 4]),
-            GlColorFilter::SrcIn(c) => {
-                (1, [c.r * c.a * alpha, c.g * c.a * alpha, c.b * c.a * alpha, c.a * alpha])
-            }
+            GlColorFilter::SrcIn(c) => (
+                1,
+                [
+                    c.r * c.a * alpha,
+                    c.g * c.a * alpha,
+                    c.b * c.a * alpha,
+                    c.a * alpha,
+                ],
+            ),
             _ => return false,
         };
         let Some((m, _)) = batch_affine(matrix) else {
@@ -3371,7 +3608,10 @@ impl OpenGL2DRenderer {
             return false;
         }
         let mut qi = unsafe { self.batch_prepare(key, bb) };
-        let mut slot = self.batch.borrow().q[qi].textures.iter().position(|t| *t == tex);
+        let mut slot = self.batch.borrow().q[qi]
+            .textures
+            .iter()
+            .position(|t| *t == tex);
         if slot.is_none() && self.batch.borrow().q[qi].textures.len() >= 8 {
             unsafe { self.flush_batch() };
             qi = unsafe { self.batch_prepare(key, bb) };
@@ -3448,7 +3688,13 @@ impl OpenGL2DRenderer {
                 let path = pb.build();
                 unsafe {
                     self.draw_path(
-                        target, &path, matrix, paint, fill, color_filter, scissor,
+                        target,
+                        &path,
+                        matrix,
+                        paint,
+                        fill,
+                        color_filter,
+                        scissor,
                         stencil_clip_active,
                     );
                 }
@@ -3480,7 +3726,14 @@ impl OpenGL2DRenderer {
             let path = pb.build();
             unsafe {
                 self.draw_path(
-                    target, &path, matrix, paint, fill, color_filter, scissor, stencil_clip_active,
+                    target,
+                    &path,
+                    matrix,
+                    paint,
+                    fill,
+                    color_filter,
+                    scissor,
+                    stencil_clip_active,
                 );
             }
         }
@@ -3526,7 +3779,14 @@ impl OpenGL2DRenderer {
         let path = pb.build();
         unsafe {
             self.draw_path(
-                target, &path, matrix, paint, fill, color_filter, scissor, stencil_clip_active,
+                target,
+                &path,
+                matrix,
+                paint,
+                fill,
+                color_filter,
+                scissor,
+                stencil_clip_active,
             );
         }
     }

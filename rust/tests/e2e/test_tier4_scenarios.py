@@ -81,9 +81,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
                 fixtures.build_arsc_type_chunk(
                     1, {0: (3, 0, False), 1: (3, 2, False)}, language=b'\x00\x00\x00\x00'
                 ),
-                fixtures.build_arsc_type_chunk(
-                    1, {0: (3, 1, False)}, language=b'fr\x00\x00'
-                ),
+                fixtures.build_arsc_type_chunk(1, {0: (3, 1, False)}, language=b'fr\x00\x00'),
             ],
         )
         with fixtures.TempWorkspace() as ws:
@@ -127,9 +125,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             self.assertIn('package=com.b44t.messenger', props_str)
             self.assertEqual(str(reg_meta['metadataVersion']), '2')
 
-            desk = write_desktop_entry(
-                'com.b44t.messenger', label, version_name='2.62.0', env=env
-            )
+            desk = write_desktop_entry('com.b44t.messenger', label, version_name='2.62.0', env=env)
             png_out = ws.data_home / 'icons/hicolor/256x256/apps/com.b44t.messenger.Shiraz.png'
             extract_launcher_icon_png(apk, png_out, label=label)
             mime_out = ensure_mime_apk_handler(env)
@@ -942,7 +938,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         self.assertEqual(mobile_settings['height'], 765)
 
         # Inspect compiled aarch64 Rust binaries when present on the host.
-        target_debug = adapters.RUST_ROOT / 'target' / 'aarch64-unknown-linux-gnu' / 'debug'
+        target_debug = adapters.rust_target_dir() / 'aarch64-unknown-linux-gnu' / 'debug'
         staged = [
             target_debug / name
             for name in ('shiraz-cli', 'shiraz-daemon', 'shiraz-sandbox-exec')
