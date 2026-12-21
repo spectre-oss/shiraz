@@ -227,6 +227,10 @@ unsatisfied certificate pins fail. Telemetry events are discarded, reporting
 stays off and module availability reflects the embedded feature list.
 Apps can read their packaged open source notices and decode long HTTPS
 Dynamic Links addressed to their package. Short links require a server.
+The Wearable data layer stores up to 128 items per app (100 KiB per item,
+512 KiB in total), supports local capability registration and sends filtered
+data-change events. It reports no connected peers. Pairing, remote messages,
+asset transfer and cloud sync are unavailable.
 Account clients see a signed-out profile. Silent sign-in and token requests
 fail explicitly. Cloud messaging registration returns `SERVICE_NOT_AVAILABLE`.
 There's no Google account enrollment, cloud backup, remote push delivery, device attestation

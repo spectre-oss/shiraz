@@ -61,6 +61,10 @@ public final class ServiceBrokerClient implements Closeable {
         ReceiverFilteredException(String message){super(message);}
     }
     String registerDynamicReceiver(String receiver,android.content.IntentFilter filter,String permission,int flags)throws IOException {
+        // The current host broker wire format cannot carry URI patterns. Do
+        // not register a broader cross-app subscription by discarding them.
+        if(filter.countDataAuthorities()!=0||filter.countDataPaths()!=0||filter.countDataSchemeSpecificParts()!=0)
+            throw new UnsupportedOperationException("URI patterns require local receiver delivery");
         StringWriter text=new StringWriter();JsonWriter writer=new JsonWriter(text);
         writer.beginObject().name("op").value("register_dynamic_receiver").name("receiver").value(receiver)
             .name("permission").value(permission).name("flags").value(flags).name("filter").beginObject();

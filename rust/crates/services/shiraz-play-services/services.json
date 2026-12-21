@@ -9,6 +9,13 @@
   },
   "services": [
     {
+      "name": "Wearable",
+      "id": 14,
+      "actions": ["com.google.android.gms.wearable.BIND"],
+      "descriptor": "com.google.android.gms.wearable.internal.IWearableService",
+      "description": "App-private Wear data, filtered change callbacks and local node capabilities. No pairing, remote messages, asset transfers or cloud sync."
+    },
+    {
       "name": "OssLicenses",
       "id": 185,
       "actions": ["com.google.android.gms.oss.licenses.service.START"],

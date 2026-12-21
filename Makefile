@@ -1484,9 +1484,7 @@ check: sensors-smoke
 
 .PHONY: uri-permission-smoke
 uri-permission-smoke: framework
-	mkdir -p build/uri-permission-smoke
-	javac --release 8 -cp build/framework/classes -d build/uri-permission-smoke tests/java/UriPermissionSmoke.java
-	$(JAVA) -Djava.library.path=build -cp build/uri-permission-smoke:build/framework/classes:context/art_standalone/out/host/common/obj/JAVA_LIBRARIES/core-libart-hostdex_intermediates/classes.jar UriPermissionSmoke
+	python3 scripts/java_framework_smoke.py UriPermissionSmoke --marker URI_PERMISSION_VALUE_OK
 check: uri-permission-smoke
 
 .PHONY: configuration-diff-smoke
@@ -1662,10 +1660,20 @@ play-client-smoke: framework build/libshiraz-host.so build/libshiraz-resources.s
 	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayClientSmoke --support PlayServicesSmoke --marker PLAY_CLIENT_OK
 check: play-client-smoke
 
+.PHONY: play-wearable-smoke
+play-wearable-smoke: framework build/libshiraz-host.so
+	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayWearableSmoke --support PlayServicesSmoke --marker PLAY_WEARABLE_OK
+check: play-wearable-smoke
+
 .PHONY: parcel-map-smoke
 parcel-map-smoke: framework
 	python3 scripts/java_framework_smoke.py ParcelMapSmoke --marker PARCEL_MAP_OK
 check: parcel-map-smoke
+
+.PHONY: service-parcel-smoke
+service-parcel-smoke: framework
+	python3 scripts/java_framework_smoke.py ServiceParcelSmoke --marker SERVICE_PARCEL_OK
+check: service-parcel-smoke
 
 # Independent AIDL proxies from the pinned microG sources. Optional, offline and test-only.
 AIDL ?= aidl

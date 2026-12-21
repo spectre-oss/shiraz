@@ -131,6 +131,41 @@ final class SafeParcel {
         });
     }
 
+    <T> T[] parcelables(int id, final Parcelable.Creator<T> creator, final int maxCount) {
+        return read(id, null, new Decoder<T[]>() {
+            public T[] decode(Parcel p, int end) {
+                int count = word(p, end);
+                if (count == -1) return null;
+                if (count < 0 || count > maxCount || count > MAX_ITEMS) throw invalid();
+                T[] result = creator.newArray(count);
+                for (int i = 0; i < count; i++) {
+                    int length = word(p, end);
+                    int start = p.dataPosition();
+                    if (length < 1 || (length != 1 && length > end - start)) throw invalid();
+                    result[i] = creator.createFromParcel(p);
+                    if (p.dataPosition() > end || (length != 1 && p.dataPosition() - start != length)) throw invalid();
+                }
+                return result;
+            }
+        });
+    }
+
+    // A client can supply arbitrary Parcelables, file descriptors and URIs in
+    // an asset bundle. Test for absence without instantiating any of them.
+    boolean emptyBundle(int id) {
+        return read(id, true, new Decoder<Boolean>() {
+            public Boolean decode(Parcel p, int end) {
+                int present = word(p, end);
+                if (present == 0) return true;
+                if (present != 1) throw invalid();
+                int count = word(p, end);
+                if (count < 0) throw invalid();
+                if (count > 0) p.setDataPosition(end);
+                return count == 0;
+            }
+        });
+    }
+
     byte[] bytes(int id) {
         return read(id, null, new Decoder<byte[]>() {
             public byte[] decode(Parcel p, int end) { return p.createByteArray(); }

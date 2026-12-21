@@ -4,6 +4,8 @@ package shiraz.runtime.gms;
 import static shiraz.runtime.gms.PlayServicesSmoke.*;
 
 import android.accounts.Account;
+import android.content.IntentFilter;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Looper;
@@ -23,6 +25,9 @@ import com.google.android.gms.auth.blockstore.internal.IRetrieveBytesCallback;
 import com.google.android.gms.auth.blockstore.internal.ISetBlockstoreDataCallback;
 import com.google.android.gms.auth.blockstore.internal.IStoreBytesCallback;
 import com.google.android.gms.common.Feature;
+import com.google.android.gms.common.data.DataHolder;
+import com.google.android.gms.wearable.internal.*;
+import org.microg.gms.wearable.BaseWearableCallbacks;
 import com.google.android.gms.common.api.Status;
 import com.google.android.gms.common.api.internal.IStatusCallback;
 import com.google.android.gms.common.api.Scope;
@@ -223,6 +228,104 @@ public final class PlayMicrogSmoke {
         }
     }
 
+    private static void wear(Client app) throws Exception {
+        try (Link link = new Link(app, GMS + ".wearable.BIND")) {
+            IWearableService remote = IWearableService.Stub.asInterface(connectOriginal(link.await(), 14));
+            final byte[] payload = {9, 0, -30, 4};
+            final String[] node = {null};
+            final Uri[] uri = {null};
+            final int[] flags = {0}, events = {0}, registrations = {0};
+            final String path = "/notes/پیام";
+            BaseWearableCallbacks callback = new BaseWearableCallbacks() {
+                @Override public void onGetLocalNodeResponse(GetLocalNodeResponse reply) {
+                    check(reply.statusCode == 0 && "Shiraz".equals(reply.node.getDisplayName()), "Wear node");
+                    node[0] = reply.node.getId();
+                    flags[0] |= 1;
+                }
+                @Override public void onGetConnectedNodesResponse(GetConnectedNodesResponse reply) {
+                    check(reply.statusCode == 0 && reply.nodes.isEmpty(), "Wear connected peers");
+                    flags[0] |= 2;
+                }
+                @Override public void onGetCloudSyncSettingResponse(GetCloudSyncSettingResponse reply) {
+                    check(reply.statusCode == 0 && !reply.cloudSyncEnabled, "Wear cloud sync off");
+                    flags[0] |= 4;
+                }
+                @Override public void onPutDataResponse(PutDataResponse reply) {
+                    check(reply.statusCode == 0 && reply.dataItem != null, "Wear write");
+                    uri[0] = reply.dataItem.getUri();
+                    check(node[0].equals(uri[0].getHost()) && path.equals(uri[0].getPath()), "Wear URI");
+                    check(reply.dataItem.getAssets().isEmpty() && Arrays.equals(payload, reply.dataItem.getData()), "Wear fields");
+                    flags[0] |= 8;
+                }
+                @Override public void onGetDataItemResponse(GetDataItemResponse reply) {
+                    check(reply.statusCode == 0 && reply.dataItem != null
+                            && Arrays.equals(payload, reply.dataItem.getData()), "Wear read");
+                    flags[0] |= 16;
+                }
+                @Override public void onDataItemChanged(DataHolder rows) {
+                    try {
+                        check(rows.getStatusCode() == 0 && rows.getCount() == 1, "Wear row count");
+                        check(uri[0].equals(rows.parseUri("path", 0, 0))
+                                && node[0].equals(rows.getString("host", 0, 0)), "Wear row identity");
+                        check(Arrays.equals(payload, rows.getByteArray("data", 0, 0)), "Wear row data");
+                        flags[0] |= 32;
+                    } finally { rows.close(); }
+                }
+                @Override public void onDeleteDataItemsResponse(DeleteDataItemsResponse reply) {
+                    check(reply != null, "Wear deletion");
+                    flags[0] |= 64;
+                }
+                @Override public void onSendMessageResponse(SendMessageResponse reply) {
+                    check(reply.statusCode == 4000, "Wear disconnected result");
+                    flags[0] |= 128;
+                }
+                @Override public void onStatus(Status reply) {
+                    check(reply.isSuccess(), "Wear listener status");
+                    registrations[0]++;
+                }
+                @Override public void onGetAllCapabilitiesResponse(GetAllCapabilitiesResponse reply) {
+                    check(reply.statusCode == 0 && reply.capabilities.isEmpty(), "Wear peer capabilities");
+                    flags[0] |= 256;
+                }
+            };
+            IWearableListener listener = new IWearableListener.Stub() {
+                @Override public void onDataChanged(DataHolder rows) {
+                    try {
+                        int expected = ++events[0];
+                        check(rows.getCount() == 1 && uri[0].equals(rows.parseUri("path", 0, 0)), "Wear event URI");
+                        check(rows.getInteger("event_type", 0, 0) == expected, "Wear event type");
+                        if (expected == 1) check(Arrays.equals(payload, rows.getByteArray("data", 0, 0)), "Wear change");
+                        else check(rows.hasNull("data", 0, 0), "Wear removed");
+                    } finally { rows.close(); }
+                }
+                public void onMessageReceived(MessageEventParcelable event) { throw new AssertionError(); }
+                public void onPeerConnected(NodeParcelable node) { throw new AssertionError(); }
+                public void onPeerDisconnected(NodeParcelable node) { throw new AssertionError(); }
+                public void onConnectedNodes(List<NodeParcelable> nodes) { throw new AssertionError(); }
+                public void onNotificationReceived(AncsNotificationParcelable event) { throw new AssertionError(); }
+                public void onChannelEvent(ChannelEventParcelable event) { throw new AssertionError(); }
+                public void onConnectedCapabilityChanged(CapabilityInfoParcelable info) { throw new AssertionError(); }
+                public void onEntityUpdate(AmsEntityUpdateParcelable update) { throw new AssertionError(); }
+            };
+            remote.getLocalNode(callback);
+            remote.getConnectedNodes(callback);
+            remote.getCloudSyncSetting(callback);
+            remote.getAllCapabilities(callback, 0);
+            IntentFilter filter = new IntentFilter(GMS + ".wearable.DATA_CHANGED");
+            filter.addDataScheme("wear");
+            filter.addDataAuthority("*", null);
+            filter.addDataPath("/notes/", android.os.PatternMatcher.PATTERN_PREFIX);
+            remote.addListener(callback, new AddListenerRequest(listener, new IntentFilter[]{filter}, null));
+            remote.putData(callback, PutDataRequest.create(path).setData(payload));
+            remote.getDataItem(callback, uri[0]);
+            remote.getDataItemsByUriWithFilter(callback, Uri.parse("wear://*/notes/"), 1);
+            remote.sendMessage(callback, "missing", path, payload);
+            remote.deleteDataItems(callback, uri[0]);
+            remote.removeListener(callback, new RemoveListenerRequest(listener));
+            check(flags[0] == 511 && registrations[0] == 2 && events[0] == 2, "Wear client callbacks");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Looper.prepareMainLooper();
         File dir = Files.createTempDirectory(new File("build").toPath(), "play-interop-").toFile();
@@ -230,6 +333,7 @@ public final class PlayMicrogSmoke {
             broker(app);
             clients(app);
             identifiersAndStorage(app);
+            wear(app);
         } finally {
             Looper.shirazShutdownMain();
             for (File f : dir.listFiles()) Files.delete(f.toPath());

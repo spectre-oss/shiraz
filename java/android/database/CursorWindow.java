@@ -2,10 +2,13 @@
 package android.database;
 
 import android.database.sqlite.SQLiteClosable;
+import android.os.BadParcelableException;
+import android.os.Parcel;
+import android.os.Parcelable;
 import java.util.ArrayList;
 
-/** Bounded host row window. Android shared-memory parcel transport is unsupported. */
-public class CursorWindow extends SQLiteClosable implements android.os.Parcelable {
+/** Bounded row window. Shiraz parcels carry a value snapshot with no shared memory handle. */
+public class CursorWindow extends SQLiteClosable implements Parcelable {
     private final String name;private final long capacity;
     private final ArrayList<Object[]> rows=new ArrayList<Object[]>();
     private int columns,start;private long used=64;private boolean disposed;
@@ -53,6 +56,84 @@ public class CursorWindow extends SQLiteClosable implements android.os.Parcelabl
     public boolean isNull(int row,int column){return getType(row,column)==0;}public boolean isBlob(int row,int column){int type=getType(row,column);return type==0||type==4;}public boolean isString(int row,int column){int type=getType(row,column);return type==0||type==3;}public boolean isLong(int row,int column){return getType(row,column)==1;}public boolean isFloat(int row,int column){return getType(row,column)==2;}
     public void copyStringToBuffer(int row,int column,CharArrayBuffer buffer){if(buffer==null)throw new NullPointerException("buffer");String text=getString(row,column);int size=text==null?0:text.length();if(buffer.data==null||buffer.data.length<size)buffer.data=new char[size];if(text!=null)text.getChars(0,size,buffer.data,0);buffer.sizeCopied=size;}
     public int describeContents(){return 0;}
-    public void writeToParcel(android.os.Parcel parcel,int flags){throw new UnsupportedOperationException("Cursor window parcel transport is not implemented");}
-    public static final android.os.Parcelable.Creator<CursorWindow> CREATOR=new android.os.Parcelable.Creator<CursorWindow>(){public CursorWindow createFromParcel(android.os.Parcel parcel){throw new UnsupportedOperationException("Cursor window parcel transport is not implemented");}public CursorWindow[] newArray(int size){return new CursorWindow[size];}};
+    private static final int WINDOW_V1 = 0x43570101;
+    @Override public synchronized void writeToParcel(Parcel out, int flags) {
+        live();
+        if (start > Integer.MAX_VALUE - rows.size()) throw invalid();
+        out.writeInt(WINDOW_V1);
+        out.writeString(name);
+        out.writeLong(capacity);
+        out.writeInt(start);
+        out.writeInt(columns);
+        out.writeInt(rows.size());
+        for (Object[] row : rows) {
+            if (columns == 0) out.writeInt(0);
+            for (Object cell : row) {
+                if (cell == null) out.writeInt(Cursor.FIELD_TYPE_NULL);
+                else if (cell instanceof Long) {
+                    out.writeInt(Cursor.FIELD_TYPE_INTEGER);
+                    out.writeLong((Long) cell);
+                } else if (cell instanceof Double) {
+                    out.writeInt(Cursor.FIELD_TYPE_FLOAT);
+                    out.writeDouble((Double) cell);
+                } else if (cell instanceof String) {
+                    out.writeInt(Cursor.FIELD_TYPE_STRING);
+                    out.writeString((String) cell);
+                } else {
+                    out.writeInt(Cursor.FIELD_TYPE_BLOB);
+                    out.writeByteArray((byte[]) cell);
+                }
+            }
+        }
+        if ((flags & PARCELABLE_WRITE_RETURN_VALUE) != 0) close();
+    }
+
+    private static BadParcelableException invalid() { return new BadParcelableException("Invalid cursor window"); }
+    public static CursorWindow newFromParcel(Parcel in) {
+        if (in.readInt() != WINDOW_V1) throw invalid();
+        String name = in.readString();
+        long capacity = in.readLong();
+        int start = in.readInt(), columns = in.readInt(), count = in.readInt();
+        if (capacity < 64 || capacity > 64 * 1024 * 1024 || name == null ||
+                start < 0 || count < 0 || count > 1048576 || start > Integer.MAX_VALUE - count ||
+                columns < 0 || columns > 1024 ||
+                (long) Math.max(1, columns) * count > in.dataAvail() / 4 ||
+                (16L + 16L * columns) * count > capacity - 64) throw invalid();
+        CursorWindow value = new CursorWindow(name, capacity);
+        try {
+            value.setStartPosition(start);
+            if (!value.setNumColumns(columns)) throw invalid();
+            for (int row = start; row < start + count; row++) {
+                if (columns == 0 && in.readInt() != 0) throw invalid();
+                if (!value.allocRow()) throw invalid();
+                for (int col = 0; col < columns; col++) {
+                    boolean added;
+                    switch (in.readInt()) {
+                        case Cursor.FIELD_TYPE_NULL: continue;
+                        case Cursor.FIELD_TYPE_INTEGER: added = value.putLong(in.readLong(), row, col); break;
+                        case Cursor.FIELD_TYPE_FLOAT: added = value.putDouble(in.readDouble(), row, col); break;
+                        case Cursor.FIELD_TYPE_STRING:
+                            String text = in.readString();
+                            added = text != null && value.putString(text, row, col);
+                            break;
+                        case Cursor.FIELD_TYPE_BLOB:
+                            byte[] blob = in.createByteArray();
+                            added = blob != null && value.putBlob(blob, row, col);
+                            break;
+                        default: throw invalid();
+                    }
+                    if (!added) throw invalid();
+                }
+            }
+            return value;
+        } catch (RuntimeException invalid) {
+            value.close();
+            throw invalid;
+        }
+    }
+
+    public static final Parcelable.Creator<CursorWindow> CREATOR = new Parcelable.Creator<CursorWindow>() {
+        public CursorWindow createFromParcel(Parcel parcel) { return newFromParcel(parcel); }
+        public CursorWindow[] newArray(int size) { return new CursorWindow[size]; }
+    };
 }

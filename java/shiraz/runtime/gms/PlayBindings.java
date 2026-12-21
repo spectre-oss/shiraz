@@ -14,6 +14,7 @@ public final class PlayBindings implements AutoCloseable {
     private final Context context;
     private final Handler main;
     private final ArrayList<Link> active = new ArrayList<Link>();
+    private WearData wear;
     private int registrations;
     private boolean closed;
 
@@ -54,6 +55,9 @@ public final class PlayBindings implements AutoCloseable {
 
     private Endpoint create(ServiceSpec spec) {
         switch (spec.name) {
+            case "Wearable":
+                if (wear == null) wear = new WearData(context);
+                return new Wearable(context, spec, wear);
             case "Phenotype": return new Phenotype(context, spec);
             case "OssLicenses": return new Licenses(context, spec);
             case "DynamicLinks": case "AppInvite": return new Links(context, spec);

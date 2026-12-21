@@ -6,7 +6,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Immutable URI text and component queries; no content-provider or IPC transport. */
+/** Immutable URI text. Parceling a URI never grants access to the named resource. */
 public abstract class Uri implements Parcelable, Comparable<Uri> {
     private Uri() {
     }
@@ -198,7 +198,8 @@ public abstract class Uri implements Parcelable, Comparable<Uri> {
 
         @Override
         public void writeToParcel(Parcel out, int flags) {
-            throw new UnsupportedOperationException("URI IPC is not implemented");
+            out.writeInt(1);
+            out.writeString(text);
         }
     }
 
@@ -411,13 +412,19 @@ public abstract class Uri implements Parcelable, Comparable<Uri> {
     }
 
     public static void writeToParcel(Parcel out, Uri uri) {
-        throw new UnsupportedOperationException("URI IPC is not implemented");
+        if (uri == null) out.writeInt(0);
+        else uri.writeToParcel(out, 0);
     }
 
     public static final Parcelable.Creator<Uri> CREATOR =
             new Parcelable.Creator<Uri>() {
                 public Uri createFromParcel(Parcel in) {
-                    throw new UnsupportedOperationException("URI parcel decoding is not implemented");
+                    int kind = in.readInt();
+                    if (kind == 0) return null;
+                    if (kind != 1) throw new BadParcelableException("Unknown URI encoding");
+                    String text = in.readString();
+                    if (text == null || text.length() > 65536) throw new BadParcelableException("Invalid URI");
+                    return Uri.parse(text);
                 }
 
                 public Uri[] newArray(int size) {

@@ -40,8 +40,8 @@ INTERFACES = {
 BASE = "com/google/android/gms"
 
 
-def generate_parcelables(args, extract, source, generated):
-    """Run microG's SafeParcel processor against its original objects and protocol constants."""
+def extract_parcelables(extract, source, generated):
+    """Prepare microG's original objects and protocol constants for its SafeParcel processor."""
     basement = "play-services-basement/src/main"
     types = {
         "basement": [
@@ -51,6 +51,7 @@ def generate_parcelables(args, extract, source, generated):
             "common/api/Status",
         ],
         "appset": ["appset/AppSetIdRequestParams", "appset/AppSetInfoParcel"],
+        "base": ["common/data/DataHolder"],
         "auth-blockstore": [
             f"auth/blockstore/{name}"
             for name in (
@@ -89,6 +90,10 @@ def generate_parcelables(args, extract, source, generated):
         "org/microg/gms/common/PublicApi",
         "org/microg/gms/common/Hide",
         "org/microg/gms/utils/ToStringHelper",
+        "org/microg/safeparcel/AutoSafeParcelable",
+        "org/microg/safeparcel/ReflectedSafeParcelableCreatorAndWriter",
+        "org/microg/safeparcel/SafeParcelReflectionUtil",
+        "org/microg/safeparcel/SafeParceled",
         f"{BASE}/common/api/Scope",
         f"{BASE}/common/api/Result",
         f"{BASE}/common/api/CommonStatusCodes",
@@ -111,6 +116,56 @@ def generate_parcelables(args, extract, source, generated):
         (generated / f"{name}.java").write_text(
             f"package androidx.annotation; public @interface {name} {{}}\n"
         )
+
+
+def extract_wearable(args, extract, source, generated):
+    """Include the original Wearable AIDL, response types and base callback."""
+    module = "play-services-wearable/src/main"
+    package = BASE + "/wearable"
+    for name in (
+        "AmsEntityUpdate",
+        "AncsNotification",
+        "Asset",
+        "CapabilityInfo",
+        "ConnectionConfiguration",
+        "DataItem",
+        "DataItemAsset",
+        "MessageEvent",
+        "Node",
+    ):
+        path = f"{package}/{name}.java"
+        extract(f"{module}/java/{path}", generated / path)
+    callbacks = "org/microg/gms/wearable/BaseWearableCallbacks.java"
+    extract(f"{module}/java/{callbacks}", generated / callbacks)
+    freezable = BASE + "/common/data/Freezable.java"
+    extract(f"play-services-base/src/main/java/{freezable}", generated / freezable)
+    interfaces = []
+    for kind, target, suffix in (("aidl", source, ""), ("java", generated, "/internal")):
+        prefix = f"{module}/{kind}/"
+        filenames = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(args.gmscore),
+                "ls-tree",
+                "-r",
+                "--name-only",
+                REVISION,
+                "--",
+                prefix + package + suffix,
+            ],
+            text=True,
+        )
+        for path in filenames.splitlines():
+            if path.endswith("." + kind):
+                destination = target / path.removeprefix(prefix)
+                extract(path, destination)
+                if kind == "aidl" and destination.stem.startswith("I"):
+                    interfaces.append(destination)
+    return interfaces
+
+
+def generate_parcelables(args, extract, source, generated):
     processor = source / "SafeParcelProcessor.kt"
     extract(
         "safe-parcel-processor/src/main/kotlin/org/microg/safeparcel/SafeParcelProcessor.kt",
@@ -172,8 +227,14 @@ def main():
         module = "play-services-oss-licenses/src/main"
         extract(f"{module}/aidl/{license_path}.aidl", source / (license_path + ".aidl"))
         extract(f"{module}/java/{license_path}.java", generated / "License.java")
-        generate_parcelables(args, extract, source, generated)
-        interfaces = []
+        extract_parcelables(extract, source, generated)
+        interfaces = extract_wearable(args, extract, source, generated)
+        # Wearable uses these SDK types without imports. Declare them as
+        # preprocessed framework types, as an Android SDK build would.
+        framework = source / "framework.aidl"
+        framework.write_text(
+            "parcelable android.net.Uri;\nparcelable android.os.ParcelFileDescriptor;\n"
+        )
         for module, types in INTERFACES.items():
             for name in types:
                 path = f"{BASE}/{name}.aidl"
@@ -181,9 +242,20 @@ def main():
                 interfaces.append(source / path)
         for interface in interfaces:
             subprocess.run(
-                [args.aidl, "--lang=java", "-o", generated, "-I", source, interface],
+                [
+                    args.aidl,
+                    "--lang=java",
+                    "-p",
+                    framework,
+                    "-o",
+                    generated,
+                    "-I",
+                    source,
+                    interface,
+                ],
                 check=True,
             )
+        generate_parcelables(args, extract, source, generated)
         command = [
             sys.executable,
             ROOT / "scripts/java_framework_smoke.py",
