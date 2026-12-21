@@ -107,34 +107,58 @@ public final class OsmAndMapFiles {
             for (Map.Entry<Object, Entry> prior : previous.entrySet()) {
                 Entry entry = prior.getValue();
                 if (entry.index.get(entry.key) == prior.getKey()) continue;
-                // Include readers first opened while the background reload ran.
-                for (Object reader : entry.readers.toArray()) {
-                    if (reader == null) continue;
-                    for (Field field : reader.getClass().getDeclaredFields()) {
-                        if (Modifier.isStatic(field.getModifiers()) || field.getType() != RandomAccessFile.class) continue;
-                        RandomAccessFile file = (RandomAccessFile) read(field, reader);
-                        if (file != null && file.getClass() == RandomAccessFile.class && file.getFD().valid())
-                            watch(reader, file);
-                    }
-                }
+                // A draw or initialization worker may still have the old
+                // holder and open its reader after this method returns. A
+                // plain ArrayList has no back-reference to the holder. Keep
+                // just that list until nobody can add readers to it anymore.
+                if (entry.readers.getClass() == java.util.ArrayList.class)
+                    watch(prior.getKey(), new RetiredReaders(entry.readers));
+                else
+                    new RetiredReaders(entry.readers).run();
             }
-        } catch (ReflectiveOperationException | IOException | LinkageError | RuntimeException failure) {
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
             Log.w(TAG, "Unable to track displaced map files", failure);
         } finally {
             previous.clear();
         }
     }
 
+    private static final class RetiredReaders implements Runnable {
+        private final List<?> readers;
+        RetiredReaders(List<?> readers) { this.readers = readers; }
+
+        @Override public void run() {
+            for (Object reader : readers.toArray()) {
+                if (reader == null) continue;
+                try {
+                    // A previously acquired reader may outlive its holder.
+                    // Give its descriptor a separate lifetime as well.
+                    for (Field field : reader.getClass().getDeclaredFields()) {
+                        if (Modifier.isStatic(field.getModifiers()) || field.getType() != RandomAccessFile.class) continue;
+                        final RandomAccessFile file = (RandomAccessFile) read(field, reader);
+                        if (file == null || file.getClass() != RandomAccessFile.class || !file.getFD().valid()) continue;
+                        watch(reader, new CloseFile(file));
+                    }
+                } catch (ReflectiveOperationException | IOException | LinkageError | RuntimeException failure) {
+                    Log.w(TAG, "Unable to track retired map reader", failure);
+                }
+            }
+        }
+    }
+
+    private static final class CloseFile implements Runnable {
+        private final RandomAccessFile file;
+        CloseFile(RandomAccessFile file) { this.file = file; }
+        @Override public void run() {
+            try { file.close(); }
+            catch (IOException failure) { Log.w(TAG, "Could not close retired map file", failure); }
+        }
+    }
     // SystemCleaner is built with the Java 9 API overlay. The framework
-    // itself targets Java 8. Hold just the file until its reader is gone.
-    private static void watch(Object reader, final RandomAccessFile file) throws ReflectiveOperationException {
+    // itself targets Java 8. The callback must never retain its owner.
+    private static void watch(Object owner, Runnable cleanup) throws ReflectiveOperationException {
         Object cleaner = Class.forName("android.system.SystemCleaner").getMethod("cleaner").invoke(null);
         Method register = cleaner.getClass().getMethod("register", Object.class, Runnable.class);
-        register.invoke(cleaner, reader, new Runnable() {
-            @Override public void run() {
-                try { file.close(); }
-                catch (IOException failure) { Log.w(TAG, "Could not close retired map file", failure); }
-            }
-        });
+        register.invoke(cleaner, owner, cleanup);
     }
 }
