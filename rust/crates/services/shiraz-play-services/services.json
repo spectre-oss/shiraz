@@ -3,6 +3,20 @@
   "protocol_version": 252432000,
   "services": [
     {
+      "name": "FusedLocation",
+      "id": 23,
+      "actions": ["com.google.android.location.internal.GoogleLocationManagerService.START"],
+      "descriptor": "com.google.android.gms.location.internal.IGoogleLocationManagerService",
+      "features": {
+        "get_current_location": 2,
+        "get_last_location_with_request": 1,
+        "location_updates_with_callback": 1,
+        "google_location_accuracy_enabled": 1,
+        "geofences_with_callback": 1
+      },
+      "description": "Permission-checked location, listeners, geofences and settings via Android LocationManager."
+    },
+    {
       "name": "AdvertisingId",
       "actions": ["com.google.android.gms.ads.identifier.service.START"],
       "descriptor": "com.google.android.gms.ads.identifier.internal.IAdvertisingIdService",

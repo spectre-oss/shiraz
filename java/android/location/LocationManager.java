@@ -1155,6 +1155,11 @@ public class LocationManager {
         return foreground || foregroundService;
     }
 
+    /** Cached location adapters must follow the same foreground rule as listeners. */
+    public synchronized boolean shirazAllowsDelivery() {
+        return !closed && deliveryAllowed();
+    }
+
     public synchronized void shirazSetForeground(boolean value) {
         boolean before = deliveryAllowed();
         foreground = value;

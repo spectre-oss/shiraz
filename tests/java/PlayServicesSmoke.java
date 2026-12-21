@@ -42,7 +42,7 @@ public final class PlayServicesSmoke {
         if (!value) throw new AssertionError(message);
     }
 
-    static final class Client extends ContextWrapper implements AutoCloseable {
+    static class Client extends ContextWrapper implements AutoCloseable {
         final HostPreferences prefs;
         final HostServices services;
         final PackageManager manager;

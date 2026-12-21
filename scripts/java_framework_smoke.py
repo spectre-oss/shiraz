@@ -21,6 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("class_name")
+    parser.add_argument(
+        "--support", action="append", default=[], help="Additional fixture class from tests/java"
+    )
     parser.add_argument("--marker", required=True)
     parser.add_argument("--runtime", choices=("both", "openjdk", "art"), default="both")
     parser.add_argument(
@@ -73,9 +76,15 @@ def main():
             resource_args = ['-Dshiraz.frameworkResources=' + str(resources)]
         (work / "framework-snapshot.json").write_text(json.dumps(snapshot, indent=2) + "\n")
         classpath = str(framework_classes) + ":" + str(core)
-        source = ROOT / "tests/java" / (args.class_name.rsplit(".", 1)[-1] + ".java")
+        for name in args.support:
+            if not re.fullmatch(r"[A-Za-z_$][A-Za-z_$0-9]*", name):
+                parser.error("expected a Java support class name")
+        sources = [
+            str(ROOT / "tests/java" / (name + ".java"))
+            for name in [args.class_name.rsplit(".", 1)[-1], *args.support]
+        ]
         subprocess.run(
-            ["javac", "--release", "8", "-cp", classpath, "-d", str(classes), str(source)],
+            ["javac", "--release", "8", "-cp", classpath, "-d", str(classes), *sources],
             check=True,
         )
         dex = work / "classes.dex"

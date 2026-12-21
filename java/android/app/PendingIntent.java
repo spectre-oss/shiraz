@@ -82,13 +82,24 @@ public final class PendingIntent implements Parcelable {
  public static PendingIntent readPendingIntentOrNullFromParcel(Parcel in){
   return in.readInt()!=0?CREATOR.createFromParcel(in):null;
  }
+ // Local Binder calls can retain the original one-shot/cancel state without
+ // creating a broker token. This attachment cannot be marshalled to bytes.
+ private static final class LocalReference extends Binder {
+  final PendingIntent target;
+  LocalReference(PendingIntent target){this.target=target;}
+ }
  public int describeContents(){return 0;}
  public void writeToParcel(Parcel out,int flags){
-  if(capability==null)throw new UnsupportedOperationException("PendingIntent IPC requires a host session");
+  if(capability==null){out.writeInt(2);out.writeStrongBinder(new LocalReference(this));return;}
   out.writeInt(1);out.writeString(capability.token);
  }
  public static final Parcelable.Creator<PendingIntent> CREATOR=new Parcelable.Creator<PendingIntent>(){
-  public PendingIntent createFromParcel(Parcel in){if(in.readInt()!=1)throw new IllegalArgumentException("PendingIntent parcel version");return new PendingIntent(shiraz.runtime.HostPendingIntents.inspect(in.readString()));}
+  public PendingIntent createFromParcel(Parcel in){
+   int version=in.readInt();
+   if(version==1)return new PendingIntent(shiraz.runtime.HostPendingIntents.inspect(in.readString()));
+   if(version==2){IBinder ref=in.readStrongBinder();if(ref instanceof LocalReference)return ((LocalReference)ref).target;}
+   throw new IllegalArgumentException("PendingIntent parcel version or attachment");
+  }
   public PendingIntent[] newArray(int size){return new PendingIntent[size];}
  };
  @Override public boolean equals(Object other){if(this==other)return true;return capability!=null&&other instanceof PendingIntent&&((PendingIntent)other).capability!=null&&capability.token.equals(((PendingIntent)other).capability.token);}

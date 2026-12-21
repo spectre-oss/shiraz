@@ -35,5 +35,12 @@ final class Callback implements AutoCloseable {
         }
     }
 
+    static void status(IBinder callback, int status) throws RemoteException {
+        try (Callback c = new Callback(callback, "com.google.android.gms.common.api.internal.IStatusCallback", 1)) {
+            SafeParcel.status(c.out, status);
+            c.send();
+        }
+    }
+
     @Override public void close() { out.recycle(); }
 }

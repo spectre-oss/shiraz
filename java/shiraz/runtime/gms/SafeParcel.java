@@ -118,6 +118,9 @@ final class SafeParcel {
     float decimal(int id, float missing) {
         return Float.intBitsToFloat(integer(id, Float.floatToIntBits(missing)));
     }
+    double real(int id, double missing) {
+        return Double.longBitsToDouble(number(id, Double.doubleToLongBits(missing)));
+    }
     String string(int id) { return read(id, null, TEXT); }
     IBinder binder(int id) { return read(id, null, BINDER); }
     SafeParcel object(int id) { return read(id, null, NESTED); }
@@ -149,21 +152,23 @@ final class SafeParcel {
         });
     }
 
+    static List<SafeParcel> readObjects(Parcel p, int limit) {
+        int count = word(p, limit);
+        if (count < -1 || count > MAX_ITEMS) throw invalid();
+        List<SafeParcel> items = new ArrayList<SafeParcel>();
+        for (int i = 0; i < count; i++) {
+            int length = word(p, limit);
+            if (length < 1) throw invalid();
+            int start = p.dataPosition();
+            items.add(new SafeParcel(p, limit));
+            if (length != 1 && length != p.dataPosition() - start) throw invalid();
+        }
+        return items;
+    }
+
     List<SafeParcel> objects(int id) {
         return read(id, new ArrayList<SafeParcel>(), new Decoder<List<SafeParcel>>() {
-            public List<SafeParcel> decode(Parcel p, int end) {
-                int count = word(p, end);
-                if (count < -1 || count > MAX_ITEMS) throw invalid();
-                List<SafeParcel> items = new ArrayList<SafeParcel>();
-                for (int i = 0; i < count; i++) {
-                    int length = word(p, end);
-                    if (length < 1) throw invalid();
-                    int start = p.dataPosition();
-                    items.add(new SafeParcel(p, end));
-                    if (length != 1 && length != p.dataPosition() - start) throw invalid();
-                }
-                return items;
-            }
+            public List<SafeParcel> decode(Parcel p, int end) { return readObjects(p, end); }
         });
     }
 
@@ -195,6 +200,10 @@ final class SafeParcel {
     static void putLong(Parcel out, int id, long value) {
         out.writeInt(0x80000 | id);
         out.writeLong(value);
+    }
+
+    static void putDouble(Parcel out, int id, double value) {
+        putLong(out, id, Double.doubleToLongBits(value));
     }
 
     static void putString(Parcel out, int id, String value) {
