@@ -14,6 +14,12 @@ import android.os.IBinder;
 import android.os.Looper;
 import com.google.android.gms.appset.AppSetIdRequestParams;
 import com.google.android.gms.appset.AppSetInfoParcel;
+import com.google.android.gms.appdatasearch.*;
+import com.google.android.gms.appdatasearch.internal.IAppDataSearch;
+import com.google.android.gms.appdatasearch.internal.ILightweightAppDataSearch;
+import com.google.android.gms.location.reporting.ReportingState;
+import com.google.android.gms.location.reporting.UploadRequestResult;
+import com.google.android.gms.location.reporting.internal.IReportingService;
 import com.google.android.gms.appset.internal.IAppSetIdCallback;
 import com.google.android.gms.appset.internal.IAppSetService;
 import com.google.android.gms.auth.blockstore.DeleteBytesRequest;
@@ -405,6 +411,42 @@ public final class PlayMicrogSmoke {
         check(methods == 58, "measurement method count " + methods);
     }
 
+    private static void privacy(Client app) throws Exception {
+        try (Link link = new Link(app, GMS + ".location.reporting.service.START")) {
+            IReportingService api = IReportingService.Stub.asInterface(connectOriginal(link.await(), 22));
+            Account account = new Account("test@example.invalid", "com.google");
+            ReportingState state = api.getReportingState(account);
+            check(state.reportingEnabled == -1 && state.historyEnabled == -1 && !state.allowed
+                    && !state.active && !state.canAccessSettings, "location reporting defaults");
+            try {
+                state.getDeviceTag();
+                throw new AssertionError("exposed device tag");
+            } catch (SecurityException expected) { }
+            check(api.tryOptInAccount(account) == 3 && api.tryOptIn(null) == 2, "location opt-in without account");
+            UploadRequestResult result = api.requestUpload(null);
+            check(result.resultCode != 0 && result.requestId == 0, "queued upload");
+            check(api.sendData(null) != 0 && api.requestPrivateMode(null) != 0, "reporting accepted");
+            check(api.cancelUploadRequest(1L) == 0, "cancel pending request");
+        }
+        try (Link link = new Link(app, GMS + ".icing.INDEX_SERVICE")) {
+            IAppDataSearch search = IAppDataSearch.Stub.asInterface(connectOriginal(link.await(), 21));
+            SuggestionResults results = search.getSuggestions("demo", APP, new String[0], 10, null);
+            check(results.errorMessage == null && results.s1.length == 0 && results.s2.length == 0, "suggestions");
+            check(!search.requestIndexing(APP, "", 77L, null), "indexing job");
+            CorpusStatus status = search.getStatus(APP, "");
+            check(!status.found && status.committedNumDocuments == 0, "indexed data");
+            check(search.requestPIMEUpdate(APP, "", 0, new byte[4]).updates.length == 0, "private update");
+        }
+        try (Link link = new Link(app, GMS + ".icing.LIGHTWEIGHT_INDEX_SERVICE")) {
+            ILightweightAppDataSearch api = ILightweightAppDataSearch.Stub.asInterface(connectOriginal(link.await(), 19));
+            api.view(null, APP, new UsageInfo[]{new UsageInfo()});
+            try {
+                api.view(null, "another.app", new UsageInfo[0]);
+                throw new AssertionError("usage package mismatch");
+            } catch (SecurityException expected) { }
+        }
+    }
+
     private static void codes(Client app) throws Exception {
         Context remote = app.createPackageContext(GMS, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
         Class<?> entry = remote.getClassLoader().loadClass(GMS + ".chimera.container.DynamiteLoaderImpl");
@@ -570,6 +612,7 @@ public final class PlayMicrogSmoke {
             legacy(app);
             modules(app);
             codes(app);
+            privacy(app);
             clients(app);
             identifiersAndStorage(app);
             wear(app);

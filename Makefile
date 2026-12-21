@@ -1644,6 +1644,11 @@ play-location-smoke: framework build/libshiraz-host.so
 	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.LocationServicesSmoke --support PlayServicesSmoke --marker PLAY_LOCATION_OK
 check: play-location-smoke
 
+.PHONY: play-privacy-smoke
+play-privacy-smoke: framework build/libshiraz-host.so
+	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayPrivacySmoke --support PlayServicesSmoke --marker PLAY_PRIVACY_OK
+check: play-privacy-smoke
+
 .PHONY: play-configuration-smoke
 play-configuration-smoke: framework build/libshiraz-host.so
 	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayConfigurationSmoke --support PlayServicesSmoke --marker PLAY_CONFIGURATION_OK

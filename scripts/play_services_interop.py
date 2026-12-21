@@ -13,7 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 REVISION = "998388eba3cc2e09deae4a5387c962e3fc6770e4"
 INTERFACES = {
     "ads-identifier": ["ads/identifier/internal/IAdvertisingIdService"],
-    "api": ["checkin/internal/ICheckinService"],
+    "api": [
+        "checkin/internal/ICheckinService",
+        "appdatasearch/internal/IAppDataSearch",
+        "appdatasearch/internal/ILightweightAppDataSearch",
+        "appdatasearch/internal/ILightweightAppDataSearchCallbacks",
+    ],
+    "location": ["location/reporting/internal/IReportingService"],
     "basement": [
         "common/internal/IGmsServiceBroker",
         "common/internal/IGmsCallbacks",
@@ -71,6 +77,29 @@ def extract_parcelables(extract, source, generated):
         ],
         "appset": ["appset/AppSetIdRequestParams", "appset/AppSetInfoParcel"],
         "base": ["common/data/DataHolder"],
+        "api": [
+            f"appdatasearch/{name}"
+            for name in (
+                "CorpusStatus",
+                "PIMEUpdate",
+                "PIMEUpdateResponse",
+                "RequestIndexingSpecification",
+                "SuggestSpecification",
+                "SuggestionResults",
+                "UsageInfo",
+            )
+        ],
+        "location": [
+            f"location/reporting/{name}"
+            for name in (
+                "OptInRequest",
+                "ReportingState",
+                "SendDataRequest",
+                "UlrPrivateModeRequest",
+                "UploadRequest",
+                "UploadRequestResult",
+            )
+        ],
         "vision-common": ["vision/internal/FrameMetadataParcel"],
         "vision": [
             "vision/barcode/Barcode",

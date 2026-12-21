@@ -242,6 +242,11 @@ named broker action from the pinned microG registry. A disabled action
 returns an error and no service handle. The JSON status includes those
 actions under `catalog.disabled`.
 
+Location reporting and timeline collection stay off, independently of
+foreground location permission. Sharing and backup clients see a signed-out
+profile. Shiraz keeps no history to infer home or work and will not index
+files or store search and viewing activity for Play services.
+
 The local Dynamite loader exposes only embedded module entry points. It
 has no APK path or private files to share. Clients can query its module
 versions through `com.google.android.gms.chimera`. The measurement module

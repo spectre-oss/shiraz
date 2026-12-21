@@ -66,6 +66,9 @@ public final class PlayBindings implements AutoCloseable {
                 return new Diagnostics(context, spec);
             case "ModuleInstall": return new ModuleInstall(context, spec);
             case "FusedLocation": return new FusedLocation(context, spec);
+            case "LocationReporting": case "LocationSharingReporter":
+            case "LocationHistory": case "SemanticLocation": return new LocationPrivacy(context, spec);
+            case "LightIndex": case "AppDataSearch": return new AppDataSearch(context, spec);
             case "Blockstore": return new Blockstore(context, spec);
             case "AdvertisingId": case "AppSet": case "PseudonymousId": case "Common":
                 return new IdentityService(context, spec);

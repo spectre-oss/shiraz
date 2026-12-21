@@ -43,6 +43,50 @@
   },
   "services": [
     {
+      "name": "LocationReporting",
+      "id": 22,
+      "actions": ["com.google.android.gms.location.reporting.service.START", "com.google.android.location.reporting.service.START"],
+      "descriptor": "com.google.android.gms.location.reporting.internal.IReportingService",
+      "description": "Reports location and history off. No device tag or location data uploads."
+    },
+    {
+      "name": "LocationSharingReporter",
+      "id": 277,
+      "actions": ["com.google.android.gms.locationsharingreporter.service.START"],
+      "descriptor": "com.google.android.gms.locationsharingreporter.internal.ILocationSharingReporterService",
+      "features": {"STOP_LOCATION_REPORTING": 1},
+      "description": "No signed-in sharing account. No periodic updates, contacts or upload requests."
+    },
+    {
+      "name": "SemanticLocation",
+      "id": 173,
+      "actions": ["com.google.android.gms.semanticlocation.service.START_ODLH"],
+      "descriptor": "com.google.android.gms.semanticlocation.internal.ISemanticLocationService",
+      "description": "No location event registrations or personalization. Private mode cannot be switched off."
+    },
+    {
+      "name": "LocationHistory",
+      "id": 314,
+      "actions": ["com.google.android.gms.semanticlocationhistory.service.START", "com.google.android.gms.semanticlocationhistory.zeroparty.service.START"],
+      "descriptor": "com.google.android.gms.semanticlocationhistory.internal.ISemanticLocationHistoryService",
+      "features": {"get_location_history_settings": 1, "odlh_delete_history": 1, "odlh_get_backup_summary": 2, "get_experiment_visits": 1},
+      "description": "Empty, disabled timeline. No home or work inference, history, sharing or backups."
+    },
+    {
+      "name": "AppDataSearch",
+      "id": 21,
+      "actions": ["com.google.android.gms.icing.INDEX_SERVICE"],
+      "descriptor": "com.google.android.gms.appdatasearch.internal.IAppDataSearch",
+      "description": "Empty local search results. Does not index files or retain searches."
+    },
+    {
+      "name": "LightIndex",
+      "id": 19,
+      "actions": ["com.google.android.gms.icing.LIGHTWEIGHT_INDEX_SERVICE"],
+      "descriptor": "com.google.android.gms.appdatasearch.internal.ILightweightAppDataSearch",
+      "description": "Discards reported views and usage records."
+    },
+    {
       "name": "PlayLog",
       "id": 24,
       "actions": ["com.google.android.gms.playlog.service.START"],
@@ -307,10 +351,7 @@
     "13": ["com.google.android.gms.car.service.START"],
     "17": ["com.google.android.gms.fitness.GoogleFitnessService.START"],
     "18": ["com.google.android.gms.reminders.service.START"],
-    "19": ["com.google.android.gms.icing.LIGHTWEIGHT_INDEX_SERVICE"],
     "20": ["com.google.android.gms.deviceconnection.service.START"],
-    "21": ["com.google.android.gms.icing.INDEX_SERVICE"],
-    "22": ["com.google.android.gms.location.reporting.service.START", "com.google.android.location.reporting.service.START"],
     "25": ["com.google.android.gms.droidguard.service.START"],
     "26": ["com.google.android.gms.lockbox.service.START"],
     "27": ["com.google.android.gms.cast_mirroring.service.START"],
@@ -372,7 +413,6 @@
     "166": ["com.google.android.gms.ads.service.HTTP"],
     "168": ["com.google.android.gms.mdns.service.START"],
     "172": ["com.google.android.gms.auth.key.retrieval.service.START"],
-    "173": ["com.google.android.gms.semanticlocation.service.START_ODLH"],
     "180": ["com.google.android.gms.fido.fido2.zeroparty.START"],
     "181": ["com.google.android.gms.backup.G1_RESTORE"],
     "182": ["com.google.android.gms.backup.G1_BACKUP"],
@@ -407,14 +447,12 @@
     "268": ["com.google.android.gms.matchstick.lighter.service.START"],
     "269": ["com.google.android.gms.fido.targetdevice.internal_service.START"],
     "275": ["com.google.android.gms.setup.auth.SecondDeviceAuth.START"],
-    "277": ["com.google.android.gms.locationsharingreporter.service.START"],
     "279": ["com.google.android.gms.ocr.service.START"],
     "281": ["com.google.android.gms.ocr.service.internal.START"],
     "284": ["com.google.android.gms.findmydevice.spot.service.management.START", "com.google.android.gms.findmydevice.spot.service.locationreport.START"],
     "285": ["com.google.android.gms.potokens.service.START"],
     "289": ["com.google.android.gms.dck.service.START"],
     "305": ["com.google.android.gms.threadnetwork.service.START"],
-    "314": ["com.google.android.gms.semanticlocationhistory.service.START", "com.google.android.gms.semanticlocationhistory.zeroparty.service.START"],
     "315": ["com.google.android.gms.inappreach.service.START"],
     "321": ["com.google.android.gms.mdocstore.service.MDOC_STORE"],
     "334": ["com.google.android.gms.apperrors.service.START_APP_ERROR"],
