@@ -12,10 +12,42 @@ public final class TextViewSmoke {
   view.setTextCursorDrawable((android.graphics.drawable.Drawable)null);bitmap.eraseColor(0);view.draw(new android.graphics.Canvas(bitmap));if(bitmap.getPixel(px,py)==0xff00ff00||custom.getCallback()!=null||view.getTextCursorDrawable()!=null)throw new AssertionError("Clear cursor");
   view.setTextCursorDrawable(custom);view.setCursorVisible(false);bitmap.eraseColor(0);view.draw(new android.graphics.Canvas(bitmap));if(bitmap.getPixel(px,py)==0xff00ff00)throw new AssertionError("Hidden cursor");bitmap.recycle();
  }
+ private static void repeatedText(android.content.Context context) {
+  final int[] changes={0};
+  android.widget.TextView label=new android.widget.TextView(context){
+   protected void onTextChanged(CharSequence value,int start,int before,int count){changes[0]++;}
+  };
+  label.setText("North");
+  int width=android.view.View.MeasureSpec.makeMeasureSpec(140,android.view.View.MeasureSpec.EXACTLY);
+  label.measure(width,width);label.layout(0,0,140,140);
+  int before=changes[0];android.text.Layout layout=label.getLayout();
+  label.setText(new String("North"));
+  if(label.isLayoutRequested()||label.getLayout()!=layout||changes[0]!=before+1)
+   throw new AssertionError("Equal plain text must notify without repeating layout");
+  label.setText(new android.text.SpannableString("North"));
+  if(!label.isLayoutRequested())throw new AssertionError("Span changes must invalidate text layout");
+  label.shirazAttachTree(android.view.ViewTreeObserver.shirazCreateWindowObserver());
+  try{
+   label.setVisibility(android.view.View.INVISIBLE);
+   label.measure(width,width);label.layout(0,0,140,140);
+   before=changes[0];
+   label.setText(new android.text.SpannedString("North"));
+   if(label.isLayoutRequested()||changes[0]!=before+1)
+    throw new AssertionError("Repeated hidden labels should notify without a layout pass");
+   android.text.SpannableString styled=new android.text.SpannableString("North");
+   styled.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),0,5,
+       android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+   label.setText(styled);
+   if(!label.isLayoutRequested())throw new AssertionError("New hidden styles require layout");
+   label.measure(width,width);label.layout(0,0,140,140);
+   label.setText(new android.text.SpannedString("North"));
+   if(!label.isLayoutRequested())throw new AssertionError("Removing hidden styles requires layout");
+  }finally{label.shirazDetachTree();}
+ }
  public static void main(String[] args)throws Exception{
   android.os.Looper.prepareMainLooper();
   android.content.Context context=new android.content.ContextWrapper(null){public android.content.res.Resources getResources(){return android.content.res.Resources.getSystem();}};
-  cursor(context);org.shiraz.fixture.TextViewFixture.check(context);
+  repeatedText(context);cursor(context);org.shiraz.fixture.TextViewFixture.check(context);
   android.widget.TextView hyphenation=new android.widget.TextView(context);for(int mode=0;mode<=4;mode++){hyphenation.setHyphenationFrequency(mode);if(hyphenation.getHyphenationFrequency()!=mode)throw new AssertionError("Retained hyphenation mode");}try{hyphenation.setHyphenationFrequency(5);throw new AssertionError("Unknown hyphenation mode accepted");}catch(IllegalArgumentException expected){}if(hyphenation.getHyphenationFrequency()!=4)throw new AssertionError("Invalid mode changed state");
   android.widget.TextView inline=new android.widget.TextView(context);android.text.SpannableString withImage=new android.text.SpannableString("a b");android.graphics.drawable.ColorDrawable swatch=new android.graphics.drawable.ColorDrawable(0xff00ff00);swatch.setBounds(0,0,10,10);withImage.setSpan(new android.text.style.ImageSpan(swatch),1,2,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);inline.setText(withImage);inline.measure(android.view.View.MeasureSpec.makeMeasureSpec(300,android.view.View.MeasureSpec.AT_MOST),android.view.View.MeasureSpec.makeMeasureSpec(300,android.view.View.MeasureSpec.AT_MOST));if(inline.getMeasuredWidth()<=0||inline.getMeasuredHeight()<=0)throw new AssertionError("TextView with inline image span");
   android.widget.TextView clipped=new android.widget.TextView(context);android.text.SpannableString wide=new android.text.SpannableString("A long styled title that cannot fit on one line at all");wide.setSpan(new android.text.style.RelativeSizeSpan(1.5f),2,6,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);wide.setSpan(new android.text.style.StyleSpan(1),8,14,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);clipped.setSingleLine(true);clipped.setEllipsize(android.text.TextUtils.TruncateAt.END);clipped.setText(wide);clipped.measure(android.view.View.MeasureSpec.makeMeasureSpec(120,android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(100,android.view.View.MeasureSpec.AT_MOST));if(clipped.getMeasuredWidth()!=120||clipped.getMeasuredHeight()<=0)throw new AssertionError("Ellipsized styled TextView measure");clipped.layout(0,0,clipped.getMeasuredWidth(),clipped.getMeasuredHeight());clipped.draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(120,100,android.graphics.Bitmap.Config.ARGB_8888)));

@@ -21,10 +21,14 @@
 #include <cstring>
 #include <fcntl.h>
 #include <gbm.h>
+#include <linux/dma-buf.h>
 #include <mutex>
 #include <new>
 #include <poll.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -133,16 +137,73 @@ struct AHardwareBuffer {
     }
 };
 #else
+// A CPU Canvas reads the same small pool of linear GPU buffers every frame.
+// Retain the read-only address, but bracket each actual CPU access with the
+// DMA-BUF coherency protocol. The producer fence is still waited separately.
+struct LinearReadMapping {
+    int fd = -1;
+    void* data = MAP_FAILED;
+    size_t length = 0;
+    bool attempted = false;
+
+    void release() {
+        if (data != MAP_FAILED)
+            munmap(data, length);
+        if (fd >= 0)
+            close(fd);
+        data = MAP_FAILED;
+        fd = -1;
+    }
+
+    ~LinearReadMapping() {
+        release();
+    }
+
+    bool sync(uint64_t phase) {
+        dma_buf_sync request{DMA_BUF_SYNC_READ | phase};
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &request) == 0)
+                return true;
+            if (errno != EINTR && errno != EAGAIN)
+                break;
+        }
+        release();
+        return false;
+    }
+
+    bool begin(gbm_bo* bo, const AHardwareBuffer_Desc& desc) {
+        if (!attempted) {
+            attempted = true;
+            // Only our linear, single-plane, read-often RGBA frame buffers.
+            if (desc.format != 1 || desc.usage != 0x303 || gbm_bo_get_modifier(bo) != 0 ||
+                gbm_bo_get_offset(bo, 0) != 0)
+                return false;
+            length = size_t(gbm_bo_get_stride(bo)) * desc.height;
+            fd = gbm_bo_get_fd(bo);
+            struct stat info{};
+            if (fd >= 0 && length && fstat(fd, &info) == 0 && info.st_size >= 0 &&
+                uint64_t(info.st_size) >= length)
+                data = mmap(nullptr, length, PROT_READ, MAP_SHARED, fd, 0);
+            if (data == MAP_FAILED)
+                release();
+        }
+        return data != MAP_FAILED && sync(DMA_BUF_SYNC_START);
+    }
+};
+
 struct AHardwareBuffer {
     std::atomic<unsigned> refs{1};
     AHardwareBuffer_Desc desc{};
     gbm_bo* bo = nullptr;
+    LinearReadMapping linear;
     std::mutex mutex;
     void* mapping = nullptr;
     void* mapData = nullptr;
     unsigned readers = 0;
     bool writer = false;
     ~AHardwareBuffer() {
+        if (readers && mapping == linear.data)
+            linear.sync(DMA_BUF_SYNC_END);
         if (mapData)
             gbm_bo_unmap(bo, mapData);
         if (bo)
@@ -291,18 +352,22 @@ extern "C" int AHardwareBuffer_lock(AHardwareBuffer* b, uint64_t usage, int32_t 
             return -ENOTSUP;
         }
 #else
-        uint32_t stride = 0, flags = (usage & cpuRead ? GBM_BO_TRANSFER_READ : 0) |
-                                     (writing ? GBM_BO_TRANSFER_WRITE : 0);
-        b->mapping =
-            gbm_bo_map(b->bo, 0, 0, b->desc.width, b->desc.height, flags, &stride, &b->mapData);
-        if (!b->mapping) {
-            b->mapData = nullptr;
-            return -EIO;
-        }
-        if (stride != b->desc.stride * bytes(b->desc.format)) {
-            gbm_bo_unmap(b->bo, b->mapData);
-            b->mapping = b->mapData = nullptr;
-            return -ENOTSUP;
+        if (!writing && b->linear.begin(b->bo, b->desc)) {
+            b->mapping = b->linear.data;
+        } else {
+            uint32_t stride = 0, flags = (usage & cpuRead ? GBM_BO_TRANSFER_READ : 0) |
+                                         (writing ? GBM_BO_TRANSFER_WRITE : 0);
+            b->mapping =
+                gbm_bo_map(b->bo, 0, 0, b->desc.width, b->desc.height, flags, &stride, &b->mapData);
+            if (!b->mapping) {
+                b->mapData = nullptr;
+                return -EIO;
+            }
+            if (stride != b->desc.stride * bytes(b->desc.format)) {
+                gbm_bo_unmap(b->bo, b->mapData);
+                b->mapping = b->mapData = nullptr;
+                return -ENOTSUP;
+            }
         }
 #endif
     }
@@ -333,6 +398,10 @@ extern "C" int AHardwareBuffer_unlock(AHardwareBuffer* b, int32_t* fence) {
     }
 #else
     if (!b->readers) {
+        if (b->mapping == b->linear.data) {
+            b->mapping = nullptr;
+            return b->linear.sync(DMA_BUF_SYNC_END) ? 0 : -EIO;
+        }
         gbm_bo_unmap(b->bo, b->mapData);
         b->mapping = b->mapData = nullptr;
     }

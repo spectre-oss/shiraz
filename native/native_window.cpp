@@ -193,11 +193,16 @@ static int32_t set_geometry(ANativeWindow* w, int32_t width, int32_t height, int
     }
     // Keep the last presented frame across the resize (soft keyboard / window resize):
     // a zeroed buffer here would be published as a blank frame and flicker until the
-    // application renders at the new size. GPU-queued frames are read back once first.
+    // application renders at the new size. An active GPU consumer already holds
+    // its frame. On producer-side geometry changes leave it in the queue until
+    // superseded, and only materialize the overlap if a CPU reader asks for it.
 #if defined(__linux__)
+    const bool retainGpu = !hostResize && !w->shared && !w->frameSink && w->queue &&
+                           w->queue->consumer && w->queue->latest_dmabuf &&
+                           shiraz::zc_common::findNewestReadableSlot(w->queue.get()) >= 0;
     {
         uint64_t ignored = 0;
-        if (w->queue && w->queue->latest_dmabuf)
+        if (!retainGpu && w->queue && w->queue->latest_dmabuf)
             (void)materialize(w, guard, &ignored);
         if (w->locked)
             return -EBUSY;
@@ -205,8 +210,8 @@ static int32_t set_geometry(ANativeWindow* w, int32_t width, int32_t height, int
 #endif
     try {
         std::vector<uint8_t> front(size_t(width) * height * 4), back(front.size());
-        const bool keep = w->width > 0 && w->height > 0 &&
-                          w->front.size() == size_t(w->width) * w->height * 4;
+        const bool keep =
+            w->width > 0 && w->height > 0 && w->front.size() == size_t(w->width) * w->height * 4;
         if (keep) {
             const int copyW = std::min(width, w->width), copyH = std::min(height, w->height);
             for (int y = 0; y < copyH; ++y)
@@ -223,7 +228,15 @@ static int32_t set_geometry(ANativeWindow* w, int32_t width, int32_t height, int
     } catch (const std::bad_alloc&) {
         return -ENOMEM;
     }
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(__linux__)
+    if (retainGpu) {
+        auto& queue = *w->queue;
+        queue.keepWidth = std::min(queue.keepWidth, width);
+        queue.keepHeight = std::min(queue.keepHeight, height);
+    } else {
+        cpuPosted(w);
+    }
+#elif defined(__APPLE__)
     cpuPosted(w);
 #endif
     if (hostResize) {

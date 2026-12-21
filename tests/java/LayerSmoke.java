@@ -5,6 +5,55 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.view.Gravity;
 public final class LayerSmoke {
+    private static void retainedControl(android.content.Context context) {
+        net.osmand.plus.views.controls.maphudbuttons.TestMapButton button =
+                new net.osmand.plus.views.controls.maphudbuttons.TestMapButton(context);
+        View child=new View(context);
+        child.setBackgroundColor(Color.RED);
+        button.addView(child,new FrameLayout.LayoutParams(4,4));
+        int size=View.MeasureSpec.makeMeasureSpec(8,View.MeasureSpec.EXACTLY);
+        android.os.Looper.prepareMainLooper();
+        button.shirazAttachTree(android.view.ViewTreeObserver.shirazCreateWindowObserver());
+        Bitmap pixels=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888);
+        try {
+            button.measure(size,size);
+            button.layout(0,0,8,8);
+            button.shirazDrawWithAlpha(new Canvas(pixels));
+            button.layout(0,0,8,8);
+            if(button.shirazIsInvalidated())throw new AssertionError("Unchanged geometry invalidated button");
+            pixels.eraseColor(Color.BLUE);
+            button.shirazDrawWithAlpha(new Canvas(pixels));
+            if(button.draws!=1||pixels.getPixel(1,1)!=Color.RED||pixels.getPixel(7,7)!=Color.BLUE)
+                throw new AssertionError("Keep the control, reveal the new map");
+            child.setBackgroundColor(Color.GREEN);
+            button.shirazDrawWithAlpha(new Canvas(pixels));
+            if(button.draws!=2||pixels.getPixel(1,1)!=Color.GREEN)
+                throw new AssertionError("Child change must redraw the control");
+            Canvas clipped=new Canvas(pixels);
+            clipped.clipRect(2,2,6,6);
+            button.shirazDrawWithAlpha(clipped);
+            if(button.draws!=3)throw new AssertionError("Partial clip must bypass the layer");
+            button.shirazDrawWithAlpha(new Canvas(pixels));
+            button.shirazDetachTree();
+            button.shirazAttachTree(android.view.ViewTreeObserver.shirazCreateWindowObserver());
+            button.shirazDrawWithAlpha(new Canvas(pixels));
+            if(button.draws!=5)throw new AssertionError("Detach must release the layer");
+            button.setPressed(true);
+            button.shirazDrawWithAlpha(new Canvas(pixels));
+            button.shirazDrawWithAlpha(new Canvas(pixels));
+            if(button.draws!=7)throw new AssertionError("Pressed controls are live");
+            button.setPressed(false);
+            button.setHasTransientState(true);
+            button.shirazDrawWithAlpha(new Canvas(pixels));
+            button.shirazDrawWithAlpha(new Canvas(pixels));
+            if(button.draws!=9)throw new AssertionError("Animating controls are live");
+            button.setHasTransientState(false);
+        } finally {
+            button.shirazDetachTree();
+            pixels.recycle();
+            android.os.Looper.shirazShutdownMain();
+        }
+    }
     private static void customDrawableTint(){
         final int[] filters={0};
         android.graphics.drawable.Drawable custom=new android.graphics.drawable.Drawable(){
@@ -80,6 +129,7 @@ public final class LayerSmoke {
             deferredCorners(r);
             org.shiraz.fixture.LayerFixture.check(r);
             android.content.Context context=new android.content.ContextWrapper(null);
+            retainedControl(context);
             FrameLayout parent=new FrameLayout(context),group=new FrameLayout(context);
             group.setBackgroundColor(Color.RED);View child=new View(context);child.setBackgroundColor(Color.BLUE);
             group.addView(child,new FrameLayout.LayoutParams(4,4));parent.addView(group,new FrameLayout.LayoutParams(8,8));

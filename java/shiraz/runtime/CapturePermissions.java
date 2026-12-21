@@ -5,6 +5,7 @@ import android.app.*;
 import android.content.*;
 import android.os.*;
 import android.graphics.*;
+import android.widget.Button;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -96,10 +97,70 @@ public final class CapturePermissions {
   };
   dialog.setOnCancelListener(new DialogInterface.OnCancelListener(){public void onCancel(DialogInterface d){if(!answered[0]){answered[0]=true;if(canRequest(p))decide(p,"denied");completed.run();}}});dialog.setCanceledOnTouchOutside(false);dialog.show();return dialog;
  }
- private String privacyText(){String summary=activeSummary();return (summary.isEmpty()?"Camera and microphone are idle.":summary)+"\n\nCamera: "+(granted(CAMERA)?"Allowed while in use":"Not allowed")+"\nMicrophone: "+(granted(MICROPHONE)?"Allowed while in use":"Not allowed")+"\n\nRecent access\n"+history();}
- public void showPrivacy(final Activity owner){
-  AlertDialog dialog=new AlertDialog(owner){protected void onCreate(Bundle state){super.onCreate(state);styleDialog(this);}protected android.view.View createBody(){android.widget.LinearLayout body=new android.widget.LinearLayout(owner);body.setOrientation(1);for(final String permission:new String[]{CAMERA,MICROPHONE}){final android.widget.Button button=new android.widget.Button(owner);button.setText("Revoke "+label(permission).toLowerCase(Locale.ROOT)+" access");button.setEnabled(granted(permission));button.setAlpha(granted(permission)?1f:.4f);body.addView(button,new android.widget.LinearLayout.LayoutParams(-1,-2));button.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){revoke(permission);button.setEnabled(false);button.setAlpha(.4f);setMessage(privacyText());}});}return body;}};
-  dialog.setTitle("Privacy — "+appName);dialog.setMessage(privacyText());dialog.setButton(-2,"Close",(DialogInterface.OnClickListener)null);dialog.show();
+ public AlertDialog showPrivacy(final Activity owner){
+  AlertDialog dialog=new AlertDialog(owner){
+   private android.widget.TextView recent;
+   private final Map<String,Button> controls=new LinkedHashMap<>();
+   private long shownRevision=-1;
+   protected void onCreate(Bundle state){super.onCreate(state);styleDialog(this);}
+   @Override public void onWindowFocusChanged(boolean focused){
+    super.onWindowFocusChanged(focused);
+    // A one-time grant expires if the host deactivates the window.
+    if(focused&&recent!=null)refresh();
+   }
+   private void refresh(){
+    long currentRevision=CapturePermissions.this.revision();
+    if(currentRevision==shownRevision)return;
+    shownRevision=currentRevision;
+    for(Map.Entry<String,Button> entry:controls.entrySet()){
+     String permission=entry.getKey();
+     Button button=entry.getValue();
+     button.setText((granted(permission)?"Revoke ":"Allow ")+label(permission).toLowerCase(Locale.ROOT)+" access");
+     button.setEnabled(canRequest(permission));
+     button.setAlpha(button.isEnabled()?1f:.4f);
+    }
+    String summary=activeSummary();
+    setMessage(summary.isEmpty()?"Camera and microphone are idle.":summary);
+    recent.setText("Recent access\n"+history());
+   }
+   protected android.view.View createBody(){
+    android.widget.LinearLayout body=new android.widget.LinearLayout(owner);
+    body.setOrientation(android.widget.LinearLayout.VERTICAL);
+    recent=new android.widget.TextView(owner);
+    recent.setPadding(0,dp(12),0,0);
+    for(final String permission:new String[]{CAMERA,MICROPHONE}){
+     if(!declared.contains(permission))continue;
+     Button button=new Button(owner);
+     button.setAllCaps(false);
+     controls.put(permission,button);
+     android.widget.LinearLayout.LayoutParams params=new android.widget.LinearLayout.LayoutParams(-1,dp(48));
+     params.topMargin=dp(6);
+     body.addView(button,params);
+     button.setOnClickListener(new android.view.View.OnClickListener(){
+      public void onClick(android.view.View v){
+       if(!canRequest(permission))return;
+       if(granted(permission)){revoke(permission);refresh();return;}
+       prompt(owner,permission,new Runnable(){public void run(){refresh();}});
+      }
+     });
+    }
+    refresh();
+    body.addView(recent,new android.widget.LinearLayout.LayoutParams(-1,-2));
+    android.widget.ScrollView scroll=new android.widget.ScrollView(owner){
+     protected void onMeasure(int widthSpec,int heightSpec){
+      int cap=Math.max(dp(54),getResources().getDisplayMetrics().heightPixels-dp(210));
+      if(MeasureSpec.getMode(heightSpec)!=MeasureSpec.UNSPECIFIED)cap=Math.min(cap,MeasureSpec.getSize(heightSpec));
+      super.onMeasure(widthSpec,MeasureSpec.makeMeasureSpec(cap,MeasureSpec.AT_MOST));
+     }
+    };
+    scroll.addView(body,new android.widget.FrameLayout.LayoutParams(-1,-2));
+    return scroll;
+   }
+  };
+  dialog.setTitle("Privacy — "+appName);
+  dialog.setButton(-2,"Close",(DialogInterface.OnClickListener)null);
+  dialog.show();
+  return dialog;
  }
  private boolean indicatorPointer;
  public boolean pointer(int action,float x,float y,int width,Activity owner){

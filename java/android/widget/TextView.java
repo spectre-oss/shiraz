@@ -434,7 +434,18 @@ public class TextView extends View {
         if(movement!=null&&text instanceof Spannable)movement.initialize(this,(Spannable)text);
         if(transformation instanceof android.text.method.TransformationMethod2)((android.text.method.TransformationMethod2)transformation).setLengthChangesAllowed(!(text instanceof Editable));
         if(text instanceof Spannable){observer=new BufferObserver();((Spannable)text).setSpan(observer,0,text.length(),Spanned.SPAN_INCLUSIVE_INCLUSIVE);}
-        changed();onTextChanged(text,0,old.length(),text.length());for(TextWatcher w:snapshot())w.onTextChanged(text,0,old.length(),text.length());
+        // A live toolbar can set the same immutable label on every map frame.
+        // Keep its measured layout, but always deliver the text callbacks.
+        boolean identical=old instanceof String && text instanceof String
+                && old.equals(text) && transformation==null;
+        // Emoji input filters can wrap even a hidden, empty label in a
+        // SpannedString. Keep styled and editable text on the full path.
+        if(!identical && old instanceof SpannedString && text instanceof SpannedString
+                && isAttachedToWindow() && !isShown() && old.toString().equals(text.toString()))
+            identical=((Spanned)old).getSpans(0,old.length(),Object.class).length==0
+                    && ((Spanned)text).getSpans(0,text.length(),Object.class).length==0;
+        if(!identical || type!=BufferType.NORMAL)changed();
+        onTextChanged(text,0,old.length(),text.length());for(TextWatcher w:snapshot())w.onTextChanged(text,0,old.length(),text.length());
         if(text instanceof Editable)for(TextWatcher w:snapshot())w.afterTextChanged((Editable)text);
     }
     private int autoLinkMask;private boolean linksClickable=true;

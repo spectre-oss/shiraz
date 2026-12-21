@@ -54,6 +54,7 @@ subprocess.run(
         '-d',
         str(classes),
         str(ROOT / 'tests/java/LayerSmoke.java'),
+        str(ROOT / 'tests/java/TestMapButton.java'),
     ],
     check=True,
 )

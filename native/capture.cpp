@@ -5,6 +5,7 @@
 #include "backends/common/resource_lease.hpp"
 #include "backends/common/webm_opus_muxer.hpp"
 #include "backends/linux_common/pipewire_capture.hpp"
+#include "backends/linux_common/pipewire_camera.hpp"
 
 #include <jni.h>
 #include <alsa/asoundlib.h>
@@ -20,8 +21,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
-#include <csetjmp>
-#include <jpeglib.h>
 extern "C" {
 #include <vo-aacenc/voAAC.h>
 #include <vo-aacenc/cmnMemory.h>
@@ -35,6 +34,9 @@ extern "C" {
 #include <thread>
 
 namespace {
+using shiraz::video_capture::CameraFrame;
+using shiraz::video_capture::cameraPixels;
+using CameraFormat = CameraFrame::Format;
 struct Buffer {
     void* data;
     size_t size;
@@ -44,13 +46,17 @@ struct Capture {
     std::mutex mutex;
     snd_pcm_t* pcm = nullptr;
     std::shared_ptr<shiraz::audio_capture::PipeWireCaptureStream> pw;
+#ifdef SHIRAZ_HAVE_PIPEWIRE
+    std::unique_ptr<shiraz::video_capture::PipeWireCamera> camera;
+    CameraFrame frame;
+#endif
     int rate = 44100;
     int channels = 1;
     int fd = -1;
     int width = 0;
     int height = 0;
     int stride = 0;
-    unsigned format = 0;
+    CameraFormat format{};
     bool streaming = false;
     bool closed = false;
     std::uint64_t leaseSlot = 0;
@@ -69,6 +75,9 @@ struct Capture {
         if (closed)
             return;
         closed = true;
+#ifdef SHIRAZ_HAVE_PIPEWIRE
+        camera.reset();
+#endif
         if (pw) {
             pw->stop();
             pw.reset();
@@ -172,69 +181,62 @@ int call(int fd, unsigned long request, void* value) {
     return r;
 }
 
-struct JpegError {
-    jpeg_error_mgr base;
-    jmp_buf jump;
-};
-
-void jpegError(j_common_ptr c) {
-    longjmp(reinterpret_cast<JpegError*>(c->err)->jump, 1);
+bool configureCamera(Capture& c) {
+    // A V4L2 driver can substitute a native format when the requested one
+    // isn't supported. Only accept substitutions the pixel converter handles.
+    static constexpr struct {
+        uint32_t fourcc;
+        CameraFormat format;
+    } supported[] = {
+        {V4L2_PIX_FMT_MJPEG, CameraFormat::Jpeg},  {V4L2_PIX_FMT_YUYV, CameraFormat::Yuyv},
+        {V4L2_PIX_FMT_UYVY, CameraFormat::Uyvy},   {V4L2_PIX_FMT_NV12, CameraFormat::Nv12},
+        {V4L2_PIX_FMT_YUV420, CameraFormat::I420}, {V4L2_PIX_FMT_RGB24, CameraFormat::Rgb},
+        {V4L2_PIX_FMT_BGR24, CameraFormat::Bgr},   {V4L2_PIX_FMT_JPEG, CameraFormat::Jpeg},
+    };
+    for (const auto& request : supported) {
+        v4l2_format f{};
+        f.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        auto& pixels = f.fmt.pix;
+        pixels.width = 640;
+        pixels.height = 480;
+        pixels.pixelformat = request.fourcc;
+        pixels.field = V4L2_FIELD_ANY;
+        if (call(c.fd, VIDIOC_S_FMT, &f) < 0 || !pixels.width || !pixels.height ||
+            pixels.width > 1920 || pixels.height > 1080 ||
+            pixels.bytesperline > shiraz::video_capture::maxFrameBytes)
+            continue;
+        for (const auto& actual : supported) {
+            if (actual.fourcc == pixels.pixelformat) {
+                c.width = int(pixels.width);
+                c.height = int(pixels.height);
+                c.stride = int(pixels.bytesperline);
+                c.format = actual.format;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
-std::vector<jint> decodeJpeg(const unsigned char* bytes, size_t length) {
-    jpeg_decompress_struct decoder{};
-    JpegError failure{};
-    decoder.err = jpeg_std_error(&failure.base);
-    failure.base.error_exit = jpegError;
-    unsigned char* raw = nullptr;
-    if (setjmp(failure.jump)) {
-        std::free(raw);
-        jpeg_destroy_decompress(&decoder);
-        throw std::runtime_error("Invalid camera JPEG frame");
-    }
-    jpeg_create_decompress(&decoder);
-    jpeg_mem_src(&decoder, bytes, length);
-    jpeg_read_header(&decoder, TRUE);
-    if (!decoder.image_width || !decoder.image_height || decoder.image_width > 1920 ||
-        decoder.image_height > 1080) {
-        jpeg_destroy_decompress(&decoder);
-        throw std::runtime_error("Camera frame dimensions exceed limit");
-    }
-    decoder.out_color_space = JCS_RGB;
-    jpeg_start_decompress(&decoder);
-    int w = decoder.output_width, h = decoder.output_height;
-    size_t stride = size_t(w) * 3;
-    raw = static_cast<unsigned char*>(std::malloc(stride * h));
-    if (!raw) {
-        jpeg_destroy_decompress(&decoder);
-        throw std::bad_alloc();
-    }
-    while (decoder.output_scanline < decoder.output_height) {
-        JSAMPROW row = raw + decoder.output_scanline * stride;
-        jpeg_read_scanlines(&decoder, &row, 1);
-    }
-    jpeg_finish_decompress(&decoder);
-    jpeg_destroy_decompress(&decoder);
-    std::vector<jint> out(size_t(w) * h + 2);
-    out[0] = w;
-    out[1] = h;
-    for (int i = 0; i < w * h; i++) {
-        out[size_t(i) + 2] = jint(0xff000000u | unsigned(raw[3 * i]) << 16 |
-                                  unsigned(raw[3 * i + 1]) << 8 | raw[3 * i + 2]);
-    }
-    std::free(raw);
-    return out;
+jintArray cameraArray(JNIEnv* env, const std::vector<jint>& pixels) {
+    jintArray result = env->NewIntArray(jsize(pixels.size()));
+    if (result)
+        env->SetIntArrayRegion(result, 0, jsize(pixels.size()), pixels.data());
+    return result;
 }
 
-int clamp(int n) {
-    return n < 0 ? 0 : n > 255 ? 255 : n;
-}
-
-jint yuv(int y, int u, int v) {
-    int c = y - 16, d = u - 128, e = v - 128;
-    return jint(0xff000000u | unsigned(clamp((298 * c + 409 * e + 128) >> 8)) << 16 |
-                unsigned(clamp((298 * c - 100 * d - 208 * e + 128) >> 8)) << 8 |
-                unsigned(clamp((298 * c + 516 * d + 128) >> 8)));
+jlong registerCamera(const std::shared_ptr<Capture>& c, const char* label) {
+    std::weak_ptr<Capture> weak = c;
+    c->leaseSlot = shiraz::resources::ResourceLeaseClient::instance().acquire(
+        "camera", shiraz::resources::defaultBackendName(), label, "NativeCapture",
+        [weak]() {
+            if (auto live = weak.lock()) {
+                std::lock_guard<std::mutex> lock(live->mutex);
+                live->dispose();
+            }
+        },
+        &c->revoked);
+    return add(c);
 }
 } // namespace
 
@@ -363,11 +365,33 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativeCapture_cameraOpen(
     if (!allowed(env, "android.permission.CAMERA"))
         return 0;
     return checked(env, [&]() -> jlong {
+#ifdef SHIRAZ_HAVE_PIPEWIRE
+        // A shared PipeWire source also works when raw device writes are denied.
+        // Only a permission-checked open creates a stream.
+        {
+            auto c = std::make_shared<Capture>();
+            c->camera = shiraz::video_capture::PipeWireCamera::open();
+            if (c->camera) {
+                c->width = c->camera->width();
+                c->height = c->camera->height();
+                return registerCamera(c, "pipewire:camera");
+            }
+            if (const char* target = std::getenv("SHIRAZ_PIPEWIRE_CAMERA_TARGET");
+                target && *target)
+                throw std::runtime_error("Requested PipeWire camera is unavailable");
+        }
+#endif
         for (int index = 0; index < 64; index++) {
             auto c = std::make_shared<Capture>();
             char path[32];
             std::snprintf(path, sizeof(path), "/dev/video%d", index);
             c->fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+            // Some capture-only V4L2 drivers support a read-only file and mapping.
+            int protection = PROT_READ | PROT_WRITE;
+            if (c->fd < 0 && (errno == EACCES || errno == EPERM)) {
+                c->fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+                protection = PROT_READ;
+            }
             if (c->fd < 0)
                 continue;
             v4l2_capability cap{};
@@ -377,24 +401,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativeCapture_cameraOpen(
                 cap.capabilities & V4L2_CAP_DEVICE_CAPS ? cap.device_caps : cap.capabilities;
             if (!(caps & V4L2_CAP_VIDEO_CAPTURE) || !(caps & V4L2_CAP_STREAMING))
                 continue;
-            v4l2_format f{};
-            f.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-            f.fmt.pix.width = 640;
-            f.fmt.pix.height = 480;
-            f.fmt.pix.pixelformat = V4L2_PIX_FMT_MJPEG;
-            f.fmt.pix.field = V4L2_FIELD_ANY;
-            if (call(c->fd, VIDIOC_S_FMT, &f) < 0 || (f.fmt.pix.pixelformat != V4L2_PIX_FMT_MJPEG &&
-                                                      f.fmt.pix.pixelformat != V4L2_PIX_FMT_YUYV)) {
-                f.fmt.pix.pixelformat = V4L2_PIX_FMT_YUYV;
-                if (call(c->fd, VIDIOC_S_FMT, &f) < 0 || f.fmt.pix.pixelformat != V4L2_PIX_FMT_YUYV)
-                    continue;
-            }
-            c->width = f.fmt.pix.width;
-            c->height = f.fmt.pix.height;
-            c->format = f.fmt.pix.pixelformat;
-            c->stride = int(f.fmt.pix.bytesperline);
-            if (c->width < 1 || c->height < 1 || c->width > 1920 || c->height > 1080 ||
-                c->width % 2)
+            if (!configureCamera(*c))
                 continue;
             v4l2_requestbuffers request{};
             request.count = 4;
@@ -409,12 +416,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativeCapture_cameraOpen(
                 b.type = request.type;
                 b.memory = request.memory;
                 b.index = n;
-                if (call(c->fd, VIDIOC_QUERYBUF, &b) < 0 || b.length > 16 * 1024 * 1024) {
+                if (call(c->fd, VIDIOC_QUERYBUF, &b) < 0 ||
+                    b.length > shiraz::video_capture::maxFrameBytes) {
                     ok = false;
                     break;
                 }
-                void* memory =
-                    mmap(nullptr, b.length, PROT_READ | PROT_WRITE, MAP_SHARED, c->fd, b.m.offset);
+                void* memory = mmap(nullptr, b.length, protection, MAP_SHARED, c->fd, b.m.offset);
                 if (memory == MAP_FAILED) {
                     ok = false;
                     break;
@@ -429,17 +436,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativeCapture_cameraOpen(
             if (!ok || call(c->fd, VIDIOC_STREAMON, &type) < 0)
                 continue;
             c->streaming = true;
-            std::weak_ptr<Capture> weakC = c;
-            c->leaseSlot = shiraz::resources::ResourceLeaseClient::instance().acquire(
-                "camera", shiraz::resources::defaultBackendName(), path, "NativeCapture",
-                [weakC]() {
-                    if (auto live = weakC.lock()) {
-                        std::lock_guard<std::mutex> lock(live->mutex);
-                        live->dispose();
-                    }
-                },
-                &c->revoked);
-            return add(c);
+            return registerCamera(c, path);
         }
         throw std::runtime_error("No usable camera is connected");
     });
@@ -455,11 +452,26 @@ extern "C" JNIEXPORT jintArray JNICALL Java_shiraz_runtime_NativeCapture_cameraF
         if (c->revoked && c->revoked->load(std::memory_order_acquire))
             return nullptr;
         std::lock_guard<std::mutex> lock(c->mutex);
-        if (c->closed || c->fd < 0)
+        if (c->closed)
+            return nullptr;
+#ifdef SHIRAZ_HAVE_PIPEWIRE
+        if (c->camera) {
+            CameraFrame& frame = c->frame;
+            if (!c->camera->read(frame) ||
+                (c->revoked && c->revoked->load(std::memory_order_acquire)))
+                return nullptr;
+            return cameraArray(env,
+                               cameraPixels(frame.format, frame.bytes.data(), frame.bytes.size(),
+                                            frame.width, frame.height, frame.stride));
+        }
+#endif
+        if (c->fd < 0)
             return nullptr;
         pollfd waiting{c->fd, POLLIN, 0};
         if (poll(&waiting, 1, 200) <= 0)
             return nullptr;
+        if (waiting.revents & (POLLERR | POLLHUP | POLLNVAL))
+            throw std::runtime_error("Camera disconnected");
         v4l2_buffer b{};
         b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
         b.memory = V4L2_MEMORY_MMAP;
@@ -470,30 +482,13 @@ extern "C" JNIEXPORT jintArray JNICALL Java_shiraz_runtime_NativeCapture_cameraF
         std::vector<jint> pixels;
         try {
             const auto* bytes = static_cast<const unsigned char*>(c->buffers[b.index].data);
-            if (c->format == V4L2_PIX_FMT_MJPEG)
-                pixels = decodeJpeg(bytes, b.bytesused);
-            else {
-                if ((c->stride < c->width * 2 ||
-                     size_t(b.bytesused) < size_t(c->stride) * c->height))
-                    throw std::runtime_error("Truncated camera frame");
-                pixels.resize(size_t(c->width) * c->height + 2);
-                pixels[0] = c->width;
-                pixels[1] = c->height;
-                for (int i = 0; i < c->width * c->height; i += 2) {
-                    int j = (i / c->width) * c->stride + (i % c->width) * 2;
-                    pixels[size_t(i) + 2] = yuv(bytes[j], bytes[j + 1], bytes[j + 3]);
-                    pixels[size_t(i) + 3] = yuv(bytes[j + 2], bytes[j + 1], bytes[j + 3]);
-                }
-            }
+            pixels = cameraPixels(c->format, bytes, b.bytesused, c->width, c->height, c->stride);
         } catch (...) {
             call(c->fd, VIDIOC_QBUF, &b);
             throw;
         }
         call(c->fd, VIDIOC_QBUF, &b);
-        jintArray result = env->NewIntArray(jsize(pixels.size()));
-        if (result)
-            env->SetIntArrayRegion(result, 0, jsize(pixels.size()), pixels.data());
-        return result;
+        return cameraArray(env, pixels);
     });
 }
 
@@ -914,7 +909,7 @@ extern "C" JNIEXPORT jintArray JNICALL Java_shiraz_runtime_NativeCapture_cameraS
     return checked(env, [&]() -> jintArray {
         auto c = get(id);
         std::lock_guard<std::mutex> lock(c->mutex);
-        if (c->closed || c->fd < 0)
+        if (c->closed || c->width <= 0 || c->height <= 0)
             throw std::runtime_error("Camera closed");
         jint size[2] = {c->width, c->height};
         jintArray out = env->NewIntArray(2);
@@ -925,13 +920,21 @@ extern "C" JNIEXPORT jintArray JNICALL Java_shiraz_runtime_NativeCapture_cameraS
 }
 
 extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativeCapture_cameraCount(JNIEnv*, jclass) {
+#ifdef SHIRAZ_HAVE_PIPEWIRE
+    if (const char* target = std::getenv("SHIRAZ_PIPEWIRE_CAMERA_TARGET"); target && *target)
+        return shiraz::video_capture::PipeWireCamera::available() ? 1 : 0;
+#endif
     for (int i = 0; i < 64; i++) {
         char path[32];
         std::snprintf(path, sizeof(path), "/dev/video%d", i);
         if (::access(path, F_OK) == 0)
             return 1;
     }
+#ifdef SHIRAZ_HAVE_PIPEWIRE
+    return shiraz::video_capture::PipeWireCamera::available() ? 1 : 0;
+#else
     return 0;
+#endif
 }
 
 // This ALSA/PipeWire bridge does not negotiate monotonic hardware timestamp mode.

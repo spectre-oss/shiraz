@@ -355,6 +355,10 @@ public final class Bitmap implements android.os.Parcelable {
         if(x<0||y<0||w<0||h<0||(long)x+w>width||(long)y+h>height||stride<w||offset<0)throw new IllegalArgumentException("Bitmap copy bounds");
         if(w==0||h==0)return;
         if((long)offset+(long)(h-1)*stride+w>source.length)throw new ArrayIndexOutOfBoundsException("Source too small");
+        if(config==Config.ARGB_8888&&w==width&&stride==w){
+            System.arraycopy(source,offset,pixels,y*width,w*h);
+            return;
+        }
         for(int row=0;row<h;row++){System.arraycopy(source,offset+row*stride,pixels,(y+row)*width+x,w);if(config==Config.ALPHA_8||config==Config.RGB_565)for(int col=0;col<w;col++)pixels[(y+row)*width+x+col]=logicalColor(pixels[(y+row)*width+x+col]);}
     }
     public void getPixels(int[] target, int offset, int stride, int x, int y, int w, int h) {

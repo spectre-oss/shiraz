@@ -50,35 +50,31 @@ public class Surface implements android.os.Parcelable {
  public boolean shirazEglSwap() { long window = shirazNativeWindow(); return window != 0 && nativeEglSwap(window); }
  public long shirazOffscreenWindow(int w, int h) { shirazConfigure(w, h, PixelFormat.RGBA_8888); long window = shirazNativeWindow(); if (ShirazWindowDraw.ZERO_COPY_HOST && window != 0) nativeMarkOffscreen(window); return window; }
  // Zero-copy host natives (from_surface.cpp, macOS + Linux).
- private static native long nativeCopyArgbRevision(long window, int[] pixels);
  private static native void nativeMarkOffscreen(long window);
  private static native void nativeCountCpuPublish(long window);
  private static native boolean nativeCopyArgb(long window, int[] pixels);
  boolean shirazPostArgb(int[] pixels) { long window = shirazNativeWindow(); return window != 0 && nativePostArgb(window, pixels); }
  private int[] published;
+ private boolean opaque(){return format==PixelFormat.RGB_565||format==PixelFormat.RGBX_8888||format==PixelFormat.OPAQUE;}
  private void publishWindow() {
   if (nativeWindow == 0 || front == null) return;
   long revision=nativeWindowRevision(nativeWindow);if(revision==lastNativeRevision)return;
   long size=nativeWindowSize(nativeWindow);int w=(int)(size>>>32),h=(int)size;dimensions(w,h);
   if(front.getWidth()!=w||front.getHeight()!=h){front.recycle();if(spare!=null){spare.recycle();spare=null;}front=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);front.setDensity(Bitmap.DENSITY_NONE);width=w;height=h;generation++;}
 
-  int count = front.getWidth() * front.getHeight();
-  if (published == null || published.length != count) published = new int[count];
   if (ShirazWindowDraw.ZERO_COPY_HOST) {
-   // C7: the copy reports the revision its pixels belong to; continuous production no longer starves it.
-   long got = nativeCopyArgbRevision(nativeWindow, published);
+   long got = ShirazWindowDraw.publish(nativeWindow,front,opaque());
    if (got >= revision) {
-    if(format==PixelFormat.RGB_565||format==PixelFormat.RGBX_8888||format==PixelFormat.OPAQUE)
-     for(int i=0;i<published.length;i++)published[i]|=0xff000000;
-    front.setPixels(published, 0, front.getWidth(), 0, 0, front.getWidth(), front.getHeight());lastNativeRevision=got;nativeCountCpuPublish(nativeWindow);trace("publish");
+    lastNativeRevision=got;nativeCountCpuPublish(nativeWindow);trace("publish");
    }
    return;
   }
+  int count = front.getWidth() * front.getHeight();
+  if (published == null || published.length != count) published = new int[count];
   if (nativeCopyArgb(nativeWindow, published)&&revision==nativeWindowRevision(nativeWindow)){
    // EGL's backing buffer can carry alpha even when this consumer is opaque.
    // Apply the same opacity contract as the software Canvas producer path.
-   if(format==PixelFormat.RGB_565||format==PixelFormat.RGBX_8888||format==PixelFormat.OPAQUE)
-    for(int i=0;i<published.length;i++)published[i]|=0xff000000;
+   if(opaque())shiraz.runtime.NativeBitmap.opaque(published,false);
    front.setPixels(published, 0, front.getWidth(), 0, 0, front.getWidth(), front.getHeight());lastNativeRevision=revision;trace("publish");if(TRACE&&tracedFrames<64){int opaque=0;boolean varied=false;for(int pixel:published){if((pixel>>>24)==255)opaque++;if(pixel!=published[0])varied=true;}System.err.println("SHIRAZ_SURFACE_PIXELS opaque="+opaque+" total="+published.length+" varied="+varied);}}
  }
  private static void dimensions(int w,int h){if(w<1||h<1||w>8192||h>8192||(long)w*h>16*1024*1024)throw new IllegalArgumentException("Surface dimensions");}
@@ -125,8 +121,12 @@ public class Surface implements android.os.Parcelable {
  }
  public Canvas lockHardwareCanvas(){throw new UnsupportedOperationException("Hardware surface canvas requires EGL/native window support");}
  public synchronized void shirazDraw(Canvas canvas,int width,int height){if(proxy){target().shirazDraw(canvas,width,height);return;}
-  if(ShirazWindowDraw.ZERO_COPY_HOST&&valid&&nativeWindow!=0&&width>0&&height>0&&ShirazWindowDraw.available()&&ShirazWindowDraw.draw(canvas,nativeWindow,width,height,format==PixelFormat.RGB_565||format==PixelFormat.RGBX_8888||format==PixelFormat.OPAQUE))return;
-  if(valid&&front!=null&&width>0&&height>0){publishWindow();canvas.drawBitmap(front,null,new Rect(0,0,width,height),null);}}
+  if(!valid||front==null||width<=0||height<=0)return;
+  if(ShirazWindowDraw.ZERO_COPY_HOST&&nativeWindow!=0&&canvas.shirazIsGpuCanvas()&&ShirazWindowDraw.available()&&ShirazWindowDraw.draw(canvas,nativeWindow,width,height,opaque()))return;
+  publishWindow();
+  if(opaque()&&canvas.shirazCopyOpaqueSurface(front,width,height))return;
+  canvas.drawBitmap(front,null,new Rect(0,0,width,height),null);
+ }
  private static native int nativeExportWindow(long window);
  private static native long nativeImportWindow(int descriptor);
  public int describeContents(){return CONTENTS_FILE_DESCRIPTOR;}

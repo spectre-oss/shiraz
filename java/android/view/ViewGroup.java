@@ -358,7 +358,11 @@ java.util.Collections.sort(order,new java.util.Comparator<View>(){public int com
     @Override protected abstract void onLayout(boolean changed,int left,int top,int right,int bottom);
     @Override protected void dispatchVisibilityChanged(View changed,int visibility){super.dispatchVisibilityChanged(changed,visibility);for(View child:shirazWindowChildren())if(child.getParent()==this)child.dispatchVisibilityChanged(changed,visibility);}
     @Override public void setVisibility(int value) {
-        super.setVisibility(value); if (value != VISIBLE) { cancelTarget(lastTouch); cancelSelf(); }
+        super.setVisibility(value);
+        if (value != VISIBLE) {
+            cancelTarget(lastTouch);
+            if (!shirazKeepsTouchOnHide()) cancelSelf();
+        }
     }
     private void cancelSelf() {
         if (!selfTouch || lastTouch == null) return; selfTouch=false;
@@ -424,7 +428,7 @@ java.util.Collections.sort(order,new java.util.Comparator<View>(){public int com
                     if(existing!=null){existing.bits|=bits;delivered=existing;break;}
                     if(childEvent(child,event,bits,false)){
                         handled=true;sent=true;
-                        if(child.getParent()==this&&getVisibility()==VISIBLE&&child.getVisibility()==VISIBLE){delivered=new TouchTarget(child,bits);touchTargets.add(0,delivered);}
+                        if(child.getParent()==this&&getVisibility()==VISIBLE&&(child.getVisibility()==VISIBLE||child.shirazKeepsTouchOnHide())){delivered=new TouchTarget(child,bits);touchTargets.add(0,delivered);}
                         else{
                          if("1".equals(System.getenv("SHIRAZ_TRACE_INPUT")))System.err.println("SHIRAZ_TOUCH_DETACH_CANCEL child="+child.getClass().getName()+" id="+Integer.toHexString(child.getId())+" parentOk="+(child.getParent()==this)+" groupVis="+getVisibility()+" childVis="+child.getVisibility());
                          childEvent(child,event,bits,true);

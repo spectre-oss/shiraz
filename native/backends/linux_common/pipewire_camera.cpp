@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "pipewire_camera.hpp"
+
+#ifdef SHIRAZ_HAVE_PIPEWIRE
+#include <pipewire/pipewire.h>
+#include <spa/param/video/format-utils.h>
+#include <spa/pod/builder.h>
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <unistd.h>
+
+namespace shiraz::video_capture {
+namespace {
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+using Format = CameraFrame::Format;
+
+bool initialize() {
+    const char* dir = std::getenv("PIPEWIRE_RUNTIME_DIR");
+    if (!dir || !*dir)
+        dir = std::getenv("XDG_RUNTIME_DIR");
+    if (!dir || !*dir || access((std::string(dir) + "/pipewire-0").c_str(), F_OK) != 0)
+        return false;
+    static std::once_flag once;
+    std::call_once(once, [] { pw_init(nullptr, nullptr); });
+    return true;
+}
+
+// Enumerating the registry is metadata-only. In particular, never open a
+// stream just because an app asked PackageManager about available hardware.
+struct Sources {
+    int sequence = -1;
+    bool done = false;
+    char serial[32]{};
+
+    static void global(void* data, uint32_t, uint32_t, const char* type, uint32_t,
+                       const spa_dict* props) {
+        if (!props || std::strcmp(type, PW_TYPE_INTERFACE_Node) != 0)
+            return;
+        const char* media = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
+        const char* role = spa_dict_lookup(props, PW_KEY_MEDIA_ROLE);
+        if (!media || std::strcmp(media, "Video/Source") != 0 ||
+            (role && std::strcmp(role, "Screen") == 0))
+            return;
+        auto& self = *static_cast<Sources*>(data);
+        const char* number = spa_dict_lookup(props, PW_KEY_OBJECT_SERIAL);
+        const char* name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
+        const char* requested = std::getenv("SHIRAZ_PIPEWIRE_CAMERA_TARGET");
+        if (self.serial[0] || !number || !*number || std::strlen(number) >= sizeof(self.serial) ||
+            std::strspn(number, "0123456789") != std::strlen(number))
+            return;
+        if (requested && *requested && std::strcmp(requested, number) != 0 &&
+            (!name || std::strcmp(requested, name) != 0))
+            return;
+        std::memcpy(self.serial, number, std::strlen(number) + 1);
+    }
+
+    static void synced(void* data, uint32_t id, int seq) {
+        auto& self = *static_cast<Sources*>(data);
+        if (id == PW_ID_CORE && seq == self.sequence)
+            self.done = true;
+    }
+
+    bool query() {
+        if (!initialize())
+            return false;
+        pw_main_loop* main = pw_main_loop_new(nullptr);
+        if (!main)
+            return false;
+        pw_loop* loop = pw_main_loop_get_loop(main);
+        pw_context* context = pw_context_new(loop, nullptr, 0);
+        pw_core* core = context ? pw_context_connect(context, nullptr, 0) : nullptr;
+        pw_registry* registry = core ? pw_core_get_registry(core, PW_VERSION_REGISTRY, 0) : nullptr;
+        if (registry) {
+            pw_core_events coreEvents{};
+            coreEvents.version = PW_VERSION_CORE_EVENTS;
+            coreEvents.done = synced;
+            pw_registry_events registryEvents{};
+            registryEvents.version = PW_VERSION_REGISTRY_EVENTS;
+            registryEvents.global = global;
+            spa_hook syncHook{}, registryHook{};
+            pw_core_add_listener(core, &syncHook, &coreEvents, this);
+            pw_registry_add_listener(registry, &registryHook, &registryEvents, this);
+            sequence = pw_core_sync(core, PW_ID_CORE, 0);
+            const auto deadline = Clock::now() + 200ms;
+            pw_loop_enter(loop);
+            while (sequence >= 0 && !done && !serial[0] && Clock::now() < deadline)
+                if (pw_loop_iterate(loop, 20) < 0)
+                    break;
+            pw_loop_leave(loop);
+            spa_hook_remove(&registryHook);
+            spa_hook_remove(&syncHook);
+            pw_proxy_destroy(reinterpret_cast<pw_proxy*>(registry));
+        }
+        if (core)
+            pw_core_disconnect(core);
+        if (context)
+            pw_context_destroy(context);
+        pw_main_loop_destroy(main);
+        return serial[0] != 0;
+    }
+};
+
+bool parseFormat(const spa_pod* param, CameraFrame& frame) {
+    spa_video_info video{};
+    if (spa_format_video_parse(param, &video) < 0 || video.media_type != SPA_MEDIA_TYPE_video)
+        return false;
+    spa_rectangle size{};
+    if (video.media_subtype == SPA_MEDIA_SUBTYPE_mjpg) {
+        frame.format = Format::Jpeg;
+        size = video.info.mjpg.size;
+    } else if (video.media_subtype == SPA_MEDIA_SUBTYPE_raw) {
+        size = video.info.raw.size;
+        switch (video.info.raw.format) {
+        case SPA_VIDEO_FORMAT_RGB:
+            frame.format = Format::Rgb;
+            break;
+        case SPA_VIDEO_FORMAT_BGR:
+            frame.format = Format::Bgr;
+            break;
+        case SPA_VIDEO_FORMAT_RGBx:
+        case SPA_VIDEO_FORMAT_RGBA:
+            frame.format = Format::Rgbx;
+            break;
+        case SPA_VIDEO_FORMAT_BGRx:
+        case SPA_VIDEO_FORMAT_BGRA:
+            frame.format = Format::Bgrx;
+            break;
+        case SPA_VIDEO_FORMAT_YUY2:
+            frame.format = Format::Yuyv;
+            break;
+        case SPA_VIDEO_FORMAT_UYVY:
+            frame.format = Format::Uyvy;
+            break;
+        case SPA_VIDEO_FORMAT_NV12:
+            frame.format = Format::Nv12;
+            break;
+        case SPA_VIDEO_FORMAT_I420:
+            frame.format = Format::I420;
+            break;
+        default:
+            return false;
+        }
+    } else {
+        return false;
+    }
+    if (!size.width || !size.height || size.width > 1920 || size.height > 1080)
+        return false;
+    frame.width = int(size.width);
+    frame.height = int(size.height);
+    return true;
+}
+
+uint32_t buildFormats(spa_pod_builder& builder, const spa_pod** params) {
+    const spa_rectangle preferred{640, 480}, min{1, 1}, max{1920, 1080};
+    const spa_fraction rate{30, 1}, low{1, 1}, high{60, 1};
+    params[0] = static_cast<spa_pod*>(spa_pod_builder_add_object(
+        &builder, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat, SPA_FORMAT_mediaType,
+        SPA_POD_Id(SPA_MEDIA_TYPE_video), SPA_FORMAT_mediaSubtype,
+        SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw), SPA_FORMAT_VIDEO_format,
+        SPA_POD_CHOICE_ENUM_Id(11, SPA_VIDEO_FORMAT_RGB, SPA_VIDEO_FORMAT_RGB, SPA_VIDEO_FORMAT_BGR,
+                               SPA_VIDEO_FORMAT_RGBx, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_RGBA,
+                               SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_YUY2, SPA_VIDEO_FORMAT_UYVY,
+                               SPA_VIDEO_FORMAT_NV12, SPA_VIDEO_FORMAT_I420),
+        SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&preferred, &min, &max),
+        SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&rate, &low, &high)));
+    params[1] = static_cast<spa_pod*>(spa_pod_builder_add_object(
+        &builder, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat, SPA_FORMAT_mediaType,
+        SPA_POD_Id(SPA_MEDIA_TYPE_video), SPA_FORMAT_mediaSubtype,
+        SPA_POD_Id(SPA_MEDIA_SUBTYPE_mjpg), SPA_FORMAT_VIDEO_size,
+        SPA_POD_CHOICE_RANGE_Rectangle(&preferred, &min, &max), SPA_FORMAT_VIDEO_framerate,
+        SPA_POD_CHOICE_RANGE_Fraction(&rate, &low, &high)));
+    return params[0] && params[1] ? 2 : 0;
+}
+} // namespace
+
+struct PipeWireCamera::Impl {
+    pw_thread_loop* loop = nullptr;
+    pw_stream* stream = nullptr;
+    pw_stream_events events{};
+    std::mutex mutex;
+    std::condition_variable cv;
+    CameraFrame latest;
+    bool running = false, failed = false, ready = false;
+    int width = 0, height = 0;
+
+    static void state(void* data, pw_stream_state oldState, pw_stream_state state, const char*) {
+        if (state == PW_STREAM_STATE_ERROR ||
+            (state == PW_STREAM_STATE_UNCONNECTED && oldState != PW_STREAM_STATE_UNCONNECTED)) {
+            auto& self = *static_cast<Impl*>(data);
+            std::lock_guard<std::mutex> guard(self.mutex);
+            self.failed = true;
+            self.cv.notify_all();
+        }
+    }
+
+    static void format(void* data, uint32_t id, const spa_pod* param) {
+        if (id != SPA_PARAM_Format || !param)
+            return;
+        auto& self = *static_cast<Impl*>(data);
+        std::lock_guard<std::mutex> guard(self.mutex);
+        self.ready = false;
+        if (!parseFormat(param, self.latest)) {
+            self.failed = true;
+            self.cv.notify_all();
+        }
+    }
+
+    void receive(const spa_buffer* buffer) {
+        if (!buffer || !buffer->datas || !buffer->n_datas || buffer->n_datas > 3)
+            return;
+        CameraPlane planes[3]{};
+        for (uint32_t i = 0; i < buffer->n_datas; ++i) {
+            const auto& plane = buffer->datas[i];
+            if (!plane.data || !plane.chunk || !plane.maxsize || !plane.chunk->size ||
+                (plane.chunk->flags & (SPA_CHUNK_FLAG_CORRUPTED | SPA_CHUNK_FLAG_EMPTY)))
+                return;
+            const uint32_t offset = plane.chunk->offset % plane.maxsize;
+            if (plane.chunk->size > plane.maxsize - offset)
+                return;
+            planes[i] = {static_cast<const uint8_t*>(plane.data) + offset, plane.chunk->size,
+                         plane.chunk->stride};
+        }
+        std::lock_guard<std::mutex> guard(mutex);
+        if (failed || !copyPlanes(latest, planes, buffer->n_datas))
+            return;
+        ready = true;
+        cv.notify_one();
+    }
+    static void process(void* data) {
+        auto& self = *static_cast<Impl*>(data);
+        pw_buffer* buffer = pw_stream_dequeue_buffer(self.stream);
+        if (!buffer)
+            return;
+        try {
+            self.receive(buffer->buffer);
+        } catch (...) {
+            std::lock_guard<std::mutex> guard(self.mutex);
+            self.failed = true;
+            self.cv.notify_all();
+        }
+        pw_stream_queue_buffer(self.stream, buffer);
+    }
+
+    bool start() {
+        // Bind to the exact camera that was enumerated. Never let a vanished
+        // camera or an unknown explicit name fall back to another video source.
+        Sources sources;
+        if (!sources.query())
+            return false;
+        loop = pw_thread_loop_new("shiraz-camera", nullptr);
+        if (!loop)
+            return false;
+        events.version = PW_VERSION_STREAM_EVENTS;
+        events.state_changed = state;
+        events.param_changed = format;
+        events.process = process;
+        pw_properties* props = pw_properties_new(
+            PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE,
+            "Camera", PW_KEY_NODE_NAME, "shiraz-camera", PW_KEY_NODE_DONT_RECONNECT, "true",
+            PW_KEY_TARGET_OBJECT, sources.serial, "node.dont-fallback", "true", nullptr);
+        if (!props)
+            return false;
+        stream = pw_stream_new_simple(pw_thread_loop_get_loop(loop), "Shiraz camera", props,
+                                      &events, this);
+        if (!stream)
+            return false;
+        alignas(8) uint8_t storage[1024];
+        spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof(storage));
+        const spa_pod* params[2]{};
+        const uint32_t count = buildFormats(builder, params);
+        const auto flags = pw_stream_flags(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS);
+        if (!count ||
+            pw_stream_connect(stream, PW_DIRECTION_INPUT, PW_ID_ANY, flags, params, count) < 0 ||
+            pw_thread_loop_start(loop) < 0)
+            return false;
+        running = true;
+        std::unique_lock<std::mutex> lock(mutex);
+        cv.wait_for(lock, 2s, [&] { return failed || ready; });
+        if (failed || !ready)
+            return false;
+        width = latest.width;
+        height = latest.height;
+        return true;
+    }
+
+    ~Impl() {
+        if (running)
+            pw_thread_loop_stop(loop);
+        if (stream)
+            pw_stream_destroy(stream);
+        if (loop)
+            pw_thread_loop_destroy(loop);
+    }
+};
+
+PipeWireCamera::PipeWireCamera() : impl_(std::make_unique<Impl>()) {}
+PipeWireCamera::~PipeWireCamera() = default;
+
+bool PipeWireCamera::available() {
+    return Sources{}.query();
+}
+
+std::unique_ptr<PipeWireCamera> PipeWireCamera::open() {
+    auto camera = std::unique_ptr<PipeWireCamera>(new PipeWireCamera);
+    if (!camera->impl_->start())
+        return {};
+    return camera;
+}
+
+int PipeWireCamera::width() const {
+    return impl_->width;
+}
+
+int PipeWireCamera::height() const {
+    return impl_->height;
+}
+
+bool PipeWireCamera::read(CameraFrame& frame) {
+    std::unique_lock<std::mutex> lock(impl_->mutex);
+    impl_->cv.wait_for(lock, 200ms, [&] { return impl_->failed || impl_->ready; });
+    if (impl_->failed)
+        throw std::runtime_error("PipeWire camera disconnected");
+    if (!impl_->ready)
+        return false;
+    frame.format = impl_->latest.format;
+    frame.width = impl_->latest.width;
+    frame.height = impl_->latest.height;
+    frame.stride = impl_->latest.stride;
+    frame.bytes.swap(impl_->latest.bytes);
+    impl_->ready = false;
+    return true;
+}
+} // namespace shiraz::video_capture
+#endif

@@ -39,6 +39,8 @@ final class ClipCoverage {
   if(width<=0||height<=0||limit.isEmpty())return new Rect();
   int l=Math.max(left,limit.left),t=Math.max(top,limit.top),r=Math.min(left+width,limit.right),b=Math.min(top+height,limit.bottom);
   if(l>=r||t>=b)return new Rect();
+  // A cutout wholly inside the clip cannot shrink its bounding box.
+  if(at(l,t)!=0&&at(r-1,b-1)!=0)return new Rect(l,t,r,b);
   int minX=r,minY=b,maxX=l,maxY=t;
   for(int y=t;y<b;y++)for(int x=l;x<r;x++)if(at(x,y)!=0){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x+1);maxY=Math.max(maxY,y+1);}
   return minX>=maxX||minY>=maxY?new Rect():new Rect(minX,minY,maxX,maxY);
@@ -53,6 +55,18 @@ final class ClipCoverage {
   int w=bounds.width(),h=bounds.height();if(w<=0||h<=0)return new ClipCoverage(0,0,0,0,new byte[0]);
   if((long)w*h>16L*1024*1024)throw new IllegalArgumentException("Combined clip exceeds 16M pixels");
   byte[] data=new byte[w*h];
+  if(op==Region.Op.DIFFERENCE&&previous==null&&region==null){
+   // The previous clip is a solid rectangle. Only visit the cutout pixels.
+   Arrays.fill(data,(byte)255);
+   if(shapeBounds.intersect(bounds)){
+    for(int y=shapeBounds.top;y<shapeBounds.bottom;y++){
+     int from=(y-shape.top)*shape.width+shapeBounds.left-shape.left;
+     int to=(y-bounds.top)*w+shapeBounds.left-bounds.left;
+     for(int x=shapeBounds.left;x<shapeBounds.right;x++)data[to++]=(byte)~shape.pixels[from++];
+    }
+   }
+   return new ClipCoverage(bounds.left,bounds.top,w,h,data);
+  }
   for(int y=0;y<h;y++)for(int x=0;x<w;x++){
    int px=bounds.left+x,py=bounds.top+y;
    int a=previousBounds.contains(px,py)&&(region==null||region.contains(px,py))?(previous==null?255:previous.at(px,py)):0,b=shape.at(px,py),value;

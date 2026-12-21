@@ -16,6 +16,12 @@ public final class ShirazWindowDraw {
   private static boolean linkMissing;
   private static final float[] destination = new float[4];
   private ShirazWindowDraw() {}
+  private static native long nativeCopyArgbRevision(long window, int[] pixels, boolean opaque);
+  /** CPU fallback. Copy straight into the front bitmap and return the revision actually read. */
+  public static long publish(long window, Bitmap front, boolean opaque) {
+    front.requireMutable();
+    return nativeCopyArgbRevision(window, front.pixels, opaque);
+  }
   /** False on unsupported hosts, under SHIRAZ_EGL_ZERO_COPY=0, or when unavailable. */
   public static synchronized boolean available() {
     if (!ZERO_COPY_HOST || linkMissing) return false;

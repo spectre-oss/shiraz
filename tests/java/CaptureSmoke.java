@@ -17,6 +17,28 @@ public final class CaptureSmoke {
  static AlertDialog pending(Owner owner)throws Exception{java.lang.reflect.Field requests=Activity.class.getDeclaredField("permissionRequests");requests.setAccessible(true);java.lang.reflect.Field prompt=PermissionRequests.class.getDeclaredField("prompt");prompt.setAccessible(true);return (AlertDialog)prompt.get(requests.get(owner));}
  static void pump(){for(int i=0;i<3;i++)Looper.myLooper().shirazDispatchDue(100);}
  static void choose(Owner owner,CapturePermissions policy,String p,String label){final int[] calls={0};AlertDialog dialog=policy.prompt(owner,p,new Runnable(){public void run(){calls[0]++;}});check(!policy.granted(p),"grant requires consent");Button button=find(dialog.getWindow().getDecorView(),label);check(button!=null,"consent choice visible");button.performClick();check(calls[0]==1&&!dialog.isShowing(),"consent completes once");}
+ private static void generatedCamera(){
+  // Only run against the explicitly selected isolated PipeWire test pattern.
+  if(!"1".equals(System.getenv("SHIRAZ_TEST_CAPTURE_CAMERA"))||
+     !"generated-video".equals(System.getenv("SHIRAZ_PIPEWIRE_CAMERA_TARGET")))return;
+  check(NativeCapture.cameraCount()>0,"discover generated PipeWire camera");
+  long camera=NativeCapture.cameraOpen();
+  try{
+   int[] size=NativeCapture.cameraSize(camera);
+   check(size[0]==640&&size[1]==480,"camera format negotiation");
+   for(int i=0;i<2;i++){
+    int[] frame=i==0?NativeCapture.cameraFrame(camera):NativeCapture.cameraSnapshot(camera);
+    check(frame!=null&&frame[0]==size[0]&&frame[1]==size[1]&&frame.length==size[0]*size[1]+2,"camera frame size");
+    boolean varied=false;
+    for(int p=2;p<frame.length;p+=31){
+     check((frame[p]>>>24)==255,"camera alpha");
+     if(frame[p]!=frame[2])varied=true;
+    }
+    check(varied,"capture color bars");
+   }
+  }finally{NativeCapture.close(camera);}
+  System.out.println("PIPEWIRE_CAMERA_OK");
+ }
  public static void main(String[] args)throws Exception {
   Looper.prepareMainLooper();try{
    File data=new File(System.getProperty("shiraz.captureTestData"));data.mkdirs();Properties metadata=new Properties();metadata.setProperty("permission.count","2");metadata.setProperty("permission.0",CapturePermissions.CAMERA);metadata.setProperty("permission.1",CapturePermissions.MICROPHONE);
@@ -29,12 +51,31 @@ public final class CaptureSmoke {
    try{NativeCapture.cameraOpen();throw new AssertionError("native camera consent bypass");}catch(SecurityException expected){}
    owner.requestPermissions(new String[]{CapturePermissions.CAMERA},17);pump();AlertDialog before=pending(owner);check(before!=null&&before.isShowing()&&owner.calls==0,"request waits for visible consent");PermissionRequests requests=owner.shirazTakePermissionRequests();check(!before.isShowing(),"old consent detaches on recreation");Owner replacement=new Owner();replacement.bind(context);replacement.shirazRestorePermissionRequests(requests);owner.shirazSetDestroyed();pump();AlertDialog after=pending(replacement);check(after!=null&&after!=before&&after.isShowing(),"unanswered capture prompt recreated");find(after.getWindow().getDecorView(),"Don't allow").performClick();pump();check(owner.calls==0&&replacement.calls==1&&replacement.results[0]==-1,"only replacement receives denial");owner=replacement;
    choose(owner,policy,CapturePermissions.MICROPHONE,"Don't allow");check(!policy.granted(CapturePermissions.MICROPHONE)&&policy.wasDenied(CapturePermissions.MICROPHONE),"deny tracked");
+   AlertDialog privacy=policy.showPrivacy(owner);
+   Button allow=find(privacy.getWindow().getDecorView(),"Allow microphone access");
+   check(allow!=null&&allow.isEnabled()&&allow.performClick(),"privacy can request a previously denied permission");
+   check(!policy.granted(CapturePermissions.MICROPHONE),"privacy still requires consent");
+   java.lang.reflect.Method top=DialogOverlay.class.getDeclaredMethod("top");top.setAccessible(true);
+   Object entry=top.invoke(null);
+   java.lang.reflect.Field window=entry.getClass().getDeclaredField("dialog");window.setAccessible(true);
+   AlertDialog consent=(AlertDialog)window.get(entry);
+   find(consent.getWindow().getDecorView(),"Only this time").performClick();
+   check(policy.granted(CapturePermissions.MICROPHONE),"allow once from privacy");
+   find(privacy.getWindow().getDecorView(),"Revoke microphone access").performClick();
+   check(!policy.granted(CapturePermissions.MICROPHONE),"revoke from privacy");
+   choose(owner,policy,CapturePermissions.MICROPHONE,"Only this time");
+   privacy.onWindowFocusChanged(true);
+   check(find(privacy.getWindow().getDecorView(),"Revoke microphone access")!=null,"refresh restored grant");
+   policy.setForeground(false);policy.setForeground(true);privacy.onWindowFocusChanged(true);
+   check(find(privacy.getWindow().getDecorView(),"Allow microphone access")!=null,"refresh expired grant");
+   privacy.dismiss();
    choose(owner,policy,CapturePermissions.MICROPHONE,"Only this time");check(policy.granted(CapturePermissions.MICROPHONE),"one-time grant");
    AudioRecord recorder=new AudioRecord(1,44100,16,2,8192);recorder.startRecording();check(recorder.getRecordingState()==3&&policy.activeSummary().contains("Microphone"),"capture indicator");byte[] pcm=new byte[2048];check(recorder.read(pcm,0,pcm.length)==pcm.length,"PCM read");
    if("1".equals(System.getenv("SHIRAZ_TEST_CAPTURE_SIGNAL"))){long energy=0;for(int i=0;i<pcm.length;i+=2){long sample=(short)((pcm[i]&255)|(pcm[i+1]<<8));energy+=sample*sample;}check(energy/(pcm.length/2)>1000000,"microphone source signal survives capture");}
    policy.revoke(CapturePermissions.MICROPHONE);check(recorder.getRecordingState()==1&&policy.activeSummary().isEmpty()&&recorder.read(pcm,0,pcm.length)==-3,"revocation closes capture");recorder.release();
    choose(owner,policy,CapturePermissions.MICROPHONE,"Only this time");policy.setForeground(false);policy.setForeground(true);check(!policy.granted(CapturePermissions.MICROPHONE),"one-time expires in background");
    choose(owner,policy,CapturePermissions.CAMERA,"While using app");CapturePermissions reloaded=new CapturePermissions(data,"Capture test",metadata);check(reloaded.granted(CapturePermissions.CAMERA),"durable app grant");reloaded.setForeground(false);check(!reloaded.granted(CapturePermissions.CAMERA),"background never granted");
+   generatedCamera();
    Properties none=new Properties();CapturePermissions undeclared=new CapturePermissions(new File(data,"undeclared"),"other",none);check(!undeclared.canRequest(CapturePermissions.CAMERA),"undeclared cannot prompt");
    String audit=new String(java.nio.file.Files.readAllBytes(new File(data,"privacy/access-history.log").toPath()),java.nio.charset.StandardCharsets.UTF_8);check(audit.contains("capture-start")&&audit.contains("capture-stop")&&audit.contains("decision:")&&audit.contains("one-time-expired")&&policy.history().contains("Capture started"),"durable metadata history and readable UI");
    MediaFormat format=MediaFormat.createAudioFormat("audio/mp4a-latm",44100,1);format.setInteger("bitrate",32000);MediaCodec codec=MediaCodec.createEncoderByType("audio/mp4a-latm");codec.configure(format,null,null,1);codec.start();MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();check(codec.dequeueOutputBuffer(info,0)==-2,"AAC output format");

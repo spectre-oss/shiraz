@@ -99,7 +99,22 @@ public final class FrameLayoutFixture {
         event(root,MotionEvent.ACTION_DOWN,4.5f,8.5f); root.removeView(blue); check(blue.cancels == 1 && !blue.isPressed() && blue.getParent() == null,"removal cancels active child");
         root.addView(blue,blueParams); layout(root,8,12); event(root,MotionEvent.ACTION_DOWN,4.5f,8.5f); blue.setVisibility(View.INVISIBLE);
         check(blue.cancels == 2 && !blue.isPressed(),"hidden child receives cancel"); blue.setVisibility(View.VISIBLE);
-        event(root,MotionEvent.ACTION_DOWN,4.5f,8.5f); root.setVisibility(View.INVISIBLE); check(blue.cancels == 3 && !blue.isPressed(),"hidden root cancels child"); root.setVisibility(View.VISIBLE);
+        final ArrayList<Integer> observed = new ArrayList<Integer>();
+        blue.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View view, MotionEvent input) {
+                observed.add(input.getActionMasked());
+                return false;
+            }
+        });
+        event(root,MotionEvent.ACTION_DOWN,4.5f,8.5f); blue.setVisibility(View.INVISIBLE);
+        event(root,MotionEvent.ACTION_MOVE,4,8); event(root,MotionEvent.ACTION_UP,4,8);
+        check(observed.equals(java.util.Arrays.asList(0,2,1)) && blue.clicks == 11 && !blue.isPressed(),
+                "hidden touch listener finishes the held gesture without clicking");
+        blue.setVisibility(View.VISIBLE); observed.clear();
+        event(root,MotionEvent.ACTION_DOWN,4.5f,8.5f); blue.setVisibility(View.INVISIBLE); root.removeView(blue);
+        check(observed.equals(java.util.Arrays.asList(0,3)), "detaching a hidden gesture owner still cancels");
+        blue.setOnTouchListener(null); blue.setVisibility(View.VISIBLE); root.addView(blue,blueParams); layout(root,8,12);
+        event(root,MotionEvent.ACTION_DOWN,4.5f,8.5f); root.setVisibility(View.INVISIBLE); check(blue.cancels == 4 && !blue.isPressed(),"hidden root cancels child"); root.setVisibility(View.VISIBLE);
         check(blue.requestFocus() && root.hasFocus() && root.findFocus() == blue && root.getFocusedChild() == blue,"child focus branch");
         check(red.requestFocus() && !blue.hasFocus() && root.findFocus() == red,"sibling focus exclusive");
         KeyEvent keyDown=new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_ENTER),keyUp=new KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_ENTER);

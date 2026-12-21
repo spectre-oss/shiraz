@@ -260,6 +260,37 @@ fn test_launch_command_linux_env_and_loader_wrapping() {
 }
 
 #[test]
+fn map_buffer_defaults_are_scoped_to_large_intel_maps() {
+    let mut spec = LaunchCommandSpec {
+        system: HostOs::Linux,
+        package: "net.osmand.plus".to_owned(),
+        width: 1920,
+        height: 1080,
+        ..LaunchCommandSpec::default()
+    };
+    let driver = "MESA_LOADER_DRIVER_OVERRIDE".to_owned();
+    let setting = |spec: &LaunchCommandSpec| {
+        launch_command(spec)
+            .expect("map command")
+            .1
+            .remove("bo_reuse")
+    };
+    spec.environ.insert(driver.clone(), "iris".to_owned());
+    assert_eq!(setting(&spec).as_deref(), Some("0"));
+    spec.environ.insert("bo_reuse".to_owned(), "1".to_owned());
+    assert_eq!(setting(&spec).as_deref(), Some("1"));
+    spec.environ.remove("bo_reuse");
+    spec.environ.insert(driver.clone(), "radeonsi".to_owned());
+    assert_eq!(setting(&spec), None);
+    spec.environ.insert(driver, "iris".to_owned());
+    spec.width = 400;
+    assert_eq!(setting(&spec), None);
+    spec.width = 1920;
+    spec.package = "net.osmand.unrelated".to_owned();
+    assert_eq!(setting(&spec), None);
+}
+
+#[test]
 fn test_device_profile_validation_and_persistence() {
     let repo = repo_root();
     let x86_tmpl = repo.join("config/app.properties");

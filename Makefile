@@ -1185,12 +1185,29 @@ popup-anchor-smoke: build framework framework-resources
 capture-codec:
 	python3 scripts/bootstrap_capture_codec.py
 
-build/libshiraz-capture.so: native/capture.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp native/backends/common/ogg_opus_muxer.cpp native/backends/common/ogg_opus_muxer.hpp native/backends/common/ogg_vorbis_muxer.cpp native/backends/common/ogg_vorbis_muxer.hpp native/backends/common/webm_opus_muxer.cpp native/backends/common/webm_opus_muxer.hpp native/backends/common/amr_encoder.cpp native/backends/common/amr_encoder.hpp native/backends/linux_common/pipewire_capture.cpp native/backends/linux_common/pipewire_capture.hpp | capture-codec
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs native/capture.cpp native/backends/common/resource_lease.cpp native/backends/common/ogg_opus_muxer.cpp native/backends/common/ogg_vorbis_muxer.cpp native/backends/common/webm_opus_muxer.cpp native/backends/common/amr_encoder.cpp native/backends/linux_common/pipewire_capture.cpp -o $@ -L$(CURDIR)/.local/lib -Wl,-rpath,'$$ORIGIN:$(CURDIR)/.local/lib' -lvo-aacenc -lasound -ljpeg -pthread -ldl
+# The desktop build can negotiate virtual and shared cameras via PipeWire.
+# Keep the direct V4L2 backend usable on minimal Linux build hosts as well.
+CAMERA_PW_LIBS := $(shell pkg-config --libs libpipewire-0.3 2>/dev/null)
+ifneq ($(strip $(CAMERA_PW_LIBS)),)
+CAMERA_PW_FLAGS := -DSHIRAZ_HAVE_PIPEWIRE $(subst -I,-isystem ,$(shell pkg-config --cflags libpipewire-0.3))
+endif
+CAPTURE_SOURCES := native/capture.cpp native/backends/common/resource_lease.cpp \
+	native/backends/common/ogg_opus_muxer.cpp native/backends/common/ogg_vorbis_muxer.cpp \
+	native/backends/common/webm_opus_muxer.cpp native/backends/common/amr_encoder.cpp \
+	native/backends/linux_common/pipewire_capture.cpp native/backends/linux_common/pipewire_camera.cpp \
+	native/backends/linux_common/camera_frame.cpp
+build/libshiraz-capture.so: $(CAPTURE_SOURCES) $(patsubst %.cpp,%.hpp,$(filter-out native/capture.cpp,$(CAPTURE_SOURCES))) | capture-codec
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(CAMERA_PW_FLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs $(CAPTURE_SOURCES) -o $@ -L$(CURDIR)/.local/lib -Wl,-rpath,'$$ORIGIN:$(CURDIR)/.local/lib' -lvo-aacenc -lasound -ljpeg -pthread -ldl $(CAMERA_PW_LIBS)
 build: build/libshiraz-capture.so
 
-.PHONY: capture-smoke
-capture-smoke: build framework framework-resources
+build/test-camera-frame: tests/native/camera_frame.cpp native/backends/linux_common/camera_frame.cpp native/backends/linux_common/camera_frame.hpp
+	@mkdir -p build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(IMAGE_CFLAGS) $(filter %.cpp,$^) -o $@ -ljpeg
+.PHONY: capture-smoke camera-frame-smoke
+camera-frame-smoke: build/test-camera-frame
+	./build/test-camera-frame
+check: camera-frame-smoke
+capture-smoke: build framework framework-resources camera-frame-smoke
 	python3 scripts/capture_smoke.py
 
 .PHONY: activity-transition-smoke
@@ -1235,6 +1252,7 @@ gpu-presentation-smoke: build/test-presentation-gpu
 
 # Display scale and presentation input helpers affect every presentation entry point.
 build/shiraz-preview build/libshiraz-jni.so build/test-presentation build/test-presentation-gpu build/test-presentation-damage build/test-live-input build/test-color-cursor: include/shiraz/display_geometry.hpp include/shiraz/presentation_input.hpp
+build/shiraz-preview build/libshiraz-jni.so build/test-presentation build/test-presentation-gpu build/test-presentation-damage build/test-live-input build/test-color-cursor build/test-gamepad: include/shiraz/linux/presentation_pacing.hpp
 
 # Skia Ganesh is shared by presentation and Java Canvas JNI; one context per UI thread.
 .deps/skia/out/shiraz/libskia.a .deps/skia/out/shiraz/libpathkit.a &: scripts/bootstrap_skia.py

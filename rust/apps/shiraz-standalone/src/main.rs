@@ -286,8 +286,10 @@ fn launch() -> io::Result<()> {
     }
     for (key, path) in [
         ("XKB_CONFIG_ROOT", ".local/share/X11/xkb"),
+        ("ALSA_CONFIG_DIR", ".local/share/alsa"),
         ("ALSA_CONFIG_PATH", ".local/share/alsa/alsa.conf"),
         ("ALSA_PLUGIN_DIR", ".local/lib/alsa-lib"),
+        ("PIPEWIRE_CONFIG_DIR", ".local/share/pipewire"),
         ("PIPEWIRE_MODULE_DIR", ".local/lib/pipewire-0.3"),
         ("SPA_PLUGIN_DIR", ".local/lib/spa-0.2"),
     ] {

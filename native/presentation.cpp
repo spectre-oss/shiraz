@@ -38,7 +38,10 @@
 #include <dlfcn.h>
 #endif
 #if defined(__linux__)
+#include "shiraz/linux/presentation_pacing.hpp"
 #include <cerrno>
+#include <chrono>
+#include <thread>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <linux/fb.h>
@@ -1058,6 +1061,9 @@ void present(const Surface& initial, const std::string& title, int frames,
                                     liveResizeEmbedded, &repaint,
                                     should_enable_live_resize_watch(SDL_GetCurrentVideoDriver()));
     int presentedWidth = -1, presentedHeight = -1;
+#if defined(__linux__)
+    PresentationPacer pacer;
+#endif
     uint64_t presents = 0, skippedPresents = 0;
     auto upload = [&](bool reset = false) {
         if (image.width <= 0 || image.height <= 0 || image.width > 8192 || image.height > 8192 ||
@@ -1292,6 +1298,19 @@ void present(const Surface& initial, const std::string& title, int frames,
         SDL_GetCurrentVideoDriver() && std::string(SDL_GetCurrentVideoDriver()) == "dummy";
     bool windowFocused =
         dummyVideoDriver || (SDL_GetWindowFlags(window.get()) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    // On a Wayland seat without a keyboard, SDL never emits FOCUS_GAINED. An
+    // actual press in our visible window can activate it until the pointer
+    // leaves. Once keyboard focus is available it is always authoritative.
+    bool pointerOnlySeat = !windowFocused && SDL_GetCurrentVideoDriver() &&
+                           std::string(SDL_GetCurrentVideoDriver()) == "wayland";
+    bool pointerFocus = false;
+    auto activatePointerWindow = [&] {
+        if (pointerOnlySeat && !pointerFocus && focus &&
+            !(SDL_GetWindowFlags(window.get()) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED))) {
+            pointerFocus = true;
+            focus(true);
+        }
+    };
     auto applyPointerCapture = [&](bool want, int64_t ts, bool notify) {
         if (want == pointerCaptureActive)
             return;
@@ -1710,6 +1729,7 @@ void present(const Surface& initial, const std::string& title, int frames,
                 syncGeometry(event.common.timestamp);
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
                 event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                pointerOnlySeat = pointerFocus = false;
                 windowFocused = false;
                 touches.cancel(eventTime(event.common.timestamp));
                 pointer.cancel(eventTime(event.common.timestamp));
@@ -1724,6 +1744,7 @@ void present(const Surface& initial, const std::string& title, int frames,
             }
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
                 event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                pointerOnlySeat = pointerFocus = false;
                 windowFocused = true;
                 if (focus)
                     focus(true);
@@ -1731,6 +1752,10 @@ void present(const Surface& initial, const std::string& title, int frames,
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
                 (event.window.event == SDL_WINDOWEVENT_HIDDEN ||
                  event.window.event == SDL_WINDOWEVENT_MINIMIZED)) {
+                if (pointerFocus) {
+                    pointerFocus = false;
+                    focus(false);
+                }
                 windowFocused = false;
                 touches.cancel(eventTime(event.common.timestamp));
                 pointer.cancel(eventTime(event.common.timestamp));
@@ -1808,9 +1833,14 @@ void present(const Surface& initial, const std::string& title, int frames,
                          keys.textTime(eventTime(event.text.timestamp)));
             }
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
-                event.window.event == SDL_WINDOWEVENT_LEAVE && pointer.accepts(mouse_source) &&
-                !mouseCaptured)
-                pointer.cancel(eventTime(event.common.timestamp));
+                event.window.event == SDL_WINDOWEVENT_LEAVE) {
+                if (pointer.accepts(mouse_source) && !mouseCaptured)
+                    pointer.cancel(eventTime(event.common.timestamp));
+                if (pointerFocus) {
+                    pointerFocus = false;
+                    focus(false);
+                }
+            }
             if ((event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) &&
                 ownWindow(event.button.windowID) && event.button.which != SDL_TOUCH_MOUSEID) {
                 if (pointerCaptureActive) {
@@ -1843,6 +1873,7 @@ void present(const Surface& initial, const std::string& title, int frames,
                 }
                 if (!touches.active() && event.button.button == SDL_BUTTON_LEFT) {
                     if (event.type == SDL_MOUSEBUTTONDOWN && !pointer.active()) {
+                        activatePointerWindow();
                         mouse = event.button.which;
                         sample(PointerAction::Down,
                                {double(event.button.x), double(event.button.y)}, mouse_source,
@@ -1979,6 +2010,8 @@ void present(const Surface& initial, const std::string& title, int frames,
                 if (!allow_touch_device_type(int(SDL_GetTouchDeviceType(event.tfinger.touchId))))
                     continue;
                 if (!pointer.active() && !pointerCaptureActive) {
+                    if (event.type == SDL_FINGERDOWN)
+                        activatePointerWindow();
                     int w, h;
                     SDL_GetWindowSize(window.get(), &w, &h);
                     touches.sample(
@@ -2019,6 +2052,7 @@ void present(const Surface& initial, const std::string& title, int frames,
         const double ticked = frameStats.enabled ? FrameStats::now() : 0;
         const uint64_t presentsBefore = presents;
         double presentElapsedMs = 0.0;
+        bool pacedHandoff = false;
         int w, h;
         checked(SDL_GetRendererOutputSize(renderer.get(), &w, &h));
         if (w > 0 && h > 0 && (repaint || w != presentedWidth || h != presentedHeight)) {
@@ -2160,11 +2194,23 @@ void present(const Surface& initial, const std::string& title, int frames,
                 }
             }
 #endif
+#if defined(__linux__)
+            const auto period =
+                std::chrono::nanoseconds(std::llround(1000000000.0 / presentation_refresh_rate()));
+            const auto ready = PresentationPacer::Clock::now();
+            const auto due =
+                pacer.deadline(ready, period, presentedWidth != w || presentedHeight != h);
+            if (ready < due)
+                std::this_thread::sleep_until(due);
+            const auto handoff = PresentationPacer::Clock::now();
+            pacedHandoff = true;
+#endif
             const Uint64 presentStarted = SDL_GetPerformanceCounter();
             SDL_RenderPresent(renderer.get());
             presentElapsedMs = 1000.0 * (SDL_GetPerformanceCounter() - presentStarted) /
                                SDL_GetPerformanceFrequency();
 #if defined(__linux__)
+            pacer.presented(handoff, PresentationPacer::Clock::now(), hardwareVsyncDriver);
             if (rendererInfo.flags & SDL_RENDERER_PRESENTVSYNC)
                 notify_linux_choreographer_vsync(presentation_refresh_rate());
 #endif
@@ -2174,22 +2220,24 @@ void present(const Surface& initial, const std::string& title, int frames,
             ++presents;
         } else {
             ++skippedPresents;
+#if defined(__linux__)
+            pacer.reset();
+#endif
         }
         if (frameStats.enabled)
             frameStats.sample(frame, tickStarted, ticked, FrameStats::now(),
                               presents != presentsBefore);
         if (frames > 0)
             ++frame;
-        // Only skip post-present pacing when an accelerated non-virtual driver's
-        // SDL_RenderPresent actually blocked on vsync; software, dummy/offscreen,
-        // unmapped surfaces returning early, and idle ticks must still pace to budget.
+        // Idle ticks and hosts without pre-present pacing still need a wait
+        // unless their accelerated driver already blocked on vblank.
         const double elapsed =
             1000.0 * (SDL_GetPerformanceCounter() - frameStarted) / SDL_GetPerformanceFrequency();
         const double budget = 1000.0 / presentation_refresh_rate();
         const bool vsyncPaced = presents != presentsBefore && hardwareVsyncDriver &&
                                 (presentElapsedMs >= 1.0 || elapsed >= budget * 0.85) &&
                                 elapsed >= budget * 0.5;
-        if (!vsyncPaced && elapsed < budget) {
+        if (!pacedHandoff && !vsyncPaced && elapsed < budget) {
             const int delayMs = static_cast<int>(budget - elapsed);
             if (delayMs > 0)
                 SDL_WaitEventTimeout(nullptr, delayMs);

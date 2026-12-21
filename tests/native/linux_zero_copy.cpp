@@ -281,7 +281,38 @@ int main() {
     assert(copiedRev > 0 && cpuPixels[0] == 0xffff00ffu && cpuPixels.back() == 0xffff00ffu);
     assert(shiraz_cpu_pixel_reads_total() == readsBefore + 1);
 
+    // The host can still request the retained image between geometry updates
+    // and the next producer frame. Clipped content must not reappear on grow.
+    assert(ANativeWindow_setBuffersGeometry(window, 12, 8, 1) == 0);
+    assert(ANativeWindow_setBuffersGeometry(window, 24, 12, 1) == 0);
+    assert(shiraz_cpu_pixel_reads_total() == readsBefore + 1);
+    assert(shiraz_window_copy_argb_revision(window, cpuPixels.data(), cpuPixels.size(),
+                                            &copiedRev) == 0);
+    assert(cpuPixels.front() == 0xffff00ffu && cpuPixels[7 * 24 + 11] == 0xffff00ffu);
+    assert(cpuPixels[12] == 0 && cpuPixels[8 * 24] == 0);
+    assert(shiraz_cpu_pixel_reads_total() == readsBefore + 2);
+
     assert(shiraz_window_consumer_detach(window, consumerToken) == 0);
+    // Alternate colors through the same linear slots. A retained CPU mapping
+    // must pick up every GPU write, including the bottom-up orientation.
+    assert(eglMakeCurrent(display, prodSurface, prodSurface, prodCtx));
+    for (unsigned i = 0; i < 12; ++i) {
+        const auto& color = frames[i % 3];
+        bindFbo(GL_FRAMEBUFFER, 0);
+        glClearColor(color.r, color.g, color.b, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0, 0, 24, 1);
+        glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+        assert(eglSwapBuffers(display, prodSurface));
+        uint64_t previous = copiedRev;
+        assert(shiraz_window_copy_argb_revision(window, cpuPixels.data(), cpuPixels.size(),
+                                                &copiedRev) == 0);
+        assert(copiedRev > previous && cpuPixels.front() == color.expectedArgb);
+        assert(cpuPixels.back() == 0xffffffffu);
+    }
     assert(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
     assert(eglDestroySurface(display, prodSurface));
     ANativeWindow_release(window);

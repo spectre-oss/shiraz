@@ -49,7 +49,36 @@ public final class SurfaceSmoke {
  }
 
  private static Object field(Object target,String name)throws Exception{java.lang.reflect.Field f=target.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(target);}
+ private static void opaqueTransfer() {
+  android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(3,2,android.graphics.Bitmap.Config.ARGB_8888);
+  android.graphics.Bitmap dest=android.graphics.Bitmap.createBitmap(3,2,android.graphics.Bitmap.Config.ARGB_8888);
+  android.view.Surface surface=new android.view.Surface();
+  try{
+   image.setPixels(new int[]{0,0,0xff123456,0xff223344,0xffabcdef},2,3,0,1,3,1);
+   if(image.getPixel(2,1)!=0xffabcdef||image.getPixel(0,0)!=0)
+    throw new AssertionError("offset/stride transfer");
+   android.graphics.Canvas screen=new android.graphics.Canvas(dest);
+   if(!screen.shirazCopyOpaqueSurface(image,3,2)||dest.getPixel(0,1)!=0xff123456)
+    throw new AssertionError("aligned surface transfer");
+   screen.save();
+   screen.translate(1,0);
+   if(screen.shirazCopyOpaqueSurface(image,3,2))throw new AssertionError("translated surface");
+   screen.restore();
+   surface.shirazConfigure(3,2,android.graphics.PixelFormat.RGBX_8888);
+   surface.shirazNativeWindow();
+   android.graphics.Canvas draw=surface.lockCanvas(null);
+   draw.drawColor(0xff00ff00);
+   surface.unlockCanvasAndPost(draw);
+   dest.eraseColor(0xff123456);
+   screen.clipRect(0,0,1,2);
+   if(screen.shirazCopyOpaqueSurface(image,3,2))throw new AssertionError("clipped surface");
+   surface.shirazDraw(screen,3,2);
+   if(dest.getPixel(0,1)!=0xff00ff00||dest.getPixel(2,1)!=0xff123456)
+    throw new AssertionError("surface fallback must respect clip");
+  }finally{surface.release();dest.recycle();image.recycle();}
+ }
  private static void buffers()throws Exception{
+  opaqueTransfer();
   android.view.Surface surface=new android.view.Surface();java.lang.reflect.Method configure=android.view.Surface.class.getDeclaredMethod("shirazConfigure",int.class,int.class,int.class);configure.setAccessible(true);
   configure.invoke(surface,8,6,android.graphics.PixelFormat.RGBA_8888);
   android.graphics.Bitmap first=(android.graphics.Bitmap)field(surface,"front");

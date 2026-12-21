@@ -1,7 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import android.view.*;
 public final class ScrollSmoke {
- public static void main(String[] args){android.os.Looper.prepareMainLooper();try{final android.content.Context context=new android.content.ContextWrapper(null){private final android.content.res.Resources.Theme theme=android.content.res.Resources.getSystem().newTheme();public android.content.res.Resources.Theme getTheme(){return theme;}public android.content.res.Resources getResources(){return android.content.res.Resources.getSystem();}};org.shiraz.fixture.ScrollFixture.check(context);
+ private static void wheelZoom(){
+  shiraz.runtime.WheelZoom zoom=new shiraz.runtime.WheelZoom();
+  if(shiraz.runtime.WheelZoom.takesSteps("android.widget.ScrollView")||
+     !shiraz.runtime.WheelZoom.takesSteps("net.osmand.plus.views.OsmAndMapLayersView")||
+     !shiraz.runtime.WheelZoom.takesSteps("net.osmand.plus.views.OsmAndMapSurfaceView"))
+   throw new AssertionError("only discrete map handlers filter scroll");
+  for(int direction:new int[]{1,-1}){
+   for(int i=1;i<=120;i++)
+    if(zoom.accept(direction/120f,i)!=(i==120))throw new AssertionError("one notch from 120 samples");
+  }
+  if(zoom.accept(.75f,200)||zoom.accept(-.5f,210)||!zoom.accept(-.5f,220)||
+     zoom.accept(.75f,230)||zoom.accept(.5f,900)||!zoom.accept(1,901)||!zoom.accept(-1,902))
+   throw new AssertionError("reverse, idle, and full-notch wheel handling");
+ }
+ public static void main(String[] args){wheelZoom();android.os.Looper.prepareMainLooper();try{final android.content.Context context=new android.content.ContextWrapper(null){private final android.content.res.Resources.Theme theme=android.content.res.Resources.getSystem().newTheme();public android.content.res.Resources.Theme getTheme(){return theme;}public android.content.res.Resources getResources(){return android.content.res.Resources.getSystem();}};org.shiraz.fixture.ScrollFixture.check(context);
  final int[] hint={-1};android.widget.ScrollView hinted=new android.widget.ScrollView(context,null,0,0);android.widget.LinearLayout nested=new android.widget.LinearLayout(context);nested.setOrientation(1);nested.addView(new View(context){protected void onMeasure(int w,int h){if(MeasureSpec.getMode(h)==MeasureSpec.UNSPECIFIED)hint[0]=MeasureSpec.getSize(h);setMeasuredDimension(50,200);}},new android.widget.LinearLayout.LayoutParams(50,-2));hinted.addView(nested,new android.widget.FrameLayout.LayoutParams(-1,-2));hinted.measure(View.MeasureSpec.makeMeasureSpec(100,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(100,View.MeasureSpec.EXACTLY));if(hint[0]!=100||nested.getMeasuredHeight()!=200)throw new AssertionError("Scroll viewport hint must survive nested measurement without constraining content");
  hinted.layout(0,0,100,100);nested.forceLayout();nested.getChildAt(0).forceLayout();hint[0]=-1;nested.measure(View.MeasureSpec.makeMeasureSpec(100,View.MeasureSpec.EXACTLY),0);int expectedHint="1".equals(System.getenv("SHIRAZ_SCROLL_MEASURE_HINT"))?100:0;if(hint[0]!=expectedHint||nested.getMeasuredHeight()!=200)throw new AssertionError("Optional scroll hint must retain unconstrained content measurement");
  android.widget.ScrollView viewport=new android.widget.ScrollView(context,null,0,0);android.view.View tall=new android.view.View(context);viewport.addView(tall,new android.widget.FrameLayout.LayoutParams(100,300));viewport.measure(View.MeasureSpec.makeMeasureSpec(100,1073741824),View.MeasureSpec.makeMeasureSpec(100,1073741824));viewport.layout(0,0,100,100);android.widget.FrameLayout host=new android.widget.FrameLayout(context);host.addView(viewport,new android.widget.FrameLayout.LayoutParams(100,100));host.measure(View.MeasureSpec.makeMeasureSpec(200,1073741824),View.MeasureSpec.makeMeasureSpec(100,1073741824));host.layout(0,0,200,100);

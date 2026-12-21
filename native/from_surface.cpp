@@ -67,8 +67,8 @@ extern "C" JNIEXPORT void JNICALL Java_android_view_Surface_nativeReleaseWindow(
 #if defined(__APPLE__) || defined(__linux__)
 // Zero-copy (C7): the revision the copied pixels belong to (materialized from the newest
 // queued GPU slot when the CPU copy is stale), or -1 on failure.
-extern "C" JNIEXPORT jlong JNICALL Java_android_view_Surface_nativeCopyArgbRevision(
-    JNIEnv* env, jclass, jlong window, jintArray pixels) {
+extern "C" JNIEXPORT jlong JNICALL Java_android_graphics_ShirazWindowDraw_nativeCopyArgbRevision(
+    JNIEnv* env, jclass, jlong window, jintArray pixels, jboolean opaque) {
     if (!window || !pixels)
         return -1;
     jsize count = env->GetArrayLength(pixels);
@@ -79,6 +79,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_android_view_Surface_nativeCopyArgbRevis
     int copied = shiraz_window_copy_argb_revision(reinterpret_cast<ANativeWindow*>(window),
                                                   reinterpret_cast<uint32_t*>(data),
                                                   static_cast<size_t>(count), &revision);
+    // EGL may retain alpha even when the consumer is RGBX. Normalize in
+    // native code while the pixels are already mapped, before publishing.
+    if (copied == 0 && opaque) {
+        for (jsize i = 0; i < count; ++i)
+            data[i] |= static_cast<jint>(0xff000000u);
+    }
     env->ReleaseIntArrayElements(pixels, data, copied == 0 ? 0 : JNI_ABORT);
     return copied == 0 ? static_cast<jlong>(revision) : -1;
 }
@@ -265,9 +271,10 @@ Egl* egl() {
                 continue;
             if (nonSoftware < 0)
                 nonSoftware = i;
-            const char* node = extensions && std::strstr(extensions, "EGL_EXT_device_drm_render_node")
-                                   ? deviceString(devices[i], kDrmRenderNode)
-                                   : nullptr;
+            const char* node =
+                extensions && std::strstr(extensions, "EGL_EXT_device_drm_render_node")
+                    ? deviceString(devices[i], kDrmRenderNode)
+                    : nullptr;
             if (node && *node && hardware < 0)
                 hardware = i;
         }

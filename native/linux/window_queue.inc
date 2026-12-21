@@ -83,6 +83,10 @@ struct WindowQueue {
     bool abandoned = false, offscreen = false, latest_dmabuf = false, ever_queued = false;
     bool logged_extra = false, logged_pin = false;
     uint64_t materialized_revision = 0;
+    int32_t keepWidth = 0, keepHeight = 0;
+    // Reuse the old front after a successful readback, retaining at most one
+    // spare per window. A concurrent reader borrows an independent buffer.
+    std::vector<uint8_t> spare;
     std::condition_variable cv;
 
     ~WindowQueue() {
@@ -113,8 +117,11 @@ WindowQueue* ensureQueue(ANativeWindow* w) {
 }
 
 void cpuPosted(ANativeWindow* w) {
-    if (w->queue)
+    if (w->queue) {
         w->queue->latest_dmabuf = false;
+        // A CPU post or a resize ends the previous GPU readback sequence.
+        std::vector<uint8_t>().swap(w->queue->spare);
+    }
 }
 
 void fillSlot(const ANativeWindow* w, uint32_t index, ShirazWindowSlot* out, bool forConsumer) {
@@ -218,6 +225,8 @@ int32_t queueStep(ANativeWindow* w, uint32_t index, int32_t width, int32_t heigh
     s.revision = ++w->revision;
     s.state = SLOT_QUEUED;
     q->latest_dmabuf = true;
+    q->keepWidth = width;
+    q->keepHeight = height;
     q->ever_queued = true;
     shiraz_zero_copy_count("queued", 1);
     return 0;
@@ -265,23 +274,28 @@ int32_t materialize(ANativeWindow* w, std::unique_lock<std::mutex>& lock, uint64
             return 0;
         }
         QueueSlot& s = q->slots[newest];
-        const uint64_t generation = s.generation, revision = s.revision;
-        const int32_t width = s.width, height = s.height;
+        const uint64_t generation = s.generation, revision = w->revision;
+        const int32_t width = w->width, height = w->height, sourceHeight = s.height;
+        const int32_t copyWidth = std::min({width, s.width, q->keepWidth});
+        const int32_t copyHeight = std::min({height, s.height, q->keepHeight});
         const uint32_t rowBytes = s.stride_bytes;
         AHardwareBuffer* buf = s.buffer;
         AHardwareBuffer_acquire(buf);
         int32_t fenceFd = dupUnsignaledFence(s.frame_fence_fd);
+        std::vector<uint8_t> staging;
+        staging.swap(q->spare);
         ++s.pins;
         lock.unlock();
 
         auto started = std::chrono::steady_clock::now();
         int32_t waited = waitFenceCpu(fenceFd, 1000);
         closeFd(fenceFd);
-        std::vector<uint8_t> staging;
         bool copied = false;
         if (waited == 0) {
             try {
                 staging.resize(size_t(width) * height * 4);
+                if (copyWidth < width || copyHeight < height)
+                    std::fill(staging.begin(), staging.end(), 0);
             } catch (...) {
                 waited = -ENOMEM;
             }
@@ -292,13 +306,13 @@ int32_t materialize(ANativeWindow* w, std::unique_lock<std::mutex>& lock, uint64
                 mapped) {
                 const auto* base = static_cast<const uint8_t*>(mapped);
                 // GL renders into the DMA-BUF slot bottom-up; ANativeWindow::front is top-down.
-                for (int32_t y = 0; y < height; ++y) {
+                for (int32_t y = 0; y < copyHeight; ++y) {
                     std::memcpy(&staging[size_t(y) * width * 4],
-                                base + size_t(height - 1 - y) * rowBytes, size_t(width) * 4);
+                                base + size_t(sourceHeight - 1 - y) * rowBytes,
+                                size_t(copyWidth) * 4);
                 }
-                AHardwareBuffer_unlock(buf, nullptr);
-                copied = true;
-                shiraz_cpu_pixel_reads_add("materialize", uint64_t(width) * height * 4);
+                copied = AHardwareBuffer_unlock(buf, nullptr) == 0;
+                shiraz_cpu_pixel_reads_add("materialize", uint64_t(copyWidth) * copyHeight * 4);
                 shiraz_zero_copy_sample("materialize_ms",
                                         std::chrono::duration<double, std::milli>(
                                             std::chrono::steady_clock::now() - started)
@@ -316,8 +330,10 @@ int32_t materialize(ANativeWindow* w, std::unique_lock<std::mutex>& lock, uint64
         if (!copied)
             return -EIO;
         if (w->width == width && w->height == height && q->slots[newest].generation == generation &&
-            !w->locked) {
+            q->latest_dmabuf && !w->locked && q->materialized_revision <= revision &&
+            q->keepWidth >= copyWidth && q->keepHeight >= copyHeight) {
             w->front.swap(staging);
+            q->spare.swap(staging);
             w->front_argb = false;
             q->materialized_revision = revision;
             *outRevision = revision;

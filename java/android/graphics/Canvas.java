@@ -312,6 +312,27 @@ public class Canvas {
     private int bitmapHeight(){return bitmap == null ? 0 : bitmap.height;}
     public boolean isHardwareAccelerated(){return false;}
     public final boolean shirazIsGpuCanvas(){return this instanceof GpuCanvas;}
+    /** A local software layer is only interchangeable with drawing at integral 1:1 scale. */
+    public final boolean shirazCanCacheControl(int width,int height) {
+        return getClass()==Canvas.class && bitmap!=null && bitmap.getConfig()==Bitmap.Config.ARGB_8888
+                && state.sx==1 && state.sy==1 && state.kx==0 && state.ky==0
+                && state.tx==(int)state.tx && state.ty==(int)state.ty
+                && state.clip==null && state.coverage==null && state.roundClip==null
+                && state.left==state.tx && state.top==state.ty
+                && state.right==state.tx+width && state.bottom==state.ty+height;
+    }
+    /** A full-size opaque SurfaceView needs no blending, resampling or per-row JNI calls. */
+    public final boolean shirazCopyOpaqueSurface(Bitmap source,int width,int height) {
+        if(getClass()!=Canvas.class||bitmap==null||bitmap==source||
+                state.clip!=null||state.coverage!=null||state.roundClip!=null||
+                state.sx!=1||state.sy!=1||state.kx!=0||state.ky!=0||state.tx!=0||state.ty!=0||
+                state.left!=0||state.top!=0||state.right!=width||state.bottom!=height||
+                bitmap.width!=width||bitmap.height!=height||source.width!=width||source.height!=height||
+                source.getConfig()!=Bitmap.Config.ARGB_8888||bitmap.getConfig()!=Bitmap.Config.ARGB_8888)
+            return false;
+        source.shirazCopyPixelsInto(bitmap);
+        return true;
+    }
     /** Hardware screen surfaces are opt-in; app-created bitmap Canvases keep CPU semantics. */
     public static Canvas shirazScreen(Bitmap bitmap){return shiraz.runtime.NativeGpu.available()?new GpuCanvas(bitmap):new Canvas(bitmap);}
     protected final void shirazHardwareBitmap(Bitmap bitmap){bitmap.requireLive();if(!bitmap.isMutable())throw new IllegalStateException("Bitmap is immutable");this.bitmap=bitmap;state.right=bitmap.width;state.bottom=bitmap.height;}

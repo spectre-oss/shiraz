@@ -620,6 +620,26 @@ impl Default for LaunchCommandSpec {
     }
 }
 
+// Mesa Iris can spend hundreds of milliseconds reclaiming cached buffer
+// objects during large OsmAnd map redraws. Small views benefit from reuse.
+fn map_buffer_defaults(env: &mut BTreeMap<String, String>, package: &str, width: u32, height: u32) {
+    if !matches!(package, "net.osmand" | "net.osmand.plus" | "net.osmand.dev")
+        || u64::from(width) * u64::from(height) < 1_000_000
+        || env.contains_key("bo_reuse")
+        || env.contains_key("LIBGL_ALWAYS_SOFTWARE")
+    {
+        return;
+    }
+    let intel = match env.get("MESA_LOADER_DRIVER_OVERRIDE") {
+        Some(driver) => driver == "iris",
+        None => std::fs::read_to_string("/sys/class/drm/renderD128/device/vendor")
+            .is_ok_and(|vendor| vendor.trim() == "0x8086"),
+    };
+    if intel {
+        env.insert("bo_reuse".to_owned(), "0".to_owned());
+    }
+}
+
 /// Builds the ART command argv and environment without mutating the filesystem (`runtime.py:1086-1368`).
 pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap<String, String>)> {
     let service = spec.service_process.is_some();
@@ -848,6 +868,9 @@ pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap
         );
     }
 
+    if spec.system == HostOs::Linux && !service {
+        map_buffer_defaults(&mut env, &spec.package, spec.width, spec.height);
+    }
     let machine = spec.machine.clone().unwrap_or_else(current_machine);
     env.extend(native_build_environment(
         &spec.profile_values,
@@ -1481,6 +1504,9 @@ pub fn prepare_direct_activity_ref(
         // Warm-pool fast path: construct only the per-launch environment expected by
         // `WarmPoolRunner` without assembling an unused cold `dalvikvm` command line.
         let mut env = env_in;
+        if system == HostOs::Linux {
+            map_buffer_defaults(&mut env, &package, opts.width, opts.height);
+        }
         env.insert(
             "ANDROID_ROOT".to_owned(),
             opts.host.to_string_lossy().into_owned(),

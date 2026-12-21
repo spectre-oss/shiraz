@@ -175,11 +175,17 @@ public final class BitmapSmoke {
         if(colored.getColorSpace()!=srgb||colored.getDensity()!=240||!colored.hasAlpha()||colored.getPixel(0,0)!=0)throw new AssertionError("sRGB bitmap metadata/storage");
         colored.setPixel(0,0,0x80402010);if(colored.copy(android.graphics.Bitmap.Config.ARGB_8888,true).getColorSpace()!=srgb||colored.getPixel(0,0)!=0x80402010)throw new AssertionError("sRGB pixels/copy");
         try{android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.DISPLAY_P3);throw new AssertionError("Unsupported gamut accepted");}catch(UnsupportedOperationException expected){}
-        try{android.graphics.Bitmap.createBitmap(2,2,android.graphics.Bitmap.Config.ARGB_8888,false,srgb);throw new AssertionError("Opaque bitmap silently accepted");}catch(UnsupportedOperationException expected){}
+        Bitmap opaque=Bitmap.createBitmap(2,3,Bitmap.Config.ARGB_8888,false,srgb);
+        if(opaque.hasAlpha()||opaque.getPixel(0,0)!=0xff000000)throw new AssertionError("Opaque bitmap metadata and initial color");
+        int[] rows={0,0x11223344,0x23456789,0x55010203,0x808090a0,0};
+        opaque.setPixels(rows,1,2,0,1,2,2);
+        for(int i=0;i<4;i++)if(opaque.getPixel(i%2,1+i/2)!=(rows[1+i]|0xff000000))throw new AssertionError("Opaque contiguous pixel write");
+        if(opaque.getPixel(1,0)!=0xff000000)throw new AssertionError("Contiguous write overwrote preceding row");
+        opaque.recycle();
         colored.recycle();try{colored.getColorSpace();throw new AssertionError("Recycled color space accepted");}catch(IllegalStateException expected){}
 
         android.graphics.Bitmap alpha=android.graphics.Bitmap.createBitmap(2,2,android.graphics.Bitmap.Config.ALPHA_8), tinted=android.graphics.Bitmap.createBitmap(4,4,android.graphics.Bitmap.Config.ARGB_8888);
-        alpha.setPixel(0,0,0x80ff0022);if(alpha.getPixel(0,0)!=0x80000000||alpha.getColorSpace()!=null||alpha.getByteCount()!=4||alpha.getAllocationByteCount()!=16)throw new AssertionError("Alpha bitmap storage contract");
+        alpha.setPixel(0,0,0x80ff0022);if(alpha.getPixel(0,0)!=0x80000000||alpha.getColorSpace()!=null||alpha.getByteCount()!=4||alpha.getRowBytes()!=2||alpha.getAllocationByteCount()!=4)throw new AssertionError("Alpha bitmap storage contract");
         android.graphics.Canvas ac=new android.graphics.Canvas(alpha);android.graphics.Paint ap=new android.graphics.Paint();ap.setColor(0x80ff0000);ac.drawRect(0,0,2,2,ap);if(alpha.getPixel(1,1)!=0x80000000)throw new AssertionError("Canvas writes alpha only");
         ap.setColor(0xff00ff00);new android.graphics.Canvas(tinted).drawBitmap(alpha,0,0,ap);if(tinted.getPixel(1,1)!=0x8000ff00)throw new AssertionError("Alpha bitmap uses paint color");
         ap.setColorFilter(new android.graphics.PorterDuffColorFilter(0xff0000ff,android.graphics.PorterDuff.Mode.SRC_IN));tinted.eraseColor(0);new android.graphics.Canvas(tinted).drawBitmap(alpha,0,0,ap);if(tinted.getPixel(1,1)!=0x800000ff)throw new AssertionError("Alpha bitmap tint filter");

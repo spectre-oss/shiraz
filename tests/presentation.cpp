@@ -6,6 +6,9 @@
 #endif
 #include "shiraz/presentation.hpp"
 #include "shiraz/presentation_input.hpp"
+#if defined(__linux__)
+#include "shiraz/linux/presentation_pacing.hpp"
+#endif
 #if defined(__APPLE__)
 #include "shiraz/sdl_keyboard.hpp"
 #endif
@@ -41,6 +44,32 @@ Uint32 close_window(Uint32, void*) {
 }
 } // namespace
 int main() {
+#if defined(__linux__)
+    {
+        using namespace std::chrono_literals;
+        using Pacer = shiraz::PresentationPacer;
+        Pacer pacer;
+        const auto start = Pacer::Clock::time_point{} + 1s;
+        assert(pacer.deadline(start, 16ms, false) == start);
+        pacer.presented(start, start + 1ms, false);
+        assert(pacer.deadline(start + 6ms, 16ms, false) == start + 16ms);
+        pacer.presented(start + 17ms, start + 18ms, true);
+        assert(pacer.deadline(start + 30ms, 16ms, false) == start + 32ms);
+        pacer.presented(start + 40ms, start + 41ms, false);
+        assert(pacer.deadline(start + 43ms, 16ms, false) == start + 52ms);
+        pacer.presented(start + 52ms, start + 65ms, true);
+        assert(pacer.deadline(start + 66ms, 16ms, false) == start + 66ms);
+        pacer.presented(start + 66ms, start + 67ms, false);
+        assert(pacer.deadline(start + 70ms, 16ms, true) == start + 70ms);
+        pacer.presented(start + 70ms, start + 71ms, false);
+        assert(pacer.deadline(start + 74ms, 8ms, false) == start + 74ms);
+        pacer.presented(start + 74ms, start + 75ms, false);
+        assert(pacer.deadline(start + 100ms, 8ms, false) == start + 100ms);
+        pacer.presented(start + 100ms, start + 101ms, false);
+        pacer.reset();
+        assert(pacer.deadline(start + 102ms, 8ms, false) == start + 102ms);
+    }
+#endif
 #if defined(_WIN32)
     SDL_SetMainReady();
 #endif

@@ -219,6 +219,8 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
     protected void onDetachedFromWindow(){}
     final boolean shirazIsDetaching(){return detaching||detachTreeInProgress;}
     private void notifyAttachment(boolean attached){
+        if(!attached && windowObserver!=null && windowObserver.mapButtons!=null)
+            windowObserver.mapButtons.forget(this);
         java.util.ArrayList<OnAttachStateChangeListener> listeners=attachListeners==null?null:new java.util.ArrayList<OnAttachStateChangeListener>(attachListeners);
         long generation=attachmentGeneration;
         if(attached){flushPendingActions();onAttachedToWindow();refreshDrawableState();if(windowObserver!=null)onWindowVisibilityChanged(getWindowVisibility());if(stateListAnimator!=null){stateListAnimator.setTarget(this);stateListAnimator.setState(getDrawableState());}}else{stopNestedScroll();shiraz.runtime.TooltipOverlay.cancel(this);cancelLongPress();if(animation!=null)clearAnimation();cancelFrameInvalidation();if(stateListAnimator!=null)stateListAnimator.setTarget(null);onDetachedFromWindow();}
@@ -415,6 +417,9 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
 
     private boolean enabled = true, clickable, pressed, tracking, clickEligible;
     public void setOnTouchListener(OnTouchListener listener) { touchListener = listener; }
+    // A recorder or drag handle may replace its button with a different view mid-gesture.
+    // Visibility affects hit testing, but the listener still needs the eventual UP or CANCEL.
+    final boolean shirazKeepsTouchOnHide() { return touchListener != null && parent != null; }
     public void setOnClickListener(OnClickListener listener) { clickListener = listener; if (listener != null) setClickable(true); }
     public void setClickable(boolean value) { clickable = value; if (!value) { tracking = false; pressedKey = -1; keyState.reset(); setPressed(false); if (!isFocusable()) clearFocus(); } }
     public boolean isClickable() { return clickable; }
@@ -925,11 +930,11 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
         if (visibility != VISIBLE && visibility != INVISIBLE && visibility != GONE) throw new IllegalArgumentException("visibility");
         boolean changed=this.visibility != visibility;
         if(changed&&parent!=null)parent.shirazVisibilityChange(this,this.visibility,visibility);
-        if(changed&&visibility!=VISIBLE&&parent!=null)parent.shirazChildHidden(this);
+        if(changed&&visibility!=VISIBLE&&parent!=null&&!shirazKeepsTouchOnHide())parent.shirazChildHidden(this);
         this.visibility = visibility;
         if (backgroundDrawable != null) backgroundDrawable.setVisible(visibility == VISIBLE, false);
         if(foregroundDrawable!=null)foregroundDrawable.setVisible(visibility==VISIBLE,false);
-        if (visibility != VISIBLE) { tracking = false; clearFocus(); }
+        if (visibility != VISIBLE) { tracking = false; setPressed(false); clearFocus(); }
         if (changed) {if(windowObserver!=null)windowObserver.systemUiDirty=true;requestLayout();dispatchVisibilityChanged(this,visibility);}
         invalidate();
     }
@@ -952,12 +957,15 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
     protected boolean setFrame(int left,int top,int right,int bottom){
         if((long)right-left<0||(long)bottom-top<0||(long)right-left>Integer.MAX_VALUE||(long)bottom-top>Integer.MAX_VALUE)throw new IllegalArgumentException("View layout dimensions");
         boolean changed=this.left!=left||this.top!=top||this.right!=right||this.bottom!=bottom;
+        // A parent may place all children again after a sibling requests layout.
+        // Do not dirty the unchanged children or trigger another draw of the tree.
+        if(!changed)return false;
         int oldWidth=getWidth(),oldHeight=getHeight();
         this.left=left;this.top=top;this.right=right;this.bottom=bottom;
         if(backgroundDrawable!=null)backgroundDrawable.setBounds(0,0,getWidth(),getHeight());
         invalidate();
         if(getWidth()!=oldWidth||getHeight()!=oldHeight)onSizeChanged(getWidth(),getHeight(),oldWidth,oldHeight);
-        return changed;
+        return true;
     }
     /** Updates animation geometry without invoking the child's layout algorithm. */
     public void setLeftTopRightBottom(int left,int top,int right,int bottom){setFrame(left,top,right,bottom);}
@@ -1200,7 +1208,13 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
                 if(drawAlpha!=1){composite=composite==null?new android.graphics.Paint():new android.graphics.Paint(composite);composite.setAlpha(Math.round(drawAlpha*255));}
                 canvas.saveLayer(new android.graphics.RectF(0,0,getWidth(),getHeight()),composite);
             }else if(drawAlpha!=1)canvas.saveLayerAlpha((android.graphics.RectF)null,Math.round(drawAlpha*255));
-            if(getClass().getName().equals("androidx.emoji2.emojipicker.EmojiView")){
+            String name=getClass().getName();
+            if(windowObserver!=null && MapButtonLayers.handles(name,getClass())){
+                if(windowObserver.mapButtons==null)windowObserver.mapButtons=new MapButtonLayers();
+                if(windowObserver.mapButtons.draw(this,canvas,drawAlpha==1 && layerType==LAYER_TYPE_NONE
+                        && animation==null && !drawingDisappearing && !willNotCacheDrawing))return;
+            }
+            if(name.equals("androidx.emoji2.emojipicker.EmojiView")){
                 try{
                     Object raw=getClass().getMethod("getEmoji").invoke(this);
                     if(raw instanceof CharSequence&&((CharSequence)raw).length()>0){
@@ -1306,8 +1320,17 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
         return onHoverEvent(event);
     }
     public boolean onGenericMotionEvent(MotionEvent event){return false;}
+    private shiraz.runtime.WheelZoom wheelZoom;
     public boolean dispatchGenericMotionEvent(MotionEvent event){
         if(genericMotionListener!=null&&isEnabled()&&genericMotionListener.onGenericMotion(this,event))return true;
+        if(event.getActionMasked()==MotionEvent.ACTION_SCROLL&&event.isFromSource(InputDevice.SOURCE_MOUSE)
+                &&shiraz.runtime.WheelZoom.takesSteps(getClass().getName())){
+            float delta=event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            if(delta!=0){
+                if(wheelZoom==null)wheelZoom=new shiraz.runtime.WheelZoom();
+                if(!wheelZoom.accept(delta,event.getEventTime()))return true;
+            }
+        }
         return onGenericMotionEvent(event);
     }
     private boolean hapticFeedbackEnabled=true,soundEffectsEnabled=true;
