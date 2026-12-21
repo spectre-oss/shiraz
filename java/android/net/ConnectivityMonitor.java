@@ -18,6 +18,8 @@ final class ConnectivityMonitor {
  ConnectivityMonitor(Source source,boolean automatic){this.source=source;this.automatic=automatic;}
  void register(ConnectivityManager.NetworkCallback callback,Handler handler,NetworkRequest request){
   if(callback==null)throw new NullPointerException("callback");
+  if(handler!=null&&handler.getLooper().shirazIsQuitting())
+   throw new IllegalStateException("Network callback handler has stopped");
   final Registration registration;
   synchronized(this){
    if(closed)throw new IllegalStateException("Connectivity manager closed");

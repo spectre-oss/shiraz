@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from art_smoke import HOST, JARS, NATIVE, environment  # noqa: E402
 from build_macos_fixture import append_aligned_dex  # noqa: E402
 
-from shiraz.broker_wire import read_packet, write_packet  # noqa: E402
+from shiraz.broker_wire import ipc_pair, read_packet, write_packet  # noqa: E402
 from shiraz.service_broker import MAX_FRAME, read_frame  # noqa: E402
 from shiraz.service_process import ServiceProcess  # noqa: E402
 
@@ -189,7 +189,7 @@ class ServiceBrokerArtTests(unittest.TestCase):
                 ]
                 for account_add in (False, True):
                     suffix = '-add' if account_add else ''
-                    management, worker = socket.socketpair()
+                    management, worker = ipc_pair()
                     admission_command = command[:-6] + [
                         'shiraz.runtime.AuthenticatorAdmissionSmoke'
                     ]
@@ -253,7 +253,7 @@ class ServiceBrokerArtTests(unittest.TestCase):
                     ),
                     ('ActivityLaunchTransportSmoke', 'activity-launch', b'ACTIVITY_LAUNCH'),
                 ):
-                    receiver, sender = socket.socketpair()
+                    receiver, sender = ipc_pair()
                     callback_command = command[:-6] + [test_class]
                     process = None
                     try:
@@ -378,7 +378,7 @@ class ServiceBrokerArtTests(unittest.TestCase):
                 self.assertIn(b'ART_HANDLER_SHUTDOWN_TIMEOUT_OK', custom_run.stdout)
                 self.assertIn(b'ART_ACCOUNT_LISTENER_BACKPRESSURE_REVOCATION_OK', custom_run.stdout)
                 self.assertIn(b'ART_ACCOUNT_LISTENER_RUNTIME_SHUTDOWN_OK', custom_run.stdout)
-                server, client = socket.socketpair()
+                server, client = ipc_pair()
 
                 def malformed_peer():
                     try:
@@ -406,10 +406,8 @@ class ServiceBrokerArtTests(unittest.TestCase):
                     client.close()
                     peer.join(timeout=5)
                     self.assertFalse(peer.is_alive())
-                server, client = socket.socketpair()
+                server, client = ipc_pair()
                 peer, endpoint = socket.socketpair()
-                if hasattr(socket, 'SO_PASSCRED'):
-                    client.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
                 try:
                     write_packet(server, {'probe': True}, (endpoint.fileno(),))
                     endpoint.close()
@@ -1029,9 +1027,7 @@ class ServiceBrokerArtTests(unittest.TestCase):
                     ),
                     ('malformed-receiver', {'ok': True, 'receivers': [], 'error': 'contradiction'}),
                 ):
-                    server, client = socket.socketpair()
-                    if hasattr(socket, 'SO_PASSCRED'):
-                        client.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
+                    server, client = ipc_pair()
                     peer_errors = []
 
                     def invalid_lookup_peer():
@@ -1043,7 +1039,7 @@ class ServiceBrokerArtTests(unittest.TestCase):
                                 self.assertEqual(request['receiver'], 'a' * 32)
                             if mode.startswith('malformed-account-notice'):
                                 self.assertEqual(request, {'op': 'watch_accounts'})
-                                left, right = socket.socketpair()
+                                left, right = ipc_pair()
                                 with left, right:
                                     write_packet(
                                         server,
@@ -1075,14 +1071,14 @@ class ServiceBrokerArtTests(unittest.TestCase):
                                         },
                                     )
                             elif mode == 'malformed-account-watch-fd':
-                                left, right = socket.socketpair()
+                                left, right = ipc_pair()
                                 with left, right:
                                     write_packet(server, malformed, (left.fileno(),))
                             elif mode.startswith('malformed-activity-open'):
                                 write_packet(server, {'ok': True, 'activity': activity_target})
                                 read_frame(server, idle_timeout=3)
                                 if mode == 'malformed-activity-open':
-                                    left, right = socket.socketpair()
+                                    left, right = ipc_pair()
                                     with left, right:
                                         write_packet(server, malformed, (left.fileno(),))
                                 else:

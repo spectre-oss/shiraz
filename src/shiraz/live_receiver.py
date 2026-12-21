@@ -5,7 +5,7 @@ import socket
 import threading
 from contextlib import ExitStack
 
-from .broker_wire import read_packet, read_payload, write_packet, write_payload
+from .broker_wire import ipc_pair, read_packet, read_payload, write_packet, write_payload
 
 
 class LiveReceiverDelivery:
@@ -21,8 +21,8 @@ class LiveReceiverDelivery:
         self.done = threading.Event()
         self.failure = None
         self.lease = ExitStack()
-        self.control, self.endpoint = socket.socketpair()
-        self.target, guest = socket.socketpair()
+        self.control, self.endpoint = ipc_pair()
+        self.target, guest = ipc_pair()
         self.thread = None
         try:
             self.lease.enter_context(

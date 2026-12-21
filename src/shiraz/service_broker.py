@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from .account_watch import AccountWatch
 from .apk import FormatError
-from .broker_wire import MAX_FRAME, read_packet, write_packet, write_payload  # noqa: F401
+from .broker_wire import MAX_FRAME, ipc_pair, read_packet, write_packet, write_payload  # noqa: F401
 from .dynamic_receivers import validate_registration
 from .job_definition import validate as validate_job_definition
 from .package_registry import NAME, ReceiverFilteredError, ServiceUnavailableError
@@ -116,10 +116,7 @@ class ServiceBroker:
                 raise RuntimeError('Broker closed')
             if len(self.sessions) >= 128:
                 raise RuntimeError('Broker session limit')
-            server, client = socket.socketpair()
-            if hasattr(socket, 'SO_PASSCRED'):
-                server.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
-                client.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
+            server, client = ipc_pair()
             worker = threading.Thread(
                 target=self._serve,
                 args=(server, identity),
@@ -892,7 +889,7 @@ class ServiceBroker:
                             if server in self.receiver_hosts:
                                 raise ValueError('Receiver host already registered')
                             self.registry.launch_apk(identity.package, identity.sha256)
-                            host, guest = socket.socketpair()
+                            host, guest = ipc_pair()
                             self.receiver_hosts[server] = host
                             self.ready.notify_all()
                         try:
@@ -1131,7 +1128,7 @@ class ServiceBroker:
                             snapshot = self.registry.account_operation(
                                 identity.uid, identity.sha256, {'action': 'snapshot'}
                             )
-                            host, guest = socket.socketpair()
+                            host, guest = ipc_pair()
                             watch = AccountWatch(self, identity, host, snapshot['revision'])
                             token = uuid.uuid4().hex
                             account_watches[token] = watch

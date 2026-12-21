@@ -14,7 +14,7 @@ import uuid
 from contextlib import ExitStack
 from pathlib import Path
 
-from .broker_wire import HEADER, MAGIC, read_packet, write_payload
+from .broker_wire import HEADER, MAGIC, ipc_pair, read_packet, write_payload
 from .service_start_state import ServiceStartState
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,13 +54,10 @@ class ServiceProcess:
         self.process = None
         self.lease = ExitStack()
         self.cleanup_complete = False
-        self.control, self.endpoint = socket.socketpair()
+        self.control, self.endpoint = ipc_pair()
         try:
             self.lease.enter_context(registry.lease(service['package'], service['apk_sha256']))
             self.authorize(broker, service)
-            if hasattr(socket, 'SO_PASSCRED'):
-                for channel in (self.control, self.endpoint):
-                    channel.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
             work = ROOT / 'build' / (self.worker_kind + '-processes') / uuid.uuid4().hex
             work.mkdir(parents=True, mode=0o700)
             self.evidence = work
@@ -153,7 +150,7 @@ class ServiceProcess:
         with self.lock:
             if self.closed:
                 raise ValueError('Sync worker already exited')
-            worker, result = socket.socketpair()
+            worker, result = ipc_pair()
             try:
                 self.endpoint.settimeout(10)
                 write_payload(self.endpoint, payload, (worker.fileno(),))
@@ -202,11 +199,8 @@ class ServiceProcess:
         with self.lock:
             if self.closed:
                 raise ValueError('Service worker already exited')
-            peer, client = socket.socketpair()
+            peer, client = ipc_pair()
             try:
-                if hasattr(socket, 'SO_PASSCRED'):
-                    for channel in (peer, client):
-                        channel.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
                 payload = (
                     struct.pack('!II', caller_uid, 1)
                     if authenticator

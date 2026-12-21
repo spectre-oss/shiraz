@@ -18,6 +18,20 @@ HEADER = struct.Struct('<III')
 MAX_DESCRIPTORS = 1
 
 
+def ipc_pair():
+    """Enable kernel sender credentials before any NativeIpc packet can be queued."""
+    channels = socket.socketpair()
+    try:
+        if hasattr(socket, 'SO_PASSCRED'):
+            for channel in channels:
+                channel.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
+        return channels
+    except BaseException:
+        for channel in channels:
+            channel.close()
+        raise
+
+
 def _object(pairs):
     result = {}
     for key, value in pairs:

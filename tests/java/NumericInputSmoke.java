@@ -33,7 +33,10 @@ public final class NumericInputSmoke {
         check(field.getTransformationMethod() instanceof PasswordTransformationMethod,"numeric password masks");
         field.setInputType(InputType.TYPE_CLASS_TEXT);field.setText("letters");
         check(field.getText().toString().equals("letters")&&field.getTransformationMethod()==null,"switch removes numeric filter and password");
-        int before=field.getInputType();try{field.setInputType(InputType.TYPE_CLASS_PHONE);throw new AssertionError("unsupported type");}catch(UnsupportedOperationException expected){}
+        field.setInputType(InputType.TYPE_CLASS_PHONE);field.setText("+123 x45");
+        check(field.getKeyListener() instanceof android.text.method.DialerKeyListener
+                && field.getText().toString().equals("+123 45"),"phone punctuation filter");
+        int before=field.getInputType();try{field.setInputType(InputType.TYPE_MASK_CLASS);throw new AssertionError("unsupported type");}catch(UnsupportedOperationException expected){}
         check(field.getInputType()==before,"unsupported type preserves state");
         System.out.println("NUMERIC_INPUT_FILTER_EDIT_OK");
     }

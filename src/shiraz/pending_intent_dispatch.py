@@ -14,7 +14,7 @@ import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from .broker_wire import read_packet, write_packet
+from .broker_wire import ipc_pair, read_packet, write_packet
 from .pending_intent_store import IMMUTABLE, CanceledTokenError, PendingIntentStore
 
 LIVE_PREFIX = b'SHIRAZ-LIVE-PI\0'
@@ -80,7 +80,7 @@ class PendingIntentDispatch:
             # Require a still-current enabled authenticated caller even for registration.
             with self.registry.connect() as db:
                 self.store._caller(db, identity.uid, identity.sha256)
-            owner, client = socket.socketpair()
+            owner, client = ipc_pair()
             owner.settimeout(10)
             self.hosts[session] = _Host(identity, owner)
             return client
@@ -148,7 +148,7 @@ class PendingIntentDispatch:
             )
             if host is None:
                 raise RuntimeError('PendingIntent creator process is not available')
-            result, client = socket.socketpair()
+            result, client = ipc_pair()
             result.settimeout(10)
             worker = threading.Thread(
                 target=self._deliver,

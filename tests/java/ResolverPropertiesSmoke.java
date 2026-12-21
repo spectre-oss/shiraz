@@ -40,8 +40,16 @@ public final class ResolverPropertiesSmoke {
   check(calls[0]==0,"cancel queued registration");
   manager.registerDefaultNetworkCallback(callback,handler);
   try{manager.registerNetworkCallback(request,callback,handler);throw new AssertionError("duplicate callback");}catch(IllegalArgumentException expected){}
-  loop.shirazDispatchDue(100);
-  check(calls[0]==(manager.getActiveNetwork()==null?0:1),"deliver initial snapshot");
+  // The host resolver runs on the observation thread. Drain the handler
+  // until its first asynchronous observation has had time to arrive.
+  boolean online=manager.getActiveNetwork()!=null;
+  long deadline=System.nanoTime()+3_000_000_000L;
+  do {
+   loop.shirazDispatchDue(100);
+   if(!online||calls[0]!=0)break;
+   Thread.sleep(5);
+  } while(System.nanoTime()<deadline);
+  check(calls[0]==(online?1:0),"deliver initial snapshot");
   manager.unregisterNetworkCallback(callback);
   loop.quit();
   try{manager.registerNetworkCallback(request,callback,handler);throw new AssertionError("stopped handler");}catch(IllegalStateException expected){}
