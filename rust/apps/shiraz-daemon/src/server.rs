@@ -316,7 +316,9 @@ impl ShirazDaemon {
             &cfg.env,
         );
         let mut runtime_env = cfg.env.clone();
-        shiraz_play_services::Policy::resolve(&runtime_env, None)?.apply(&mut runtime_env);
+        // Resolve config afresh for each launch. A daemon can outlive a change
+        // to the host's preferences, and unrelated workers have no launch grant.
+        shiraz_play_services::Policy::Off.apply(&mut runtime_env);
         ensure_nix_runtime_env(&mut runtime_env, Some(&root));
         if cfg.aot_enabled {
             runtime_env

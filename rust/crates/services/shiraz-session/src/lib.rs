@@ -7,6 +7,7 @@ pub mod error;
 pub mod host_control;
 pub mod host_session;
 pub mod launch_handle;
+mod launch_policy;
 pub mod process_control;
 pub mod service_worker;
 

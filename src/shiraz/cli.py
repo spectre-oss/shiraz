@@ -5,10 +5,11 @@ import os
 import sys
 import zipfile
 from pathlib import Path
+
+from . import fdroid
 from .apk import FormatError, inspect_apk
 from .apk_signer import certificate_digests
 from .app_icon import extract_icon, resolve_label
-from . import fdroid
 from .play_services import POLICY_VAR, google_services_enabled
 from .runtime import properties_text, registry_metadata, run_activity
 
@@ -273,8 +274,10 @@ def main(argv=None):
     previous = os.environ.get(marker)
     launch = args.command in ('run', 'run-session', 'serve-session', 'serve-jobs', 'daemon')
     try:
+        enabled = False
         if launch:
-            enabled = google_services_enabled(getattr(args, 'google_services', None))
+            if args.command != 'daemon':
+                enabled = google_services_enabled(getattr(args, 'google_services', None))
             os.environ[marker] = '1' if enabled else '0'
         if args.command in ('daemon', 'run', 'install-app', 'launch-app'):
             from .nix_env import ensure_nix_runtime_env
@@ -368,12 +371,21 @@ def main(argv=None):
         if args.command == 'serve-jobs':
             from .job_host import serve
 
-            serve(args.registry, sys.stdout, parent_pid=args.parent_pid)
+            serve(args.registry, sys.stdout, parent_pid=args.parent_pid, google_services=enabled)
             return 0
         if args.command == 'serve-session':
-            from .host_control import serve
+            from functools import partial
 
-            serve(args.registry, sys.stdin.buffer, sys.stdout, library=args.library)
+            from .host_control import serve
+            from .host_session import HostSession
+
+            serve(
+                args.registry,
+                sys.stdin.buffer,
+                sys.stdout,
+                library=args.library,
+                host_factory=partial(HostSession, google_services=enabled),
+            )
             return 0
         if args.command == 'run-session':
             from .host_session import HostSession, session_exit_status
@@ -382,7 +394,7 @@ def main(argv=None):
                 raise FormatError('Session requires 1-16 distinct registered packages')
             if args.timeout is not None and args.timeout <= 0:
                 raise FormatError('Session timeout must be positive')
-            with HostSession(args.registry) as host:
+            with HostSession(args.registry, google_services=enabled) as host:
                 for package in args.packages:
                     host.start(package)
                 result = host.wait(args.timeout)
@@ -505,6 +517,7 @@ def main(argv=None):
                         report['manifest']['package'],
                         expected_sha256=report['apk_sha256'],
                         settings=settings,
+                        google_services=enabled,
                     )
                     print('Supervised activity logs: ' + str(host.work), flush=True)
                     result = host.wait(args.timeout)

@@ -273,6 +273,7 @@ pub struct RustWorkerSpawner {
     pub work_base: PathBuf,
     pub cli_bin: Option<PathBuf>,
     pub(crate) offline: Arc<AtomicBool>,
+    pub(crate) play: crate::launch_policy::SessionPolicies,
 }
 
 impl RustWorkerSpawner {
@@ -285,6 +286,7 @@ impl RustWorkerSpawner {
             ensure_nix_runtime_env(&mut env, Some(root));
         }
         Self {
+            play: crate::launch_policy::SessionPolicies::new(Some(&env)),
             shiraz_root,
             env,
             work_base,
@@ -542,6 +544,15 @@ impl WorkerSpawner for RustWorkerSpawner {
         if self.offline.load(Ordering::Acquire) {
             cmd.env("SHIRAZ_WORKER_NETWORK", "0");
         }
+        let play = self.play.worker(&spec.package, &spec.apk_sha256);
+        cmd.env(
+            shiraz_play_services::POLICY_VAR,
+            if play == shiraz_play_services::Policy::Local {
+                "1"
+            } else {
+                "0"
+            },
+        );
         cmd.env_remove("SHIRAZ_BROKER_FD");
         cmd.env_remove("SHIRAZ_LAUNCHER_APPS");
         cmd.env_remove("SHIRAZ_LAUNCHER_INBOX");
@@ -584,5 +595,66 @@ impl WorkerSpawner for RustWorkerSpawner {
             child,
             cached_status: None,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shiraz_play_services::POLICY_VAR;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixStream;
+
+    #[test]
+    fn child_process_sees_only_its_active_policy() {
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("worker");
+        std::fs::write(&cli,"#!/bin/sh\ncase \"$SHIRAZ_INTERNAL_GOOGLE_SERVICES\" in\n0) exit 10;;\n1) exit 11;;\n*) exit 12;;\nesac\n").unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut spawner = RustWorkerSpawner::new(None, BTreeMap::new(), temp.path().join("logs"))
+            .with_cli_bin(cli);
+        // A stale marker inherited from a parent must be overwritten for every worker.
+        let enabled = BTreeMap::from([(POLICY_VAR.to_owned(), "1".into())]);
+        spawner.env = enabled.clone();
+        let digest = "f".repeat(64);
+        let spawn = |kind: &str, package: &str, sha: &str| {
+            let (_ctrl, ctrl) = UnixStream::pair().unwrap();
+            let (_sess, sess) = UnixStream::pair().unwrap();
+            spawner
+                .spawn(WorkerSpawnSpec {
+                    worker_kind: kind.into(),
+                    worker_module: String::new(),
+                    registry_root: temp.path().to_owned(),
+                    package: package.into(),
+                    apk_sha256: sha.into(),
+                    component: "app.Component".into(),
+                    control_fd: ctrl.into(),
+                    session_fd: sess.into(),
+                    parent_pid: None,
+                    lifetime_fd: None,
+                })
+                .unwrap()
+                .wait_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(spawn("service", "app", &digest), 10);
+        let grant = spawner
+            .play
+            .acquire(
+                "first",
+                "app",
+                &digest,
+                Some(&enabled),
+                &mut BTreeMap::new(),
+            )
+            .unwrap();
+        for kind in ["service", "receiver", "job"] {
+            assert_eq!(spawn(kind, "app", &digest), 11);
+            assert_eq!(spawn(kind, "other", &digest), 10);
+            assert_eq!(spawn(kind, "app", &"e".repeat(64)), 10);
+        }
+        drop(grant);
+        assert_eq!(spawn("receiver", "app", &digest), 10);
     }
 }

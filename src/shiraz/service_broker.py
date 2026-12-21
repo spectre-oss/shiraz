@@ -24,6 +24,7 @@ from .pending_intent_dispatch import PendingIntentDispatch
 from .pending_intent_store import CanceledTokenError, PendingIntentStore
 from .pending_intent_wire import blob as pending_intent_blob
 from .pending_intent_wire import handle as pending_intent_request
+from .play_services import SessionPolicies
 from .service_filter import matches, validate_query
 from .service_start_state import ServiceStartState
 
@@ -55,8 +56,11 @@ class QuiescenceCleanupError(RuntimeError):
 
 
 class ServiceBroker:
-    def __init__(self, registry, *, activity_launcher=None, process_terminator=None):
+    def __init__(
+        self, registry, *, activity_launcher=None, process_terminator=None, google_services=False
+    ):
         self.registry = registry
+        self.launch_policies = SessionPolicies(google_services)
         self.activity_launcher = activity_launcher
         self.process_terminator = process_terminator
         self.lock = threading.RLock()

@@ -18,6 +18,7 @@ from .apk import FormatError, inspect_apk
 from .broker_wire import ipc_pair
 from .launch_settings import normalize_settings
 from .package_registry import PackageRegistry
+from .play_services import POLICY_VAR
 from .process_control import ProcessControl
 from .service_broker import QuiescenceCleanupError, RetirementCleanupError, ServiceBroker
 
@@ -39,7 +40,7 @@ def session_exit_status(result):
 
 
 class HostSession:
-    def __init__(self, registry, library=None):
+    def __init__(self, registry, library=None, *, google_services=False):
         self.library = Path(library).resolve() if library is not None else None
         if self.library is not None and not (self.library / 'apps').is_dir():
             raise FormatError('Host library requires an apps directory')
@@ -48,6 +49,7 @@ class HostSession:
             self.registry,
             activity_launcher=self._admit_activity,
             process_terminator=self._terminate_process,
+            google_services=google_services,
         )
         self.work = ROOT / 'build/host-sessions' / uuid.uuid4().hex
         self.work.mkdir(parents=True, mode=0o700)
@@ -180,6 +182,8 @@ class HostSession:
         requester=None,
         component=None,
         launch_channel=None,
+        *,
+        google_services=None,
     ):
         if launch_channel is not None and (component is None or launch_channel.fileno() < 3):
             raise FormatError('Launch channel requires an explicit activity')
@@ -237,6 +241,7 @@ class HostSession:
                 component=component,
                 launch_channel=launch_channel,
                 _resolved=(identity, apk, report),
+                google_services=google_services,
             )
 
     def _start(
@@ -248,6 +253,7 @@ class HostSession:
         component=None,
         launch_channel=None,
         _resolved=None,
+        google_services=None,
     ):
         """Trusted host API: launch only the exact enrolled content, never a caller-selected classpath."""
         settings = normalize_settings(settings)
@@ -356,6 +362,11 @@ class HostSession:
                     raise FormatError(
                         'Activity process already owned; collect completed launches first'
                     )
+                env[POLICY_VAR] = lease.enter_context(
+                    self.broker.launch_policies.acquire(
+                        package, identity['sha256'], google_services, settings['allow_network']
+                    )
+                )
                 with self.broker.open_session(
                     package, identity['sha256'], process_name=process_name
                 ) as channel:

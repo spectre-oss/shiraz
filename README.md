@@ -211,7 +211,10 @@ object in `$XDG_CONFIG_HOME/shiraz/config.json` (normally
 `~/.config/shiraz/config.json`). Use `false` or remove the key to turn it
 off. A launch flag takes precedence over the file. The same flags work
 with `launch-app`, `run-session` and `serve-session`. Restart an already
-running app to change its mode. The configuration is host-only.
+running app to change its mode. The configuration is host-only. A single-app
+launch applies the setting to new processes for that exact APK until its last
+activity process exits. An unrelated APK in the same daemon gets its own
+choice. A session-wide flag applies to that session.
 
 The [implementation](rust/crates/services/shiraz-play-services/services.json)
 uses [microG GmsCore](https://github.com/microg/GmsCore) as a protocol
@@ -222,8 +225,9 @@ requests use Android permissions and available providers. The bundled fonts
 are available by name from `com.google.android.gms.fonts`. Requests with
 unsatisfied certificate pins fail. Telemetry events are discarded, reporting
 stays off and module availability reflects the embedded feature list.
-There's no Google
-account enrollment, cloud backup, remote push delivery, device attestation
+Account clients see a signed-out profile. Silent sign-in and token requests
+fail explicitly. Cloud messaging registration returns `SERVICE_NOT_AVAILABLE`.
+There's no Google account enrollment, cloud backup, remote push delivery, device attestation
 or Google signing certificate. Clients that require Google's signature
 can reject this implementation. See `play-services status` for current coverage.
 

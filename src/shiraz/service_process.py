@@ -62,6 +62,7 @@ class ServiceProcess:
             work.mkdir(parents=True, mode=0o700)
             self.evidence = work
             env = dict(os.environ, PYTHONPATH=str(ROOT / 'src'))
+            broker.launch_policies.apply_worker(env, service['package'], service['apk_sha256'])
             env.pop('SHIRAZ_BROKER_FD', None)
             env.pop('SHIRAZ_LAUNCHER_APPS', None)
             env.pop('SHIRAZ_LAUNCHER_INBOX', None)

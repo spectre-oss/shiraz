@@ -223,6 +223,11 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
         settings_map.insert("allow_network".into(), Value::Bool(allow_network));
 
         let settings = normalize_settings(Some(&Value::Object(settings_map)))?;
+        // A per-APK opt-in belongs to this launch and its own workers.
+        let mut launch_env = std::collections::BTreeMap::new();
+        if let Some(value) = env.remove(shiraz_play_services::POLICY_VAR) {
+            launch_env.insert(shiraz_play_services::POLICY_VAR.to_owned(), value);
+        }
         let session = HostSession::new(
             &reg_dir,
             HostSessionOptions {
@@ -233,13 +238,14 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
             },
         )?;
         session.enter()?;
-        session.start(
+        session.start_with_env(
             &report.manifest.package,
             Some(&report.apk_sha256),
             Some(settings),
             None,
             None,
             None,
+            Some(&launch_env),
         )?;
         println!("Supervised activity logs: {}", session.work_dir().display());
         let result = session.wait(args.timeout.map(|s| Duration::from_secs(s as u64)))?;

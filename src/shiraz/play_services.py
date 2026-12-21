@@ -4,6 +4,8 @@
 import json
 import os
 import stat
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 from .apk import FormatError
@@ -54,3 +56,48 @@ def google_services_enabled(choice):
     if not isinstance(enabled, bool):
         raise FormatError('Expected boolean enable_google_services')
     return enabled
+
+
+class SessionPolicies:
+    """Track only host-authorized choices for the lifetime of a verified launch."""
+
+    def __init__(self, google_services=False):
+        self._default = google_services is True
+        self._active = {}
+        self._lock = threading.Lock()
+        self._offline = False
+
+    @contextmanager
+    def acquire(self, package, digest, choice, allow_network):
+        key = (package, digest)
+        if choice is not None and type(choice) is not bool:
+            raise FormatError('Expected boolean enable_google_services')
+        with self._lock:
+            enabled, count = self._active.get(key, (self._default, 0))
+            if choice is not None:
+                if count and choice != enabled:
+                    raise PermissionError(
+                        'Close this app before changing its Play services setting'
+                    )
+                enabled = choice
+            self._active[key] = enabled, count + 1
+            # A job can outlive its originating launch. As in the Rust session,
+            # keep later workers offline if an activity required it.
+            if not allow_network:
+                self._offline = True
+        try:
+            yield '1' if enabled else '0'
+        finally:
+            with self._lock:
+                enabled, count = self._active[key]
+                if count == 1:
+                    del self._active[key]
+                else:
+                    self._active[key] = enabled, count - 1
+
+    def apply_worker(self, env, package, digest):
+        with self._lock:
+            enabled, _ = self._active.get((package, digest), (self._default, 0))
+            env[POLICY_VAR] = '1' if enabled else '0'
+            if self._offline:
+                env['SHIRAZ_WORKER_NETWORK'] = '0'

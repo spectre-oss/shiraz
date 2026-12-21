@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from shiraz import cli, spectre_daemon
 from shiraz.apk import FormatError
-from shiraz.play_services import POLICY_VAR, google_services_enabled
+from shiraz.play_services import POLICY_VAR, SessionPolicies, google_services_enabled
 
 
 class PlayServicesPolicyTest(unittest.TestCase):
@@ -77,6 +77,18 @@ class PlayServicesPolicyTest(unittest.TestCase):
                 )
         self.assertEqual(seen, [('0', True), ('1', True), ('0', False), ('1', False), ('0', True)])
         self.assertEqual(os.environ[POLICY_VAR], '1')
+
+    def test_explicit_disable_and_offline_policy_govern_workers(self):
+        policies = SessionPolicies(True)
+        with policies.acquire('app', 'digest', False, False) as marker:
+            self.assertEqual(marker, '0')
+            with self.assertRaises(PermissionError), policies.acquire('app', 'digest', True, True):
+                self.fail('conflicting live choices')
+            env = {}
+            policies.apply_worker(env, 'app', 'digest')
+            self.assertEqual(env, {POLICY_VAR: '0', 'SHIRAZ_WORKER_NETWORK': '0'})
+        policies.apply_worker(env, 'app', 'digest')
+        self.assertEqual(env, {POLICY_VAR: '1', 'SHIRAZ_WORKER_NETWORK': '0'})
 
     def test_daemon_preserves_unspecified_choice(self):
         with (

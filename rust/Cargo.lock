@@ -3323,6 +3323,7 @@ dependencies = [
  "shiraz-broker",
  "shiraz-desktop",
  "shiraz-platform",
+ "shiraz-play-services",
  "shiraz-registry",
  "shiraz-sandbox",
  "shiraz-types",

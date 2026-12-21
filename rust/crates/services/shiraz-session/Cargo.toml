@@ -19,6 +19,7 @@ shiraz-art.workspace = true
 shiraz-broker.workspace = true
 shiraz-desktop.workspace = true
 shiraz-platform.workspace = true
+shiraz-play-services.workspace = true
 shiraz-registry.workspace = true
 shiraz-sandbox.workspace = true
 shiraz-types.workspace = true

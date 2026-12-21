@@ -875,6 +875,7 @@ class ShirazDaemon:
                 os.environ['SHIRAZ_FAST_INSPECT'] = '1'
                 try:
                     import hashlib
+
                     from .architecture import native_abi
                     from .manifest_flags import normalize as normalize_manifest_flags
                     from .native_payload import extract_native
@@ -1049,11 +1050,10 @@ class ShirazDaemon:
             if is_darwin
             else self._resolve_wayland_display(str(req.get('wayland_display') or '') or None)
         )
-        from .play_services import POLICY_VAR, google_services_enabled
+        from .play_services import google_services_enabled
 
         local_play = google_services_enabled(req.get('enable_google_services'))
         launch_env = {
-            POLICY_VAR: '1' if local_play else '0',
             'SHIRAZ_ART_MODE': 'interpreter' if is_darwin else 'jit',
             'SHIRAZ_AOT_DIR': str(self.aot_root) if (self.aot_enabled and not is_darwin) else '',
             'SHIRAZ_CHECK_JNI': '0',
@@ -1101,7 +1101,7 @@ class ShirazDaemon:
                     settings['snapshot'] = str(snapshot)
                 if timeout is not None:
                     settings['timeout'] = int(timeout)
-                proc = self.session.start(package, settings=settings)
+                proc = self.session.start(package, settings=settings, google_services=local_play)
             finally:
                 for k, old_v in saved_env.items():
                     if old_v is None:

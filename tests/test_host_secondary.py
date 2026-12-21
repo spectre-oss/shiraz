@@ -10,6 +10,7 @@ import test_package_registry as fixtures
 
 from shiraz.apk import FormatError
 from shiraz.host_session import HostSession, session_exit_status
+from shiraz.play_services import POLICY_VAR
 from shiraz.service_broker import Identity
 
 
@@ -92,6 +93,29 @@ class HostSecondaryTests(unittest.TestCase):
             requester=dict(package='test.app', launch_id=self.host.launch_ids[source]),
             component=self.helper['name'],
         )
+
+    def test_launch_choice_only_follows_same_apk_and_expires_at_last_process(self):
+        primary = self.host.start('test.app', google_services=True)
+        helper = self.start_helper(primary)
+        self.assertEqual(
+            [call.kwargs['env'][POLICY_VAR] for call in self.spawn.call_args_list], ['1', '1']
+        )
+
+        def worker(package='test.app', sha=self.enrolled['apk_sha256']):
+            env = {POLICY_VAR: '1'}
+            self.host.broker.launch_policies.apply_worker(env, package, sha)
+            self.assertNotIn('SHIRAZ_WORKER_NETWORK', env)
+            return env[POLICY_VAR]
+
+        self.assertEqual(worker(), '1')
+        self.assertEqual(worker('other.app'), '0')
+        self.assertEqual(worker(sha='f' * 64), '0')
+        primary.finish()
+        self.host._join_reaper(primary)
+        self.assertEqual(worker(), '1')
+        helper.finish()
+        self.host._join_reaper(helper)
+        self.assertEqual(worker(), '0')
 
     def test_completion_keeps_requested_kill_reason_through_collection(self):
         process = self.host.start('test.app')

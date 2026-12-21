@@ -136,6 +136,7 @@ impl HostState {
 }
 
 struct HeldResources {
+    _play: crate::launch_policy::LaunchPolicy,
     _leases: Vec<PackageLease>,
     _session_guard: Option<PackageSessionGuard>,
     _control_host_cleanup: Option<StdUnixStream>,
@@ -157,6 +158,7 @@ pub struct HostSessionInner {
     registry: PackageRegistry,
     broker: ServiceBroker,
     workers_offline: Arc<AtomicBool>,
+    play: crate::launch_policy::SessionPolicies,
     library: Option<PathBuf>,
     shiraz_root: Option<PathBuf>,
     host_dir: Option<PathBuf>,
@@ -243,6 +245,7 @@ impl HostSession {
         let slot_for_term = Arc::clone(&inner_slot);
 
         let workers_offline = Arc::new(AtomicBool::new(false));
+        let play = crate::launch_policy::SessionPolicies::new(opts.env_overlay.as_ref());
         let broker_spawner: Arc<dyn shiraz_broker::services::WorkerSpawner> =
             opts.worker_spawner.unwrap_or_else(|| {
                 let mut spawner_env = opts.env_overlay.clone().unwrap_or_else(current_env);
@@ -255,6 +258,7 @@ impl HostSession {
                     work.join("workers"),
                 );
                 spawner.offline = Arc::clone(&workers_offline);
+                spawner.play = play.clone();
                 Arc::new(spawner)
             });
 
@@ -301,6 +305,7 @@ impl HostSession {
             registry,
             broker,
             workers_offline,
+            play,
             library,
             shiraz_root: opts.shiraz_root,
             host_dir: opts.host_dir,
@@ -1111,6 +1116,9 @@ impl HostSessionInner {
                 ));
             }
 
+            let play =
+                self.play
+                    .acquire(&launch_id, package, &identity.sha256, env_overlay, &mut env)?;
             let broker_stream =
                 self.broker
                     .open_session(package, &identity.sha256, None, Some(&process_name))?;
@@ -1287,6 +1295,7 @@ impl HostSessionInner {
                     handle,
                     ctrl,
                     HeldResources {
+                        _play: play,
                         _leases: leases,
                         _session_guard: Some(prep.session),
                         _control_host_cleanup: None,
@@ -1332,6 +1341,7 @@ impl HostSessionInner {
                     handle,
                     ProcessController::from_worker(proc_ctrl),
                     HeldResources {
+                        _play: play,
                         _leases: leases,
                         _session_guard: None,
                         _control_host_cleanup: control_host_dup,

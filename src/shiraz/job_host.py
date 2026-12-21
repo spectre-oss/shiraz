@@ -41,7 +41,7 @@ def ownership(registry, *, supervisor=False):
         os.close(descriptor)  # Never unlink: contenders must use the same inode.
 
 
-def serve(root, output, *, parent_pid=None):
+def serve(root, output, *, parent_pid=None, google_services=False):
     if parent_pid is not None and (type(parent_pid) is not int or parent_pid <= 1):
         raise ValueError('Invalid job supervisor PID')
     registry = PackageRegistry(root)
@@ -51,7 +51,7 @@ def serve(root, output, *, parent_pid=None):
         try:
             for signum in (signal.SIGTERM, signal.SIGINT):
                 previous[signum] = signal.signal(signum, lambda *_: stop.set())
-            with ServiceBroker(registry) as broker:
+            with ServiceBroker(registry, google_services=google_services) as broker:
                 scheduler = broker.start_job_scheduler()
                 print(
                     json.dumps(dict(event='ready', service='jobs', pid=os.getpid())),
