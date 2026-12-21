@@ -44,7 +44,7 @@ final class ServiceProvider extends ContentProvider {
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) {
         if (PlayFonts.AUTHORITY.equals(authority)) return PlayFonts.query(projection, args);
         if (CHIMERA.equals(authority)) {
-            return new MatrixCursor(new String[]{"version", "moduleId", "modulePath"});
+            return ModuleSpec.query(uri);
         }
         return new MatrixCursor(new String[]{"key", "value"});
     }

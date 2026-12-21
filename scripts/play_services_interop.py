@@ -14,7 +14,22 @@ REVISION = "998388eba3cc2e09deae4a5387c962e3fc6770e4"
 INTERFACES = {
     "ads-identifier": ["ads/identifier/internal/IAdvertisingIdService"],
     "api": ["checkin/internal/ICheckinService"],
-    "basement": ["common/internal/IGmsServiceBroker", "common/internal/IGmsCallbacks"],
+    "basement": [
+        "common/internal/IGmsServiceBroker",
+        "common/internal/IGmsCallbacks",
+        "dynamic/IObjectWrapper",
+        "dynamite/IDynamiteLoader",
+    ],
+    "measurement-base": [
+        f"measurement/api/internal/{name}"
+        for name in (
+            "IAppMeasurementDynamiteService",
+            "IBundleReceiver",
+            "IEventHandlerProxy",
+            "IStringProvider",
+            "IDynamiteUploadBatchesCallback",
+        )
+    ],
     "base": [
         "common/internal/service/ICommonService",
         "common/internal/service/ICommonCallbacks",
@@ -52,6 +67,10 @@ def extract_parcelables(extract, source, generated):
         ],
         "appset": ["appset/AppSetIdRequestParams", "appset/AppSetInfoParcel"],
         "base": ["common/data/DataHolder"],
+        "measurement-base": [
+            "measurement/api/internal/InitializationParams",
+            "measurement/api/internal/ScionActivityInfo",
+        ],
         "auth-blockstore": [
             f"auth/blockstore/{name}"
             for name in (
@@ -98,6 +117,7 @@ def extract_parcelables(extract, source, generated):
         f"{BASE}/common/api/Result",
         f"{BASE}/common/api/CommonStatusCodes",
         f"{BASE}/common/Feature",
+        f"{BASE}/dynamic/ObjectWrapper",
         f"{BASE}/common/internal/safeparcel/AbstractSafeParcelable",
         f"{BASE}/common/internal/safeparcel/SafeParcelReader",
         f"{BASE}/common/internal/safeparcel/SafeParcelWriter",
@@ -112,7 +132,7 @@ def extract_parcelables(extract, source, generated):
         "package com.google.android.gms.common; public final class BuildConfig {"
         "public static final int VERSION_CODE = 252432000; }\n"
     )
-    for name in ("NonNull", "Keep"):
+    for name in ("NonNull", "Nullable", "Keep"):
         (generated / f"{name}.java").write_text(
             f"package androidx.annotation; public @interface {name} {{}}\n"
         )
@@ -219,20 +239,18 @@ def main():
         source = Path(work) / "src"
         generated = Path(work) / "gen"
         generated.mkdir()
-        for package, name in (("os", "Bundle"), ("accounts", "Account")):
-            path = source / f"android/{package}/{name}.aidl"
-            path.parent.mkdir(parents=True)
-            path.write_text(f"package android.{package}; parcelable {name};\n")
         license_path = BASE + "/oss/licenses/License"
         module = "play-services-oss-licenses/src/main"
         extract(f"{module}/aidl/{license_path}.aidl", source / (license_path + ".aidl"))
         extract(f"{module}/java/{license_path}.java", generated / "License.java")
         extract_parcelables(extract, source, generated)
         interfaces = extract_wearable(args, extract, source, generated)
-        # Wearable uses these SDK types without imports. Declare them as
+        # Some contracts use these SDK types without imports. Declare them as
         # preprocessed framework types, as an Android SDK build would.
         framework = source / "framework.aidl"
         framework.write_text(
+            "parcelable android.os.Bundle;\nparcelable android.content.Intent;\n"
+            "parcelable android.accounts.Account;\n"
             "parcelable android.net.Uri;\nparcelable android.os.ParcelFileDescriptor;\n"
         )
         for module, types in INTERFACES.items():

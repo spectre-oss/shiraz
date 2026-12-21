@@ -242,6 +242,14 @@ named broker action from the pinned microG registry. A disabled action
 returns an error and no service handle. The JSON status includes those
 actions under `catalog.disabled`.
 
+The local Dynamite loader exposes only embedded module entry points. It
+has no APK path or private files to share. Clients can query its module
+versions through `com.google.android.gms.chimera`. The measurement module
+keeps analytics and data collection disabled even when an SDK requests
+them, returns no instance or session ID, and discards events without an
+upload. See `play-services status --json` under `catalog.modules` for the
+supported versions and classes.
+
 To check Binder interoperability offline, provide a local microG Git checkout
 containing the [pinned revision](https://github.com/microg/GmsCore/tree/998388eba3cc2e09deae4a5387c962e3fc6770e4),
 Android's AIDL compiler and Kotlin's JVM compiler. Run

@@ -25,6 +25,17 @@ def service_catalog(path):
     )
     rows = []
     providers = ','.join(map(json.dumps, catalog['providers']))
+    modules = []
+    for module_id, module in catalog['modules'].items():
+        classes = module['classes']
+        if not classes or not all(c.isascii() and c.isalnum() for c in classes.values()):
+            raise ValueError(f'Invalid local module entry for {module_id}')
+        entries = ','.join(map(json.dumps, classes))
+        targets = ','.join(f'{name}.class' for name in classes.values())
+        modules.append(
+            f'new ModuleSpec({json.dumps(module_id)}, {int(module["version"])}, '
+            f'new String[]{{{entries}}}, new Class<?>[]{{{targets}}})'
+        )
     seen = set()
     for service in catalog['services']:
         if 'id' in service:
@@ -52,6 +63,7 @@ def service_catalog(path):
         f'static final int PROTOCOL = {int(catalog["protocol_version"])};\n'
         f'static final String PACKAGE = {json.dumps(catalog["package"])};\n'
         f'static final String[] AUTHORITIES = {{{providers}}};\n'
+        'static final ModuleSpec[] MODULES = {\n' + ',\n'.join(modules) + '\n};\n'
         'static final ServiceSpec[] SERVICES = {\n' + ',\n'.join(rows) + '\n};\n}\n'
     )
 

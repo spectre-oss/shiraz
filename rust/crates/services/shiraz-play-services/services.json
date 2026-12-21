@@ -2,10 +2,19 @@
   "package": "com.google.android.gms",
   "protocol_version": 252432000,
   "providers": {
-    "com.google.android.gms.chimera": "Resolves supported service intents locally. No remote code loading.",
+    "com.google.android.gms.chimera": "Local service intents and embedded module versions. No remote code loading.",
     "com.google.android.gsf.gservices": "Empty read-only settings. Applications keep their defaults.",
     "com.google.android.gms.phenotype": "Read-only default experiment flags.",
     "com.google.android.gms.fonts": "Bundled Roboto, Noto and Droid fonts. No font downloads."
+  },
+  "modules": {
+    "com.google.android.gms.measurement.dynamite": {
+      "version": 186,
+      "classes": {
+        "com.google.android.gms.measurement.internal.AppMeasurementDynamiteService": "MeasurementModule"
+      },
+      "description": "Analytics collection stays off. No event log, instance identifier, tracking or upload."
+    }
   },
   "services": [
     {

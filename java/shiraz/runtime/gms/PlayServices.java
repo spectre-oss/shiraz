@@ -53,6 +53,15 @@ public final class PlayServices {
         return PACKAGE.equals(intent.getPackage()) || component != null && PACKAGE.equals(component.getPackageName());
     }
 
+    public static Context packageContext(Context caller, int flags) throws PackageManager.NameNotFoundException {
+        if (!available(caller)) throw new PackageManager.NameNotFoundException(PACKAGE);
+        boolean code = (flags & Context.CONTEXT_INCLUDE_CODE) != 0;
+        if (code && (flags & Context.CONTEXT_IGNORE_SECURITY) == 0) {
+            throw new SecurityException("Play services uses a distinct application identity");
+        }
+        return new PlayPackageContext(caller, code, null);
+    }
+
     public static ApplicationInfo application(int flags) {
         ApplicationInfo info = new ApplicationInfo();
         info.name = info.packageName = info.processName = PACKAGE;

@@ -4,6 +4,9 @@ package shiraz.runtime.gms;
 import static shiraz.runtime.gms.PlayServicesSmoke.*;
 
 import android.accounts.Account;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
 import android.content.IntentFilter;
 import android.net.Uri;
 import android.os.Bundle;
@@ -25,6 +28,10 @@ import com.google.android.gms.auth.blockstore.internal.IRetrieveBytesCallback;
 import com.google.android.gms.auth.blockstore.internal.ISetBlockstoreDataCallback;
 import com.google.android.gms.auth.blockstore.internal.IStoreBytesCallback;
 import com.google.android.gms.common.Feature;
+import com.google.android.gms.dynamic.IObjectWrapper;
+import com.google.android.gms.dynamic.ObjectWrapper;
+import com.google.android.gms.dynamite.IDynamiteLoader;
+import com.google.android.gms.measurement.api.internal.*;
 import com.google.android.gms.common.data.DataHolder;
 import com.google.android.gms.wearable.internal.*;
 import org.microg.gms.wearable.BaseWearableCallbacks;
@@ -315,6 +322,80 @@ public final class PlayMicrogSmoke {
         }
     }
 
+    private static void modules(Client app) throws Exception {
+        String name = GMS + ".measurement.dynamite";
+        Context remote = app.createPackageContext(GMS, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
+        Class<?> entry = remote.getClassLoader().loadClass(GMS + ".chimera.container.DynamiteLoaderImpl");
+        IDynamiteLoader loader = IDynamiteLoader.Stub.asInterface((IBinder) entry.newInstance());
+        IObjectWrapper client = ObjectWrapper.wrap(app);
+        int version = loader.getModuleVersion(client, name);
+        check(loader.getIDynamiteLoaderVersion() == 2 && version == 186, "Dynamite version");
+        check(loader.getModuleVersion2(client, name, true) == version
+                && loader.getModuleVersionV2(client, name, false) == version, "version probes");
+        check(loader.getModuleVersionV2(client, "unknown", true) == 0, "unknown module");
+        check(loader.createModuleContextV2(client, name, version + 1) == null, "unsupported module version");
+        check(ObjectWrapper.unwrap(loader.createModuleContext(client, name, version)) instanceof Context, "legacy loader");
+        IObjectWrapper probe = loader.getModuleVersionV3(client, name, false, 1L);
+        try (Cursor cursor = (Cursor) ObjectWrapper.unwrap(probe)) {
+            check(cursor.moveToFirst() && cursor.getInt(0) == version && name.equals(cursor.getString(1)), "v3 probe");
+            check(ObjectWrapper.unwrap(loader.createModuleContextV3(client, name, version, probe)) instanceof Context, "v3 loader");
+        }
+        Context module = (Context) ObjectWrapper.unwrap(loader.createModuleContextV2(client, name, version));
+        IBinder service = (IBinder) module.getClassLoader().loadClass(
+                GMS + ".measurement.internal.AppMeasurementDynamiteService").newInstance();
+        IAppMeasurementDynamiteService api = IAppMeasurementDynamiteService.Stub.asInterface(service);
+        class Receiver extends IBundleReceiver.Stub {
+            int calls;
+            Bundle last;
+            @Override public void onBundle(Bundle bundle) { calls++; last = bundle; }
+        }
+        Receiver callback = new Receiver();
+        InitializationParams params = new InitializationParams();
+        api.initialize(client, params, 0L);
+        api.setDataCollectionEnabled(true);
+        api.setMeasurementEnabled(true, 1L);
+        api.isDataCollectionEnabled(callback);
+        check(callback.calls == 1 && !callback.last.getBoolean("r", true), "telemetry cannot be enabled");
+        api.setUserId("never-kept", 1L);
+        api.setUserProperty("app", "key", ObjectWrapper.wrap("discarded value"), false, 1L);
+        api.getUserProperties("app", null, true, callback);
+        check(callback.calls == 2 && callback.last.isEmpty(), "user property retained");
+        api.getAppInstanceId(callback);
+        check(callback.calls == 3 && callback.last == null, "tracking ID");
+        api.getSessionId(callback);
+        check(callback.calls == 4 && callback.last == null, "session ID");
+        api.logEventAndBundle("app", "sample", new Bundle(), callback, 1L);
+        check(callback.calls == 5 && callback.last.getByteArray("r").length == 0, "event payload returned");
+        api.onActivitySaveInstanceStateByScionActivityInfo(new ScionActivityInfo(1, "test", new Intent("test")), callback, 1L);
+        check(callback.calls == 6 && callback.last.isEmpty(), "lifecycle storage");
+        api.generateEventId(callback);
+        long first = callback.last.getLong("r");
+        api.generateEventId(callback);
+        check(callback.calls == 8 && callback.last.getLong("r") != first, "duplicate event number");
+        // Check each argument layout using the upstream proxy on both VMs.
+        int methods = 0;
+        for (java.lang.reflect.Method method : IAppMeasurementDynamiteService.class.getDeclaredMethods()) {
+            Class<?>[] types = method.getParameterTypes();
+            Object[] values = new Object[types.length];
+            for (int i = 0; i < types.length; i++) {
+                if (types[i] == IBundleReceiver.class) values[i] = callback;
+                else if (types[i] == IObjectWrapper.class) values[i] = client;
+                else if (types[i] == int.class) values[i] = 0;
+                else if (types[i] == long.class) values[i] = 1L;
+                else if (types[i] == boolean.class) values[i] = true;
+                else if (types[i] == String.class) values[i] = "test";
+                else if (types[i] == Bundle.class) values[i] = new Bundle();
+                else if (types[i] == InitializationParams.class) values[i] = params;
+                else if (types[i] == ScionActivityInfo.class) values[i] = new ScionActivityInfo(2, "test", null);
+                else if (types[i] == Intent.class) values[i] = new Intent("test");
+                else if (types[i] == java.util.Map.class) values[i] = new java.util.HashMap<String,Object>();
+            }
+            method.invoke(api, values);
+            methods++;
+        }
+        check(methods == 58, "measurement method count " + methods);
+    }
+
     private static void wear(Client app) throws Exception {
         try (Link link = new Link(app, GMS + ".wearable.BIND")) {
             IWearableService remote = IWearableService.Stub.asInterface(connectOriginal(link.await(), 14));
@@ -419,6 +500,7 @@ public final class PlayMicrogSmoke {
         try (Client app = new LocationServicesSmoke.App(dir, false)) {
             broker(app);
             legacy(app);
+            modules(app);
             clients(app);
             identifiersAndStorage(app);
             wear(app);

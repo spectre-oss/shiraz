@@ -100,8 +100,10 @@ def run(locale, toast_mode='show', teardown=False, preference_mode=''):
         raise SystemExit('Fixture did not exit successfully through ART')
     stdout = (work / 'stdout.log').read_text()
     play_marker = 'SHIRAZ_FIXTURE_PLAY_ON_OK' if play else 'SHIRAZ_FIXTURE_PLAY_OFF_OK'
-    if play_marker not in stdout.splitlines():
-        raise SystemExit('Missing Play services marker ' + play_marker)
+    module_marker = 'SHIRAZ_FIXTURE_MODULE_LOCAL_OK' if play else 'SHIRAZ_FIXTURE_MODULE_OFF_OK'
+    for marker in (play_marker, module_marker):
+        if marker not in stdout.splitlines():
+            raise SystemExit('Missing Play services marker ' + marker)
     for marker in ('SHIRAZ_FIXTURE_LINGERING_WORKER_STARTED', 'SHIRAZ_RUNTIME_CLEANUP_COMPLETE'):
         if marker not in stdout.splitlines():
             raise SystemExit('Missing process-shutdown marker: ' + marker)

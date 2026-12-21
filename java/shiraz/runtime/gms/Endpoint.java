@@ -15,6 +15,12 @@ abstract class Endpoint extends Binder implements AutoCloseable {
     final ServiceSpec spec;
     private volatile boolean closed;
 
+    /** In-process Dynamite objects have no bound Android service. */
+    Endpoint(String descriptor) {
+        this(null, null, descriptor);
+        if (!PlayServices.enabled()) throw new SecurityException("Local Play services are disabled");
+    }
+
     Endpoint(Context context, ServiceSpec spec, String descriptor) {
         this.context = context;
         this.spec = spec;

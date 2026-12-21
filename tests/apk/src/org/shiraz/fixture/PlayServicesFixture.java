@@ -41,6 +41,7 @@ final class PlayServicesFixture implements ServiceConnection {
         if ((manager.resolveContentProvider(PACKAGE + ".chimera", 0) != null) != enabled) {
             throw new AssertionError("provider discovery");
         }
+        checkModule(app, enabled);
         int id = app.getResources().getIdentifier("shiraz_local_provider", "font", app.getPackageName());
         if (id == 0) throw new AssertionError("test font resource not packaged");
         try {
@@ -65,6 +66,48 @@ final class PlayServicesFixture implements ServiceConnection {
             app.unbindService(connection);
             System.out.println("SHIRAZ_FIXTURE_PLAY_OFF_OK");
         }
+    }
+
+    private static final class Wrapper extends android.os.Binder {
+        private final Context value;
+        Wrapper(Context context) {
+            value = context;
+            attachInterface(null, PACKAGE + ".dynamic.IObjectWrapper");
+        }
+    }
+
+    private static void checkModule(Context app, boolean enabled) {
+        try {
+            Context remote = app.createPackageContext(PACKAGE,
+                    Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
+            if (!enabled || !remote.isRestricted()) throw new AssertionError("package context exposed");
+            try {
+                remote.getFilesDir();
+                throw new AssertionError("shared files");
+            } catch (SecurityException expected) { }
+            String name = PACKAGE + ".measurement.dynamite";
+            try (android.database.Cursor cursor = app.getContentResolver().query(
+                    android.net.Uri.parse("content://" + PACKAGE + ".chimera/api/" + name), null, null, null, null)) {
+                if (cursor == null || !cursor.moveToFirst() || cursor.getInt(0) != 186 || !cursor.isNull(2)) {
+                    throw new AssertionError("module version or path");
+                }
+            }
+            IBinder loader = (IBinder) remote.getClassLoader().loadClass(
+                    PACKAGE + ".chimera.container.DynamiteLoaderImpl").newInstance();
+            Parcel request = Parcel.obtain(), reply = Parcel.obtain();
+            try {
+                request.writeInterfaceToken(PACKAGE + ".dynamite.IDynamiteLoader");
+                request.writeStrongBinder(new Wrapper(app));
+                request.writeString(name);
+                request.writeInt(1);
+                if (!loader.transact(5, request, reply, 0)) throw new AssertionError("no local module loader");
+                reply.readException();
+                if (reply.readInt() != 186) throw new AssertionError("module unavailable");
+            } finally { request.recycle(); reply.recycle(); }
+        } catch (PackageManager.NameNotFoundException missing) {
+            if (enabled) throw new AssertionError(missing);
+        } catch (Exception error) { throw new AssertionError(error); }
+        System.out.println("SHIRAZ_FIXTURE_MODULE_" + (enabled ? "LOCAL" : "OFF") + "_OK");
     }
 
     // Positive control for network traces. Shiraz's policy must not disable

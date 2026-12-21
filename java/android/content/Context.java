@@ -143,6 +143,9 @@ public abstract class Context {
     public Context createCredentialProtectedStorageContext() { throw new UnsupportedOperationException("Protected storage unavailable"); }
     public Context createPackageContext(String packageName, int flags) throws PackageManager.NameNotFoundException {
         if (getPackageName().equals(packageName)) return this;
+        if (shiraz.runtime.gms.PlayServices.PACKAGE.equals(packageName)) {
+            return shiraz.runtime.gms.PlayServices.packageContext(this, flags);
+        }
         throw new PackageManager.NameNotFoundException(packageName);
     }
     public boolean deleteFile(String name) { return getFileStreamPath(name).delete(); }

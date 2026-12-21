@@ -269,7 +269,108 @@ public final class PlayServicesSmoke {
         }
     }
 
+    static void packageContext(Client client, boolean enabled) throws Exception {
+        try {
+            Context metadata = client.createPackageContext(GMS, 0);
+            check(enabled && metadata.isRestricted() && GMS.equals(metadata.getPackageName()), "package context");
+            check(metadata.getApplicationInfo().sourceDir == null && metadata.fileList().length == 0,
+                    "unexpected package files");
+            try {
+                metadata.getSharedPreferences("private", 0);
+                throw new AssertionError("exposed shared preferences");
+            } catch (SecurityException expected) { }
+            try {
+                metadata.openFileInput("private");
+                throw new AssertionError("exposed package storage");
+            } catch (SecurityException expected) { }
+            try {
+                metadata.getClassLoader().loadClass(DynamiteLoader.ENTRY);
+                throw new AssertionError("metadata context can load code");
+            } catch (ClassNotFoundException expected) { }
+            try {
+                client.createPackageContext(GMS, Context.CONTEXT_INCLUDE_CODE);
+                throw new AssertionError("code without explicit flag");
+            } catch (SecurityException expected) { }
+        } catch (PackageManager.NameNotFoundException missing) {
+            if (enabled) throw missing;
+            try {
+                new DynamiteLoader();
+                throw new AssertionError("loader while disabled");
+            } catch (SecurityException expected) { }
+            return;
+        }
+        Context context = client.createPackageContext(GMS, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
+        ClassLoader loader = context.getClassLoader();
+        for (String invalid : new String[]{GMS + ".googlecertificates", "shiraz.runtime.HostPreferences",
+                "file:///tmp/module", "com.google.android.gms.measurement.internal.AppMeasurementDynamiteService"}) {
+            try {
+                loader.loadClass(invalid);
+                throw new AssertionError("foreign class loaded " + invalid);
+            } catch (ClassNotFoundException expected) { }
+        }
+        IBinder service = (IBinder) loader.loadClass(DynamiteLoader.ENTRY).newInstance();
+        String name = GMS + ".measurement.dynamite";
+        try (Call call = new Call(service)) {
+            call.data.writeStrongBinder(new Binder());
+            call.data.writeString(name);
+            call.send(1);
+            throw new AssertionError("untyped wrapper");
+        } catch (IllegalArgumentException expected) { }
+        for (String path : new String[]{"api/", "api_force_staging/"}) {
+            for (String module : new String[]{name, "missing"}) {
+                android.net.Uri uri = android.net.Uri.parse("content://" + CHIMERA + "/" + path + module);
+                try (android.database.Cursor cursor = client.getContentResolver().query(uri, null, null, null, null)) {
+                    check(cursor.moveToFirst() && cursor.getInt(0) == (module.equals(name) ? 186 : 0), "version");
+                    check(cursor.isNull(2) && cursor.getInt(4) == 1, "no remote paths");
+                    try (Call call = new Call(service)) {
+                        call.data.writeStrongBinder(new LocalObject(client));
+                        call.data.writeString(name);
+                        call.data.writeInt(1);
+                        call.data.writeStrongBinder(new LocalObject(cursor));
+                        Context target = LocalObject.unwrap(call.send(8).readStrongBinder(), Context.class);
+                        check((target != null) == module.equals(name), "cursor mismatch");
+                        if (target != null) measurement(target, client);
+                    }
+                }
+            }
+        }
+        check(client.dir.list().length == 0, "module wrote files");
+    }
+
+    static void measurement(Context module, Client client) throws Exception {
+        String api = GMS + ".measurement.api.internal.";
+        String entry = GMS + ".measurement.internal.AppMeasurementDynamiteService";
+        IBinder binder = (IBinder) module.getClassLoader().loadClass(entry).newInstance();
+        check((api + "IAppMeasurementDynamiteService").equals(binder.getInterfaceDescriptor()), "measurement interface");
+        try (Call call = new Call(binder)) {
+            call.data.writeStrongBinder(new LocalObject(client));
+            call.data.writeInt(0);
+            call.data.writeLong(1L);
+            call.send(1);
+        }
+        Sink receiver = new Sink(api + "IBundleReceiver") {
+            @Override void accept(int code, Parcel p) {
+                check(code == 1, "callback");
+                Bundle result = p.readBundle();
+                if (calls == 1) check(!result.getBoolean("r", true), "collection active");
+                else check(result == null, "identifier returned");
+            }
+        };
+        try (Call call = new Call(binder)) {
+            call.data.writeInt(1);
+            call.send(39);
+        }
+        for (int code : new int[]{40, 19, 20, 46}) {
+            try (Call call = new Call(binder)) {
+                call.data.writeStrongBinder(receiver);
+                call.send(code);
+            }
+        }
+        check(receiver.calls == 4, "analytics client left waiting");
+    }
+
     static void discovery(Client client, boolean enabled) throws Exception {
+        packageContext(client, enabled);
         PackageManager manager = client.manager;
         Intent launch = new Intent(APP_SET).setPackage(GMS);
         ResolveInfo result = manager.resolveService(launch, 0);

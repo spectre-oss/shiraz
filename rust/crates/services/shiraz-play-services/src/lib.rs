@@ -33,10 +33,19 @@ pub struct Service {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct Module {
+    pub version: u32,
+    pub classes: BTreeMap<String, String>,
+    pub description: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Catalog {
     pub package: String,
     pub protocol_version: u32,
     pub providers: BTreeMap<String, String>,
+    pub modules: BTreeMap<String, Module>,
     pub services: Vec<Service>,
     /// Recognized microG broker actions with no local endpoint. The guest
     /// receives ConnectionResult.API_DISABLED and no binder for these IDs.
@@ -256,6 +265,18 @@ mod tests {
             for action in disabled {
                 assert!(actions.insert(action));
                 assert!(Policy::Local.resolve_service(&c.package, action).is_none());
+            }
+        }
+        for (name, module) in &c.modules {
+            assert!(name.starts_with("com.google."));
+            assert!(!module.classes.is_empty());
+            assert!((1..=i32::MAX as u32).contains(&module.version));
+            for (entry, local_class) in &module.classes {
+                assert!(entry.starts_with("com.google."));
+                assert!(
+                    !local_class.is_empty()
+                        && local_class.chars().all(|c| c.is_ascii_alphanumeric())
+                );
             }
         }
         // All broker IDs with at least one action in the pinned reference.

@@ -98,6 +98,10 @@ pub fn cmd_play_services(args: PlayServicesArgs) -> CliResult<i32> {
                 for (authority, description) in &info.providers {
                     println!("  {authority} · {description}");
                 }
+                println!("Embedded modules");
+                for (module, entry) in &info.modules {
+                    println!("  {module} v{} · {}", entry.version, entry.description);
+                }
                 println!("Unavailable");
                 println!(
                     "  {} broker IDs explicitly return API_DISABLED. See --json for the action names.",
