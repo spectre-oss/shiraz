@@ -9,6 +9,90 @@
   },
   "services": [
     {
+      "name": "SignIn",
+      "id": 44,
+      "actions": ["com.google.android.gms.signin.service.START"],
+      "descriptor": "com.google.android.gms.signin.internal.ISignInService",
+      "description": "Signed-out session, account resolution and local sign-out. No Google accounts."
+    },
+    {
+      "name": "GoogleSignIn",
+      "id": 91,
+      "actions": ["com.google.android.gms.auth.api.signin.service.START"],
+      "descriptor": "com.google.android.gms.auth.api.signin.internal.ISignInService",
+      "description": "Returns sign-in required for silent sign-in. No access tokens or account revocation."
+    },
+    {
+      "name": "IdentitySignIn",
+      "id": 212,
+      "actions": ["com.google.android.gms.auth.api.identity.service.signin.START"],
+      "descriptor": "com.google.android.gms.auth.api.identity.internal.ISignInService",
+      "features": {"auth_api_credentials_sign_out": 2},
+      "description": "Local sign-out. No account or phone number hints."
+    },
+    {
+      "name": "Authorization",
+      "id": 219,
+      "actions": ["com.google.android.gms.auth.api.identity.service.authorization.START"],
+      "descriptor": "com.google.android.gms.auth.api.identity.internal.IAuthorizationService",
+      "description": "Returns sign-in required without sending authorization requests."
+    },
+    {
+      "name": "Credentials",
+      "id": 68,
+      "actions": ["com.google.android.gms.auth.api.credentials.service.START"],
+      "descriptor": "com.google.android.gms.auth.api.credentials.internal.ICredentialsService",
+      "description": "Local password generation. No password collection or remote autofill."
+    },
+    {
+      "name": "AuthProxy",
+      "id": 16,
+      "actions": ["com.google.android.gms.auth.service.START"],
+      "descriptor": "com.google.android.gms.auth.api.internal.IAuthService",
+      "description": "Refuses authenticated proxy requests and returns no authorization header."
+    },
+    {
+      "name": "AccountData",
+      "id": 153,
+      "actions": ["com.google.android.gms.auth.account.data.service.START"],
+      "descriptor": "com.google.android.gms.auth.account.data.IAccountDataService",
+      "description": "Reports unmanaged device state without host profile information."
+    },
+    {
+      "name": "GoogleAuth",
+      "id": 224,
+      "actions": ["com.google.android.gms.auth.account.authapi.START"],
+      "descriptor": "com.google.android.gms.auth.account.data.IGoogleAuthService",
+      "features": {"google_auth_service_accounts": 2},
+      "description": "Empty account and change lists. No access to host credentials."
+    },
+    {
+      "name": "GetToken",
+      "actions": ["com.google.android.gms.auth.GetToken"],
+      "descriptor": "com.google.android.auth.IAuthManagerService",
+      "description": "Explicit legacy account queries return an empty list or a sign-in error."
+    },
+    {
+      "name": "Checkin",
+      "id": 130,
+      "actions": ["com.google.android.gms.checkin.START"],
+      "descriptor": "com.google.android.gms.checkin.internal.ICheckinService",
+      "description": "No device registration or identifier. No SIM or check-in data."
+    },
+    {
+      "name": "SmsRetriever",
+      "id": 126,
+      "actions": ["com.google.android.gms.auth.api.phone.service.SmsRetrieverApiService.START"],
+      "descriptor": "com.google.android.gms.auth.api.phone.internal.ISmsRetrieverApiService",
+      "description": "Reports SMS access unavailable. No inbox or host phone access."
+    },
+    {
+      "name": "CloudMessaging",
+      "actions": ["com.google.android.c2dm.intent.REGISTER", "com.google.android.c2dm.intent.UNREGISTER"],
+      "descriptor": "android.os.IMessenger",
+      "description": "Local messaging protocol. Remote registration returns SERVICE_NOT_AVAILABLE."
+    },
+    {
       "name": "ModuleInstall",
       "id": 308,
       "actions": ["com.google.android.gms.chimera.container.moduleinstall.ModuleInstallService.START"],

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package shiraz.runtime.gms;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
@@ -13,6 +14,8 @@ public final class PlayBindings implements AutoCloseable {
     private final Context context;
     private final Handler main;
     private final ArrayList<Link> active = new ArrayList<Link>();
+    private int registrations;
+    private boolean closed;
 
     public PlayBindings(Context context, Handler main) {
         this.context = context;
@@ -50,12 +53,43 @@ public final class PlayBindings implements AutoCloseable {
     }
 
     private Endpoint create(ServiceSpec spec) {
-        if ("Phenotype".equals(spec.name)) return new Phenotype(context, spec);
-        if ("UsageReporting".equals(spec.name) || "ClientTelemetry".equals(spec.name) || "Clearcut".equals(spec.name)) return new Diagnostics(context, spec);
-        if ("ModuleInstall".equals(spec.name)) return new ModuleInstall(context, spec);
-        if ("FusedLocation".equals(spec.name)) return new FusedLocation(context, spec);
-        if ("Blockstore".equals(spec.name)) return new Blockstore(context, spec);
-        return new IdentityService(context, spec);
+        switch (spec.name) {
+            case "Phenotype": return new Phenotype(context, spec);
+            case "UsageReporting": case "ClientTelemetry": case "Clearcut":
+                return new Diagnostics(context, spec);
+            case "ModuleInstall": return new ModuleInstall(context, spec);
+            case "FusedLocation": return new FusedLocation(context, spec);
+            case "Blockstore": return new Blockstore(context, spec);
+            case "AdvertisingId": case "AppSet": case "PseudonymousId": case "Common":
+                return new IdentityService(context, spec);
+            case "CloudMessaging": return new CloudMessaging(context, spec);
+            case "SignIn": case "GoogleSignIn": case "IdentitySignIn": case "Authorization":
+            case "Credentials": case "AuthProxy": case "GoogleAuth": case "AccountData":
+            case "GetToken": case "SmsRetriever": case "Checkin":
+                return new Accounts(context, spec);
+            default: throw new IllegalStateException("Unknown service contract " + spec.name);
+        }
+    }
+
+    /** Legacy Instance ID uses startService and a correlation ID instead of a binding. */
+    public synchronized ComponentName start(Intent intent) {
+        if (closed || !PlayServices.available(context) || !PlayServices.targeted(intent)) return null;
+        ServiceSpec spec = ServiceSpec.resolve(intent);
+        if (spec == null || !"CloudMessaging".equals(spec.name) || intent.getAction() == null) return null;
+        if (registrations >= 128) throw new IllegalStateException("Registration queue limit");
+        final CloudMessaging.Registration request = new CloudMessaging.Registration(context, intent, null);
+        if (!main.postDelayed(new Runnable() {
+            @Override public void run() {
+                synchronized (PlayBindings.this) {
+                    if (closed) return;
+                    registrations--;
+                }
+                try { request.send(); }
+                catch (android.os.RemoteException gone) { /* The requester has disconnected. */ }
+            }
+        }, this, 0)) throw new IllegalStateException("Play services main looper has stopped");
+        registrations++;
+        return spec.component;
     }
 
     public boolean bind(Intent intent, ServiceConnection connection, Executor executor) {
@@ -85,7 +119,10 @@ public final class PlayBindings implements AutoCloseable {
         }
     }
 
-    @Override public void close() {
+    @Override public synchronized void close() {
+        closed = true;
+        main.removeCallbacksAndMessages(this);
+        registrations = 0;
         for (Link link : active) link.release();
         active.clear();
     }

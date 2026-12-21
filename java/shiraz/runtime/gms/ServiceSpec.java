@@ -22,7 +22,10 @@ final class ServiceSpec {
         this.actions = actions;
         this.features = features;
         this.versions = versions;
-        this.component = new ComponentName(ServiceCatalog.PACKAGE, "shiraz.runtime.gms." + name + "Service");
+        // Legacy GoogleAuthUtil targets the component by name, without an intent action.
+        String componentName = "GetToken".equals(name) ? "com.google.android.gms.auth.GetToken"
+                : "shiraz.runtime.gms." + name + "Service";
+        this.component = new ComponentName(ServiceCatalog.PACKAGE, componentName);
     }
 
     private boolean matches(String action) {

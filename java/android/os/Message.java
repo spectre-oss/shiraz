@@ -2,6 +2,7 @@
 package android.os;
 public final class Message implements Parcelable {
     public int what, arg1, arg2;
+    public int sendingUid = -1;
     public Object obj;
     Handler target;
     Runnable callback;
@@ -25,6 +26,7 @@ public final class Message implements Parcelable {
     }
     public void copyFrom(Message source) {
         what = source.what; arg1 = source.arg1; arg2 = source.arg2; obj = source.obj;
+        replyTo = source.replyTo; sendingUid = source.sendingUid;
         data = source.data == null ? null : new Bundle(source.data); asynchronous = source.asynchronous;
     }
     public Handler getTarget() { return target; }
@@ -47,7 +49,37 @@ public final class Message implements Parcelable {
     }
     synchronized void recycleUnchecked() {
         used = false; recycled = true; target = null; callback = null; data = null; obj = null; next = null;
+        replyTo = null; sendingUid = -1;
     }
     public int describeContents() { return 0; }
-    public void writeToParcel(Parcel destination, int flags) { throw new UnsupportedOperationException("Message parcel transport is not implemented"); }
+    public void writeToParcel(Parcel destination, int flags) {
+        if (callback != null || obj != null && !(obj instanceof Parcelable)) {
+            throw new IllegalArgumentException("Only a Parcelable message payload can cross a Binder");
+        }
+        destination.writeInt(what);
+        destination.writeInt(arg1);
+        destination.writeInt(arg2);
+        destination.writeInt(obj == null ? 0 : 1);
+        if (obj != null) destination.writeParcelable((Parcelable) obj, flags);
+        destination.writeLong(when);
+        destination.writeBundle(data);
+        Messenger.writeMessengerOrNullToParcel(replyTo, destination);
+        destination.writeInt(sendingUid);
+    }
+
+    public static final Parcelable.Creator<Message> CREATOR = new Parcelable.Creator<Message>() {
+        @Override public Message createFromParcel(Parcel in) {
+            Message message = obtain();
+            message.what = in.readInt();
+            message.arg1 = in.readInt();
+            message.arg2 = in.readInt();
+            if (in.readInt() != 0) message.obj = in.readParcelable(Message.class.getClassLoader());
+            message.when = in.readLong();
+            message.data = in.readBundle();
+            message.replyTo = Messenger.readMessengerOrNullFromParcel(in);
+            message.sendingUid = in.readInt();
+            return message;
+        }
+        @Override public Message[] newArray(int size) { return new Message[size]; }
+    };
 }

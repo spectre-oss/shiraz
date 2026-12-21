@@ -75,8 +75,11 @@ public final class PlayServicesSmoke {
         final boolean bound;
         IBinder binder;
         Link(Client client, String action) {
+            this(client, new Intent(action).setPackage(GMS));
+        }
+        Link(Client client, Intent intent) {
             this.client = client;
-            bound = client.bindService(new Intent(action).setPackage(GMS), this, Context.BIND_AUTO_CREATE);
+            bound = client.bindService(intent, this, Context.BIND_AUTO_CREATE);
             check(binder == null, "must deliver bind callback asynchronously");
         }
         @Override public void onServiceConnected(ComponentName name, IBinder service) {

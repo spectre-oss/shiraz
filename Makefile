@@ -1647,6 +1647,11 @@ play-fonts-smoke: framework build/libshiraz-text.so build/libshiraz-host.so
 	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 SHIRAZ_FONT_DIR="$(CURDIR)/.local/share/shiraz/fonts" python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayFontsSmoke --support PlayServicesSmoke --marker PLAY_FONTS_OK
 check: play-fonts-smoke
 
+.PHONY: play-accounts-smoke
+play-accounts-smoke: framework build/libshiraz-host.so
+	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayAccountsSmoke --support PlayServicesSmoke --marker PLAY_ACCOUNTS_OK
+check: play-accounts-smoke
+
 .PHONY: archive-package-smoke
 archive-package-smoke: framework apk-fixture framework-resources build/libshiraz-host.so build/libshiraz-resources.so build/libshiraz-image.so
 	mkdir -p build/archive-package-smoke

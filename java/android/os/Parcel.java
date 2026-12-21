@@ -6,7 +6,7 @@ public final class Parcel {
  private static final int MAX=16*1024*1024;
  private static final ThreadLocal<ArrayList<Parcel>> POOL=new ThreadLocal<ArrayList<Parcel>>(){protected ArrayList<Parcel> initialValue(){return new ArrayList<Parcel>();}};
  private byte[] data=new byte[64];
- private int size,position;
+ private int size,position,parcelableDepth;
  private java.util.TreeMap<Integer,Object> objects=new java.util.TreeMap<Integer,Object>();
  private void discardObjects(int start,int end){
   java.util.Iterator<java.util.Map.Entry<Integer,Object>> iterator=objects.entrySet().iterator();
@@ -147,15 +147,21 @@ public final class Parcel {
  public final Bundle readBundle(ClassLoader loader){if(readInt()==0)return null;return BundleParcel.read(this,loader);}
  public final void writeParcelable(Parcelable value,int flags){
   if(value==null){writeString(null);return;}
-  writeString(value.getClass().getName());value.writeToParcel(this,flags);
+  if(parcelableDepth>=64)throw new BadParcelableException("Parcelable depth limit");
+  parcelableDepth++;
+  try{writeString(value.getClass().getName());value.writeToParcel(this,flags);}
+  finally{parcelableDepth--;}
  }
  public final <T extends Parcelable> T readParcelable(ClassLoader loader){
   String name=readString();if(name==null)return null;
+  if(parcelableDepth>=64)throw new BadParcelableException("Parcelable depth limit");
+  parcelableDepth++;
   try{
    Class<?> type=(loader==null?Class.forName(name):Class.forName(name,true,loader));
    Parcelable.Creator<?> creator=(Parcelable.Creator<?>)type.getField("CREATOR").get(null);
    @SuppressWarnings("unchecked") T value=(T)creator.createFromParcel(this);return value;
   }catch(ReflectiveOperationException error){throw new RuntimeException("Cannot read Parcelable "+name,error);}
+  finally{parcelableDepth--;}
  }
  public final <T> T readParcelable(ClassLoader loader,Class<T> clazz){
   java.util.Objects.requireNonNull(clazz,"clazz");

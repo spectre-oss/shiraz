@@ -376,6 +376,11 @@ public final class HostServices implements AutoCloseable {
   try{return RuntimeBroker.client().start(intent,foreground);}catch(ServiceBrokerClient.ServiceUnavailableException absent){return null;}catch(RuntimeException error){throw error;}catch(Exception error){throw new IllegalStateException("Service start delivery failed",error);}
  }
  public synchronized ComponentName start(Intent intent){
+  if(intent!=null&&PlayServices.targeted(intent)&&PlayServices.available(context)){
+   live();
+   if(playBindings==null)playBindings=new PlayBindings(context,main);
+   return playBindings.start(intent);
+  }
   live();try{intent=resolvePackageAction(intent);}catch(ServiceBrokerClient.ServiceUnavailableException absent){return null;}if(externalStart(intent))return startExternal(intent,false);
   return startLocal(intent,false);
  }
