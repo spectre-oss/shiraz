@@ -27,6 +27,7 @@ from .architecture import native_abi, supports_native_abis
 from .host_layout import darwin_socket_directory, host_out_dir
 from .native_payload import extract_native
 from .nix_env import ensure_nix_runtime_env
+from .play_services import POLICY_VAR
 
 _VERSION_CACHE: dict[Path, str] = {}
 _PIPEWIRE_ALSA_CACHE: dict[tuple[str, Path], str] = {}
@@ -1191,6 +1192,8 @@ def launch_command(
             'SHIRAZ_FONT_DIR': str(root / '.local/share/shiraz/fonts'),
             'XDG_DATA_DIRS': str(root / '.local/share') + ':/usr/share',
         }
+    # The launch decision belongs to the host, outside the mutable guest environment.
+    env.pop(POLICY_VAR, None)
     # Host headless/window choices must not select an Android SDL backend.
     for key in ('SDL_VIDEODRIVER', 'SDL_RENDER_DRIVER'):
         if key in env:
@@ -1733,9 +1736,11 @@ def prepare_direct_activity(
         app_lib.mkdir(parents=True, exist_ok=True)
         metadata = work / 'application.properties'
         meta_stamp = work / '.application.properties.stamp'
+        play = env_in.pop(POLICY_VAR, None) == '1'
         expected_meta_stamp = (
             f"{_read_version(ROOT)}:{report['apk_sha256']}:{apk}:{data}:{app_lib}:"
             f"{int(has_legacy_http)}:{timestamps['firstInstallTime']}:{timestamps['lastUpdateTime']}"
+            f':{int(play)}'
         )
         reuse_meta = (
             metadata.is_file()
@@ -1746,6 +1751,7 @@ def prepare_direct_activity(
         )
         if not reuse_meta:
             facts = application_metadata(manifest, apk, data)
+            facts['runtime.googleServices'] = 'true' if play else 'false'
             facts['nativeLibraryDir'] = str(app_lib)
             facts['runtime.library.apacheHttpLegacy'] = 'true' if has_legacy_http else 'false'
             facts.update(timestamps)
@@ -2272,6 +2278,7 @@ def run_activity(
         app_lib.mkdir(parents=True, exist_ok=True)
         metadata = work / 'application.properties'
         facts = application_metadata(manifest, private.apk if private else apk, data)
+        facts['runtime.googleServices'] = 'true' if os.environ.get(POLICY_VAR) == '1' else 'false'
         facts['nativeLibraryDir'] = str(app_lib)
         facts['runtime.library.apacheHttpLegacy'] = 'true' if has_legacy_http else 'false'
         facts.update(timestamps)

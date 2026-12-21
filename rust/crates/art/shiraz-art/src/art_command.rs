@@ -15,6 +15,7 @@ use shiraz_platform::abi::{Abi, current_machine, native_abi, supports_native_abi
 use shiraz_platform::lock::atomic_write_file;
 use shiraz_platform::nix_env::ensure_nix_runtime_env;
 use shiraz_platform::paths::{darwin_socket_directory, resolve_non_strict};
+use shiraz_play_services::POLICY_VAR;
 use shiraz_types::{HostOs, LogLevel, is_valid_java_name};
 use shiraz_wire::properties::properties_text;
 
@@ -704,6 +705,9 @@ pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap
 
     let darwin = spec.system == HostOs::Darwin;
     let mut environ = spec.environ.clone();
+    // The host decision travels in launch metadata. Never pass the internal
+    // launcher/worker switch into the application's mutable environment.
+    environ.remove(POLICY_VAR);
     if !darwin {
         ensure_nix_runtime_env(&mut environ, Some(&spec.root));
     }
@@ -1416,15 +1420,17 @@ pub fn prepare_direct_activity_ref(
     let version = read_version(opts.root)?;
     let metadata = work.join("application.properties");
     let meta_stamp = work.join(".application.properties.stamp");
+    let play = env_in.remove(POLICY_VAR).as_deref() == Some("1");
     let expected_meta_stamp = format!(
-        "{version}:{}:{}:{}:{}:{}:{}:{}",
+        "{version}:{}:{}:{}:{}:{}:{}:{}:{}",
         opts.report.apk_sha256,
         apk.display(),
         data.display(),
         app_lib.display(),
         usize::from(has_legacy_http),
         timestamps.first_install_time,
-        timestamps.last_update_time
+        timestamps.last_update_time,
+        usize::from(play)
     );
     let reuse_meta = std::fs::symlink_metadata(&metadata)
         .ok()
@@ -1436,6 +1442,7 @@ pub fn prepare_direct_activity_ref(
 
     if !reuse_meta {
         let mut facts = application_metadata_for_apk(&apk, &manifest, &data)?;
+        facts.insert("runtime.googleServices".to_owned(), Some(play.to_string()));
         facts.insert(
             "nativeLibraryDir".to_owned(),
             Some(app_lib.to_string_lossy().into_owned()),

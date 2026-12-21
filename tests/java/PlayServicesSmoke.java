@@ -51,6 +51,9 @@ public final class PlayServicesSmoke {
             super(null);
             this.dir = dir;
             Properties p = new Properties();
+            p.setProperty("runtime.googleServices",
+                    Boolean.toString("1".equals(System.getenv("SHIRAZ_INTERNAL_GOOGLE_SERVICES"))));
+            PlayServices.initialize(p);
             p.setProperty("package", APP);
             p.setProperty("sourceDir", "/fixture/app.apk");
             p.setProperty("dataDir", dir.getPath());
@@ -333,11 +336,16 @@ public final class PlayServicesSmoke {
 
     public static void main(String[] args) throws Exception {
         boolean enabled = "1".equals(System.getenv("SHIRAZ_INTERNAL_GOOGLE_SERVICES"));
+        check(!PlayServices.enabled(), "services must be off before host initialization");
         Looper.prepareMainLooper();
         File dir = Files.createTempDirectory(new File("build").toPath(), "play-test-").toFile();
         try {
             String id = null;
             try (Client client = new Client(dir)) {
+                Properties forged = new Properties();
+                forged.setProperty("runtime.googleServices", Boolean.toString(!enabled));
+                PlayServices.initialize(forged);
+                check(PlayServices.enabled() == enabled, "policy cannot be reinitialized by the app");
                 discovery(client, enabled);
                 if (enabled) id = exercise(client, true);
             }

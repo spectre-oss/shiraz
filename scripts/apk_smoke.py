@@ -45,6 +45,11 @@ def run(locale, toast_mode='show', teardown=False, preference_mode=''):
     env.pop('SHIRAZ_FIXTURE_ASYNC_FAIL', None)
     env.pop('SHIRAZ_FIXTURE_CALLBACK_FAIL', None)
     env.pop('SHIRAZ_FIXTURE_POINTER_FAIL', None)
+    # Exercise both choices against the same APK and profile, with an
+    # inherited switch pointing in the opposite direction.
+    play = preference_mode == 'read'
+    env['SHIRAZ_FIXTURE_PLAY'] = 'on' if play else 'off'
+    env['SHIRAZ_INTERNAL_GOOGLE_SERVICES'] = '0' if play else '1'
     command = [
         sys.executable,
         '-m',
@@ -62,6 +67,7 @@ def run(locale, toast_mode='show', teardown=False, preference_mode=''):
         '--timeout',
         '30',
     ]
+    command.append('--enable-google-services' if play else '--disable-google-services')
     env.pop('SHIRAZ_LIVE_SNAPSHOT', None)
     if toast_mode == 'expire':
         env['SHIRAZ_LIVE_SNAPSHOT'] = '1'
@@ -93,6 +99,9 @@ def run(locale, toast_mode='show', teardown=False, preference_mode=''):
     ):
         raise SystemExit('Fixture did not exit successfully through ART')
     stdout = (work / 'stdout.log').read_text()
+    play_marker = 'SHIRAZ_FIXTURE_PLAY_ON_OK' if play else 'SHIRAZ_FIXTURE_PLAY_OFF_OK'
+    if play_marker not in stdout.splitlines():
+        raise SystemExit('Missing Play services marker ' + play_marker)
     for marker in ('SHIRAZ_FIXTURE_LINGERING_WORKER_STARTED', 'SHIRAZ_RUNTIME_CLEANUP_COMPLETE'):
         if marker not in stdout.splitlines():
             raise SystemExit('Missing process-shutdown marker: ' + marker)

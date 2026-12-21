@@ -35,14 +35,27 @@ public final class HostStorage {
     }
     public File data() { return directory("", null, false); }
     public File notificationPolicy() { return new File(directory("notification-policy", null, false), "channels.db"); }
-    public File files() { return directory("files", null, false); }
-    public File filePath(String name) {
+    public File files() {
+        if (Files.isSymbolicLink(new File(data, "files").toPath())) {
+            throw new SecurityException("Internal files directory is a symbolic link");
+        }
+        return directory("files", null, false);
+    }
+    public File filePath(String name) { return filePath(files(), name); }
+    public static File filePath(File base, String name) {
         if(name==null)throw new NullPointerException("File name");
         if(name.isEmpty()||name.equals(".")||name.equals("..")||name.indexOf('/')>=0||name.indexOf('\\')>=0||name.indexOf('\0')>=0)throw new IllegalArgumentException("File name contains a path or is invalid");
-        File base=files(),candidate=new File(base,name);
-        if(Files.isSymbolicLink(candidate.toPath()))throw new SecurityException("Internal file path is a symbolic link");
-        try{File result=candidate.getCanonicalFile();if(!result.toPath().startsWith(base.toPath()))throw new SecurityException("File path escapes internal files directory");return result;}
-        catch(IOException error){throw new IllegalStateException("Cannot resolve internal file path",error);}
+        File candidate = new File(base, name);
+        if (Files.isSymbolicLink(candidate.toPath())) throw new SecurityException("Internal file path is a symbolic link");
+        try {
+            File result = candidate.getCanonicalFile();
+            if (!base.getCanonicalFile().equals(result.getParentFile())) {
+                throw new SecurityException("File path escapes internal files directory");
+            }
+            return result;
+        } catch (IOException error) {
+            throw new IllegalStateException("Cannot resolve internal file path", error);
+        }
     }
     public File cache() { return directory("cache", null, false); }
     public File codeCache() { return directory("code_cache", null, false); }

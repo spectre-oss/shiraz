@@ -41,7 +41,9 @@ Shiraz's local Play services package and its providers are absent by default.
 An explicit `--enable-google-services` or the host's boolean
 `enable_google_services` setting opts in. `--disable-google-services` overrides
 the setting. The host resolves the policy before launching the Android process.
-The app gets no access to the settings file. The service adapters run inside
+The Linux sandbox exposes only the resulting choice in read-only launch
+metadata. Shiraz reads it once before loading application classes. Changing
+the app environment cannot turn services on. The service adapters run inside
 the app process with the same permissions and storage limits. The package UID
 shown in metadata grants no additional privileges. The adapters carry no
 Google signing key, device registration or Google account tokens.

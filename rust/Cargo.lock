@@ -3006,6 +3006,7 @@ dependencies = [
  "shiraz-aot",
  "shiraz-apk",
  "shiraz-platform",
+ "shiraz-play-services",
  "shiraz-sandbox",
  "shiraz-types",
  "shiraz-verify",

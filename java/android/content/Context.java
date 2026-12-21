@@ -22,6 +22,7 @@ public abstract class Context {
     public synchronized ContentResolver getContentResolver(){if(contentResolver==null)contentResolver=new ContentResolver(this);return contentResolver;}
     public static final int MODE_PRIVATE = 0, MODE_ENABLE_WRITE_AHEAD_LOGGING = 8, MODE_NO_LOCALIZED_COLLATORS = 16;
     @Deprecated public static final int MODE_MULTI_PROCESS = 4;
+    @Deprecated public static final int MODE_WORLD_READABLE = 1, MODE_WORLD_WRITEABLE = 2;
     public static final String PERSISTENT_DATA_BLOCK_SERVICE = "persistent_data_block";
     // Base contexts grant nothing; runtime contexts supply verified grants.
     public int checkPermission(String permission,int pid,int uid){if(permission==null)throw new IllegalArgumentException("permission");return PackageManager.PERMISSION_DENIED;}
@@ -144,11 +145,22 @@ public abstract class Context {
         if (getPackageName().equals(packageName)) return this;
         throw new PackageManager.NameNotFoundException(packageName);
     }
-    public boolean deleteFile(String name) { return new File(getFilesDir(), name).delete(); }
-    public java.io.FileInputStream openFileInput(String name) throws java.io.FileNotFoundException { return new java.io.FileInputStream(new File(getFilesDir(), name)); }
+    public boolean deleteFile(String name) { return getFileStreamPath(name).delete(); }
+    public java.io.FileInputStream openFileInput(String name) throws java.io.FileNotFoundException {
+        return new java.io.FileInputStream(getFileStreamPath(name));
+    }
     public java.io.FileOutputStream openFileOutput(String name, int mode) throws java.io.FileNotFoundException {
-        if (name.indexOf('/') >= 0) throw new IllegalArgumentException("File " + name + " contains a path separator");
-        return new java.io.FileOutputStream(new File(getFilesDir(), name), (mode & MODE_APPEND) != 0);
+        if ((mode & (MODE_WORLD_READABLE | MODE_WORLD_WRITEABLE)) != 0) throw new SecurityException("Only private files are supported");
+        return new java.io.FileOutputStream(getFileStreamPath(name), (mode & MODE_APPEND) != 0);
+    }
+    public String[] fileList() {
+        String[] result = getFilesDir().list(new java.io.FilenameFilter() {
+            public boolean accept(File dir, String name) {
+                return java.nio.file.Files.isRegularFile(new File(dir, name).toPath(),
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            }
+        });
+        return result == null ? new String[0] : result;
     }
     public java.util.concurrent.Executor getMainExecutor() {
         final android.os.Handler handler = new android.os.Handler(getMainLooper());
@@ -282,7 +294,7 @@ public abstract class Context {
         return android.database.sqlite.SQLiteDatabase.openDatabase(getDatabasePath(name).getPath(), factory, flags, handler);
     }
     public abstract File getFilesDir();
-    public File getFileStreamPath(String name){throw new UnsupportedOperationException("Context file storage is not configured");}
+    public File getFileStreamPath(String name) { return shiraz.runtime.HostStorage.filePath(getFilesDir(), name); }
     public abstract File getCacheDir();
     public abstract File getDataDir();
     public abstract File getCodeCacheDir();

@@ -22,6 +22,11 @@ final class PlayServicesFixture implements ServiceConnection {
         String mode = System.getenv("SHIRAZ_FIXTURE_PLAY");
         if (mode == null) return;
         boolean enabled = "on".equals(mode);
+        String internal = "SHIRAZ_INTERNAL_GOOGLE_SERVICES";
+        if (System.getenv(internal) != null) throw new AssertionError("host switch leaked to app");
+        try {
+            android.system.Os.setenv(internal, enabled ? "0" : "1", true);
+        } catch (android.system.ErrnoException error) { throw new AssertionError(error); }
         if (!"0".equals(System.getenv("SHIRAZ_SANDBOX_NETWORK"))) checkAppInternet();
         PackageManager manager = app.getPackageManager();
         try {

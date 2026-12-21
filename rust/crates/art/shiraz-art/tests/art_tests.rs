@@ -606,7 +606,7 @@ fn test_prepare_direct_activity_and_manifest_helpers() {
         "XDG_CONFIG_HOME".to_owned(),
         root.join("cfg").to_string_lossy().into_owned(),
     );
-    let prep = prepare_direct_activity(&DirectActivityOptions {
+    let mut launch = DirectActivityOptions {
         root: root.to_path_buf(),
         host,
         apk,
@@ -622,8 +622,8 @@ fn test_prepare_direct_activity_and_manifest_helpers() {
         environ: env,
         system: Some(HostOs::Linux),
         machine: Some("x86_64".to_owned()),
-    })
-    .expect("prepare_direct_activity");
+    };
+    let prep = prepare_direct_activity(&launch).expect("prepare_direct_activity");
 
     assert!(
         prep.command
@@ -639,6 +639,29 @@ fn test_prepare_direct_activity_and_manifest_helpers() {
         prep.env.get("SHIRAZ_PACKAGE_UID").map(String::as_str),
         Some("10001")
     );
+    let metadata = prep.work_dir.join("application.properties");
+    let session = prep.data_dir.join(".session.lock");
+    assert!(
+        fs::read_to_string(&metadata)
+            .unwrap()
+            .contains("runtime.googleServices=false")
+    );
+    drop(prep);
+    // Reusing APK bytes and native libraries must never cache previous consent.
+    for (marker, decision) in [("1", "true"), ("0", "false"), ("true", "false")] {
+        // Other tests fork mock VMs concurrently. Wait until the previous
+        // session's CLOEXEC descriptors have left those children as well.
+        File::open(&session).unwrap().lock().unwrap();
+        let key = shiraz_play_services::POLICY_VAR;
+        launch.environ.insert(key.into(), marker.into());
+        let next = prepare_direct_activity(&launch).unwrap();
+        assert!(!next.env.contains_key(key));
+        assert!(
+            fs::read_to_string(&metadata)
+                .unwrap()
+                .contains(&format!("runtime.googleServices={decision}"))
+        );
+    }
 }
 
 #[test]

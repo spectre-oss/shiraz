@@ -11,6 +11,7 @@ public final class ActivityThread {
     /** Publish process identity before application class initialization runs. */
     public static void shirazPrepare(String packageName,java.util.Properties metadata){
         if(packageName==null)throw new NullPointerException();
+        shiraz.runtime.gms.PlayServices.initialize(metadata);
         ActivityThread thread=new ActivityThread(null,packageName);
         thread.systemContext=new ContextImpl(metadata);
         sCurrentActivityThread=thread;

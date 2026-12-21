@@ -288,6 +288,11 @@ storage-smoke: framework build/libshiraz-host.so
 	java -Xcheck:jni -Djava.library.path=build -cp build/storage-smoke:build/framework/classes StorageSmoke
 check: storage-smoke
 
+.PHONY: context-file-smoke
+context-file-smoke: framework
+	python3 scripts/java_framework_smoke.py ContextFileSmoke --marker CONTEXT_FILE_OK
+check: context-file-smoke
+
 .PHONY: alert-dialog-builder-smoke
 alert-dialog-builder-smoke: framework build/libshiraz-host.so build/libshiraz-image.so
 	mkdir -p build/alert-dialog-builder-smoke

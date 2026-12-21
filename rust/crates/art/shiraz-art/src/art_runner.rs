@@ -1155,6 +1155,12 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
 
     let metadata = work.join("application.properties");
     let mut facts = application_metadata_for_apk(&apk, &manifest, &data)?;
+    let play = opts
+        .environ
+        .get(shiraz_play_services::POLICY_VAR)
+        .map(String::as_str)
+        == Some("1");
+    facts.insert("runtime.googleServices".to_owned(), Some(play.to_string()));
     facts.insert(
         "nativeLibraryDir".to_owned(),
         Some(app_lib.to_string_lossy().into_owned()),

@@ -28,12 +28,19 @@ public final class PlayServices {
     // Outside the host package registry's assignment range. This metadata
     // value is never used to authorize an IPC sender.
     public static final int UID = 20000;
+    private static volatile Boolean hostPolicy;
 
     private PlayServices() {}
 
-    public static boolean enabled() {
-        return "1".equals(System.getenv("SHIRAZ_INTERNAL_GOOGLE_SERVICES"));
+    /** Capture the launch decision before loading any application classes. The
+     * process environment and application-owned preferences are not policy. */
+    public static synchronized void initialize(java.util.Properties metadata) {
+        if (hostPolicy == null) {
+            hostPolicy = metadata != null && "true".equals(metadata.getProperty("runtime.googleServices"));
+        }
     }
+
+    public static boolean enabled() { return Boolean.TRUE.equals(hostPolicy); }
 
     public static boolean available(Context context) {
         if (!enabled() || PACKAGE.equals(context.getPackageName())) return false;

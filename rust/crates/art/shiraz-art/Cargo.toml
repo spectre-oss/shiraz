@@ -16,6 +16,7 @@ sha2.workspace = true
 shiraz-aot.workspace = true
 shiraz-apk.workspace = true
 shiraz-platform.workspace = true
+shiraz-play-services.workspace = true
 shiraz-sandbox.workspace = true
 shiraz-types.workspace = true
 shiraz-wire.workspace = true
