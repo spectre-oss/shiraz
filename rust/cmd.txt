@@ -58,11 +58,17 @@ shiraz resources [--package <package>] [--kind <microphone|camera|audio-output|l
 shiraz stop-resource (--id <id> | --package <package> | --kind <kind> | --all)...
 
 # Komi Store & GitHub Releases
-shiraz store list [--category <trending|new-releases|most-popular>] [--page <number>] [--limit <count>] [--json]
-shiraz store search <query> [--page <number>] [--limit <count>] [--json]
+shiraz store source [--json]
+shiraz store sync [--json]
+shiraz store list [--category <name>] [--offline] [--page <number>] [--limit <count>] [--json]
+shiraz store search <query> [--offline] [--page <number>] [--limit <count>] [--json]
 shiraz store versions <repo> [--page <number>] [--limit <count>] [--json]
 shiraz store fetch <repo> --output <file> [--version <tag>] [--asset <filename>] [--sha256 <hex>]
-shiraz store run <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network]
+shiraz store install <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--json]
+shiraz store installed [--json]
+shiraz store updates [<repo>] [--json]
+shiraz store update (<repo>|--all) [--check] [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--json]
+shiraz store run <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--offline] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network]
 shiraz store license
 
 # F-Droid

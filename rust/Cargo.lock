@@ -3338,6 +3338,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "shiraz-apk",
  "shiraz-types",
  "shiraz-verify",
  "tempfile",

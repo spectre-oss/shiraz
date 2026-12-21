@@ -5,8 +5,11 @@
 #![forbid(unsafe_code)]
 
 mod catalog;
+mod database;
 mod download;
 mod http;
+mod library;
+mod local;
 mod releases;
 
 use std::fmt;
@@ -14,8 +17,10 @@ use std::str::FromStr;
 use thiserror::Error;
 
 pub use catalog::{App, Catalog, Category};
+pub use database::{Database, SOURCE, Snapshot, Source};
 pub use download::Download;
 pub use http::Client;
+pub use library::{Admission, InstallMode, Installation, Library, Receipt};
 pub use releases::{Asset, Release, Selection};
 
 #[derive(Debug, Error)]
@@ -36,6 +41,8 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
     #[error("APK signature verification failed: {0}")]
     Verification(#[from] shiraz_verify::VerifyError),
+    #[error("Store APK inspection failed: {0}")]
+    Inspection(#[from] shiraz_apk::ApkError),
 }
 
 type Result<T> = std::result::Result<T, StoreError>;
@@ -76,6 +83,14 @@ impl FromStr for Repository {
 impl fmt::Display for Repository {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Repository {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> std::result::Result<Self, D::Error> {
+        String::deserialize(de)?
+            .parse()
+            .map_err(serde::de::Error::custom)
     }
 }
 

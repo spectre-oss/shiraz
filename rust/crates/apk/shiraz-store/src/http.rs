@@ -126,18 +126,22 @@ impl Client {
     }
 
     pub(crate) fn json<T: DeserializeOwned>(&self, url: Url) -> Result<T> {
+        let bytes = self.json_bytes(url, MAX_JSON)?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    pub(crate) fn json_bytes(&self, url: Url, limit: u64) -> Result<Vec<u8>> {
+        let limit = limit.min(MAX_JSON);
         let response = self.request(url, false)?;
         let mut bytes = Vec::new();
         response
             .into_reader()
-            .take(MAX_JSON + 1)
+            .take(limit + 1)
             .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_JSON {
-            return Err(Invalid(
-                "Store response exceeded 12 MiB. Request a smaller page.".into(),
-            ));
+        if bytes.len() as u64 > limit {
+            return Err(Invalid("Store response exceeded its size limit.".into()));
         }
-        Ok(serde_json::from_slice(&bytes)?)
+        Ok(bytes)
     }
 
     pub(crate) fn asset_reader(&self, repo: &Repository, id: u64) -> Result<impl Read> {

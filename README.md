@@ -121,40 +121,74 @@ Android discovery and [GitHub Releases](https://docs.github.com/en/rest/releases
 for the APKs. Use `store` or its alias `komi`. No GitHub account is required.
 
 ```sh
+shiraz store source
+shiraz store sync
+shiraz store list --offline --category privacy
+shiraz store search music --offline
 shiraz store list
 shiraz store list --category new-releases --limit 10
 shiraz store search calculator
 shiraz store versions FossifyOrg/Calculator
-shiraz store run FossifyOrg/Calculator --version 1.4.0 --no-network
+shiraz store install FossifyOrg/Calculator --version 1.3.0
+shiraz store installed
+shiraz store updates
+shiraz store update FossifyOrg/Calculator
+shiraz store run FossifyOrg/Calculator --offline --no-network
 shiraz store fetch FossifyOrg/Calculator --version 1.4.0 --output calculator.apk
 shiraz store license
 ```
 
-List categories include `trending`, `new-releases` and `most-popular`.
+Komi Store was previously called GitHub Store. Live lists and search use
+[its discovery service](https://api.github-store.org/v1). `store sync`
+downloads the published Android lists and topics from the
+[Komi Store database](https://github.com/komi-store/komi-store-backend-data).
+It fetches a single Git tree revision and replaces the previous snapshot only
+after every file passes validation. The local index is stored at
+`$XDG_CACHE_HOME/shiraz/store/android-v1.json` (default under `~/.cache`).
+`store source` shows provenance, local revision and category counts offline.
+These lists cover a subset of the live search index.
+
+Live categories include `trending`, `new-releases` and `most-popular`.
+`list --offline` browses all downloaded entries or a specified category,
+including topics such as `privacy`. `search --offline` searches names, topics,
+languages, descriptions and licenses without sending the query to a server.
 List, search and versions accept `--page`, `--limit` and `--json`. A full
 GitHub repository URL also works. Versions shows APKs on the requested
 page of releases and marks the preferred build for your CPU with `*`.
-By default, Shiraz chooses the newest stable release with an APK among
+For new installations Shiraz chooses the newest stable release with an APK among
 the first 30 releases. Use `--version` with an exact tag for an older
 release or a prerelease. Use `--asset` with the exact filename to choose
 between editions. Split packages and app bundles are unsupported.
 
-Search terms go to Komi Store. Category lists can use its GitHub mirror
-when the service is unavailable. The launcher fetches public release metadata
-and assets from GitHub even with `--no-network`, which applies to the app.
+Live search terms go to Komi Store. Category lists can use its GitHub mirror
+when the service is unavailable. GitHub serves the releases and downloads.
+`store run` installs on first use and then reopens the verified local version.
+`--offline` prevents store requests. `--no-network` restricts the running APK.
+Use both for a fully local launch. `store fetch` saves a separate file without
+installing it or tracking updates.
 GitHub's [public API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
 apply. Only run releases from publishers you trust. Shiraz checks the APK
 signature and any GitHub SHA-256 digest before launch. Use `--sha256` to
 pin an independently obtained digest. A valid signature alone does not
 establish that a publisher is trustworthy or an app is compatible.
 
-Downloads are limited to 512 MiB. The launcher rechecks cached APKs under
-`$XDG_CACHE_HOME/shiraz/store/apks` (default `~/.cache/shiraz/store/apks`).
-Without a published or pinned digest, a launch uses a temporary download.
-The standalone CLI keeps each repository and signer set's app profiles
-under `$XDG_DATA_HOME/shiraz/store` (default `~/.local/share/shiraz/store`).
-Different versions with the same signer share the app's data. Consider the
-app's downgrade support before opening older versions.
+`store updates [OWNER/REPO]` checks release metadata only. A candidate may
+turn out to be an older build or an incompatible variant. Apply an update
+with `store update OWNER/REPO` or `store update --all`. These commands never
+launch the APK. Each update requires the same package and signing certificates
+and a higher Android version code for different bytes. Per-app replacements
+are atomic. A failed upgrade leaves the installed version selected. Use
+`--version` and `--asset` on a single update to choose a specific build.
+
+Downloads are limited to 512 MiB. The standalone CLI stores the verified APKs,
+installation records and private app profiles under `$XDG_DATA_HOME/shiraz/store`
+(default `~/.local/share/shiraz/store`). Setting `SHIRAZ_DATA_ROOT` overrides
+the parent of `store`. The app sees its own APK and profile. Shiraz rechecks
+the digest and signature on local runs. Verified updates preserve app data.
+Explicitly running an older build with `store run --version` uses separate
+storage and leaves the installed version selected. One app can be tracked
+per repository. Apps launched with older Shiraz versions need one new
+`store install` or `store run` to create their installation record.
 
 ### F-Droid
 

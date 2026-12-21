@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+shiraz-apk.workspace = true
 shiraz-types.workspace = true
 shiraz-verify.workspace = true
 tempfile.workspace = true

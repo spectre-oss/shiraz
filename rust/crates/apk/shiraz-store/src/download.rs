@@ -9,16 +9,41 @@ use tempfile::{NamedTempFile, TempPath};
 
 use crate::{Client, Invalid, Result, Selection};
 
-const MAX_APK: u64 = 512 * 1024 * 1024;
+pub(super) const MAX_APK: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct Download {
     pub path: PathBuf,
     pub verified: VerifiedSignature,
     pub cached: bool,
-    // Legacy GitHub assets may lack a digest. Keep these private for the
-    // duration of the launch, without a reusable path based on a mutable tag.
+    // Legacy GitHub assets may lack a digest. Stay temporary until the
+    // library has checked the actual signer, package and version code.
     _temporary: Option<TempPath>,
+}
+
+impl Download {
+    pub(super) fn cached(path: PathBuf, digest: &Sha256, size: u64) -> Result<Self> {
+        let verified = verify(&path, Some(digest), size)?;
+        Ok(Self {
+            path,
+            verified,
+            cached: true,
+            _temporary: None,
+        })
+    }
+
+    pub(super) fn retain(&mut self, path: PathBuf) -> Result<()> {
+        if self.path != path {
+            std::fs::File::open(&self.path)?.sync_all()?;
+            if let Some(temp) = self._temporary.take() {
+                temp.persist(&path).map_err(|e| e.error)?;
+            } else {
+                fs::rename(&self.path, &path)?;
+            }
+            self.path = path;
+        }
+        Ok(())
+    }
 }
 
 fn verify(path: &Path, expected: Option<&Sha256>, size: u64) -> Result<VerifiedSignature> {

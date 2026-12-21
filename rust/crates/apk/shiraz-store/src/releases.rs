@@ -35,7 +35,7 @@ pub struct Selection {
     pub asset: Asset,
 }
 
-fn valid_tag(tag: &str) -> bool {
+pub(super) fn valid_tag(tag: &str) -> bool {
     !tag.is_empty()
         && tag.len() <= 512
         && !matches!(tag, "." | "..")
@@ -51,15 +51,16 @@ fn tag_url(repo: &Repository, tag: &str) -> Result<Url> {
     Ok(url)
 }
 
+pub(super) fn valid_filename(name: &str) -> bool {
+    name.len() <= 512
+        && !name.contains(['/', '\\'])
+        && !name.chars().any(control)
+        && name.to_ascii_lowercase().ends_with(".apk")
+}
+
 impl Asset {
     fn is_apk(&self) -> bool {
-        self.state == "uploaded"
-            && self.id > 0
-            && self.size > 0
-            && self.name.len() <= 512
-            && !self.name.contains(['/', '\\'])
-            && !self.name.chars().any(control)
-            && self.name.to_ascii_lowercase().ends_with(".apk")
+        self.state == "uploaded" && self.id > 0 && self.size > 0 && valid_filename(&self.name)
     }
 
     pub(crate) fn published_digest(&self) -> Result<Option<Sha256>> {

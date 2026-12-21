@@ -14,7 +14,7 @@ pub enum Category {
 }
 
 impl Category {
-    fn slug(self) -> &'static str {
+    pub fn slug(self) -> &'static str {
         match self {
             Self::Trending => "trending",
             Self::NewReleases => "new-releases",
@@ -30,7 +30,7 @@ pub struct Catalog {
     pub apps: Vec<App>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct App {
     pub repo: Repository,
     pub version: Option<String>,
@@ -53,7 +53,7 @@ struct Mirror {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Entry {
+pub(super) struct Entry {
     full_name: String,
     html_url: String,
     has_installers_android: bool,
@@ -64,6 +64,9 @@ struct Entry {
     description: Option<String>,
     #[serde(default)]
     stargazers_count: u64,
+    #[serde(default)]
+    pub(super) topics: Option<Vec<String>>,
+    pub(super) language: Option<String>,
 }
 #[derive(Deserialize)]
 struct Platforms {
@@ -81,7 +84,7 @@ struct License {
 }
 
 impl Entry {
-    fn app(self) -> Option<App> {
+    pub(super) fn app(self) -> Option<App> {
         let repo = self.full_name.parse::<Repository>().ok()?;
         if !self.has_installers_android
             || !self
@@ -121,11 +124,16 @@ pub(crate) fn offset(page: u32, limit: u32) -> Result<u64> {
     Ok(u64::from(page - 1) * u64::from(limit))
 }
 
-fn search_url(query: &str, page: u32, limit: u32) -> Result<Url> {
+pub(crate) fn checked_query(query: &str) -> Result<&str> {
     let query = query.trim();
     if query.is_empty() || query.len() > 512 || query.chars().any(crate::control) {
         return Err(Invalid("Use a nonempty search of at most 512 bytes".into()));
     }
+    Ok(query)
+}
+
+fn search_url(query: &str, page: u32, limit: u32) -> Result<Url> {
+    let query = checked_query(query)?;
     let mut url = Url::parse(&format!("{KOMI}/search")).unwrap();
     url.query_pairs_mut()
         .append_pair("q", query)

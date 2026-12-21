@@ -6,6 +6,15 @@ https://komistore.app/
 License for the upstream application: Apache License, Version 2.0
 https://github.com/komi-store/komi-store/blob/main/LICENSE
 
+Android catalog sources
+https://api.github-store.org/v1
+https://github.com/komi-store/komi-store-backend-data
+https://github.com/komi-store/komi-store-backend-data/blob/main/LICENSE
+The upstream backend project also uses Apache License, Version 2.0.
+The mirror contains published Android lists and topics. The live search index
+can include additional repositories. "shiraz store source" identifies the
+local Git tree revision. App metadata and APKs belong to their publishers.
+
 Shiraz uses Komi Store's public Android discovery service and its GitHub-hosted
 category mirror. The independent Rust implementation follows the category,
 search, Android release tag and asset selection behavior in the upstream
@@ -15,8 +24,9 @@ The main references were BackendApiClient.kt, BackendEndpoints.kt,
 BackendRepoMapper.kt, CachedRepositoriesDataSourceImpl.kt, SearchRepositoryImpl.kt
 and AssetSelector.kt. Shiraz selects for its host ABI, asks the user to
 resolve ambiguous builds and verifies the APK before launching it. GitHub
-provides release metadata and downloads directly. Shiraz does not bundle
-the Komi Store app, its catalog or third-party APKs.
+provides release metadata and downloads directly. Installation records,
+offline search and updates are implemented by Shiraz. The standalone binary
+does not bundle the Komi Store app, its catalog or third-party APKs.
 
 Shiraz's original implementation is licensed under GPL-3.0-only. The upstream
 Apache license is included in LICENSES/Apache-2.0.txt and available through

@@ -103,26 +103,19 @@ pub fn cmd_run(args: RunArgs) -> CliResult<i32> {
     run_inner(args, None)
 }
 
-pub(super) fn run_store(
-    options: RunOptions,
-    repo: &shiraz_store::Repository,
-    download: &shiraz_store::Download,
-) -> CliResult<i32> {
+pub(super) fn run_store(options: RunOptions, app: &shiraz_store::Installation) -> CliResult<i32> {
     let args = RunArgs {
-        apk: download.path.clone(),
+        apk: app.apk.path.clone(),
         registry: None,
         native_split: None,
         options,
         sandbox: true,
         no_sandbox: false,
     };
-    run_inner(args, Some((repo, &download.verified)))
+    run_inner(args, Some(app))
 }
 
-fn run_inner(
-    input: RunArgs,
-    store: Option<(&shiraz_store::Repository, &shiraz_verify::VerifiedSignature)>,
-) -> CliResult<i32> {
+fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliResult<i32> {
     let RunArgs {
         apk,
         registry,
@@ -150,8 +143,11 @@ fn run_inner(
     let allow_network = !args.no_network;
     let log_level = LogLevel::parse(&args.log_level)?;
     let report = inspect_apk_path_with_env(&apk, true, &env)?;
-    if let Some((repo, verified)) = store {
-        if report.apk_sha256 != verified.apk_sha256.as_ref() {
+    if let Some(installation) = store {
+        let receipt = &installation.receipt;
+        if report.apk_sha256 != receipt.sha256.as_ref()
+            || report.manifest.package != receipt.package.as_str()
+        {
             return Err(CliError::Message(
                 "Store APK changed after verification".into(),
             ));
@@ -160,15 +156,14 @@ fn run_inner(
         // merely because both declare the same Android package name.
         use sha2::{Digest, Sha256};
         let scope = Sha256::digest(serde_json::to_vec(&(
-            repo.to_string().to_ascii_lowercase(),
-            &verified.verified_signers_sha256,
+            receipt.repo.to_string().to_ascii_lowercase(),
+            &receipt.signers,
         ))?);
-        let base = env
-            .get("SHIRAZ_DATA_ROOT")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| root.clone());
-        let private = base.join("store").join(format!("{scope:x}"));
+        let mut base = super::store::data_dir()?;
+        if installation.status == shiraz_store::Admission::Historical {
+            base = base.join("historical").join(receipt.sha256.as_ref());
+        }
+        let private = base.join(format!("{scope:x}"));
         env.insert("SHIRAZ_STORE_PROFILE".into(), "1".into());
         env.insert(
             "SHIRAZ_DATA_ROOT".into(),
