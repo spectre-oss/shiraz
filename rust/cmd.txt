@@ -1,0 +1,86 @@
+shiraz
+
+# Convention:
+#   -field <type>            Required input field
+#   -field <type|optional>   Optional input field
+#   --option                 Command option / flag
+
+# Global Options
+#   --help, -h
+
+# Version & Help
+shiraz --version
+shiraz help [<command...>]
+shiraz fdroid help [<command>]
+shiraz pkg help [<command>]
+
+# APK Inspection, Signing & Registration
+shiraz inspect <apk>
+shiraz plan <apk> --output <file>
+shiraz icon <apk> --output-dir <dir>
+shiraz label <apk>
+shiraz metadata <apk> [--installer <package>]
+shiraz signer <apk>
+shiraz verify-signature <apk>
+shiraz register-package <apk> --registry <dir> [--expected-package <package>] [--expected-sha256 <sha256>] [--expected-current <sha256|absent>]
+
+# Apps & Desktop Launchers
+shiraz install-app <apk> [--registry <dir>] [--no-aot] [--strict-abi]
+shiraz list-apps [--registry <dir>]
+shiraz launch-app <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>]
+shiraz uninstall-app <package> [--registry <dir>]
+shiraz install-desktop <apk> [--name <name>] [--icon <file>] [[--sandbox] [--no-network] | --no-sandbox] [--applications-dir <dir>]
+shiraz uninstall-desktop <package> [--applications-dir <dir>]
+
+# Execution & Sessions
+shiraz run <apk> [--registry <dir> | --native-split <apk>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network] | --no-sandbox]
+shiraz run-session --registry <dir> [--timeout <seconds>] <package...>
+shiraz serve-session --registry <dir> [--library <dir>]
+
+# Background Jobs
+shiraz serve-jobs --registry <dir> [--parent-pid <pid>]
+shiraz supervise-jobs --registry <dir>
+shiraz job-service-unit --registry <dir> (--python <path> [--checkout <dir>] | --rust-bin <path>)
+
+# Daemon & Control
+shiraz daemon [--registry <dir>] [--no-prewarm] [--no-aot] [--sandbox|--no-sandbox] [--width <pixels>] [--height <pixels>] [--scale <number>]
+shiraz ctl status
+shiraz ctl stop <package>
+shiraz ctl stop-all
+shiraz ctl refresh
+shiraz ctl shutdown
+shiraz ctl autostart-on
+shiraz ctl autostart-off
+
+# Active Resources
+shiraz resources [--package <package>] [--kind <microphone|camera|audio-output|location|sensor|notification|wake-lock|clipboard|video-codec|speech>]
+shiraz stop-resource (--id <id> | --package <package> | --kind <kind> | --all)...
+
+# F-Droid
+shiraz fdroid sync --cache <dir> [--max-age <seconds>]
+shiraz fdroid fetch <package> --cache <dir> --output <file>
+
+# Linux Packaging
+shiraz pkg appimage --base <file> --apk <apk> --output <file> [--digitalis] [--arch <arch>] [--name <name>] [--version <version>]
+shiraz pkg flatpak --base <file> --apk <apk> --output <file> [--no-internet] [--digitalis] [--app-id <id>] [--name <name>] [--version <version>]
+shiraz pkg deb --package <name> --version <version> --arch <arch> --binary <path> --output <file> [--maintainer <maintainer>] [--depends <depends>] [--description <description>]
+
+# Internal Workers (hidden, require inherited descriptors)
+shiraz app-worker <registry> <package> <sha256> <broker-fd> [<settings-json> [<component> [<launch-fd> <caller-uid>]]]
+shiraz service-worker <registry> <package> <sha256> <component> <channel-fd> <broker-fd>
+shiraz receiver-worker <registry> <package> <sha256> <component> <channel-fd> <broker-fd>
+shiraz job-worker <registry> <package> <sha256> <component> <channel-fd> <broker-fd> <parent-pid> <lifetime-fd|-1>
+
+# Executable Shortcuts
+shiraz-install-apk <apk> [--registry <dir>] [--no-aot] [--strict-abi]
+shiraz-launch <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>]
+shiraz-daemon [--registry <dir>] [--no-prewarm] [--no-aot] [--sandbox|--no-sandbox] [--width <pixels>] [--height <pixels>] [--scale <number>]
+shiraz-ctl status
+shiraz-ctl stop <package>
+shiraz-ctl stop-all
+shiraz-ctl refresh
+shiraz-ctl shutdown
+shiraz-ctl autostart-on
+shiraz-ctl autostart-off
+shiraz-ctl resources [--package <package>] [--kind <microphone|camera|audio-output|location|sensor|notification|wake-lock|clipboard|video-codec|speech>]
+shiraz-ctl stop-resource (--id <id> | --package <package> | --kind <kind> | --all)...

@@ -1,0 +1,293 @@
+# Edit this blueprint and run `make rust-cmd` from the repository root.
+# "done" means the invocation exists in rust/apps/shiraz-cli.
+# The Cargo binary shiraz-cli uses the public command name shiraz.
+version: 1
+blueprint: shiraz-cli
+progress:
+  total: 55
+  done: 55
+  in_progress: 0
+  pending: 0
+global_options:
+  - "--help, -h"
+groups:
+  - name: "Version & Help"
+    progress: "4/4"
+    commands:
+      # --version is a standalone invocation. It is not inherited by subcommands.
+      - command: "shiraz --version"
+        status: done
+      - command: "shiraz help [<command...>]"
+        status: done
+      - command: "shiraz fdroid help [<command>]"
+        status: done
+      - command: "shiraz pkg help [<command>]"
+        status: done
+
+  - name: "APK Inspection, Signing & Registration"
+    progress: "8/8"
+    commands:
+      - command: "shiraz inspect <apk>"
+        status: done
+      # The output path must be under build/, dist/ or context/.
+      - command: "shiraz plan <apk> --output <file>"
+        status: done
+        options:
+          - "--output <file>"
+      - command: "shiraz icon <apk> --output-dir <dir>"
+        status: done
+        options:
+          - "--output-dir <dir>"
+      - command: "shiraz label <apk>"
+        status: done
+      - command: "shiraz metadata <apk> [--installer <package>]"
+        status: done
+        options:
+          - "--installer <package>"
+      - command: "shiraz signer <apk>"
+        status: done
+      - command: "shiraz verify-signature <apk>"
+        status: done
+      - command: "shiraz register-package <apk> --registry <dir> [--expected-package <package>] [--expected-sha256 <sha256>] [--expected-current <sha256|absent>]"
+        status: done
+        options:
+          - "--registry <dir>"
+          - "--expected-package <package>"
+          - "--expected-sha256 <sha256>"
+          - "--expected-current <sha256|absent>"
+
+  - name: "Apps & Desktop Launchers"
+    progress: "6/6"
+    commands:
+      - command: "shiraz install-app <apk> [--registry <dir>] [--no-aot] [--strict-abi]"
+        status: done
+        options: &install-options
+          - "--registry <dir>"
+          - "--no-aot"
+          - "--strict-abi"
+      - command: "shiraz list-apps [--registry <dir>]"
+        status: done
+        options:
+          - "--registry <dir>"
+      - command: "shiraz launch-app <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>]"
+        status: done
+        options: &launch-options
+          - "--width <pixels>"
+          - "--height <pixels>"
+          - "--frames <count>"
+          - "--snapshot <file>"
+          - "--timeout <seconds>"
+          - "--no-sandbox"
+          - "--native-code <1|0|true|false|yes|no|on|off>"
+      - command: "shiraz uninstall-app <package> [--registry <dir>]"
+        status: done
+        options:
+          - "--registry <dir>"
+      - command: "shiraz install-desktop <apk> [--name <name>] [--icon <file>] [[--sandbox] [--no-network] | --no-sandbox] [--applications-dir <dir>]"
+        status: done
+        options:
+          - "--name <name>"
+          - "--icon <file>"
+          - "--sandbox"
+          - "--no-sandbox"
+          - "--no-network"
+          - "--applications-dir <dir>"
+      - command: "shiraz uninstall-desktop <package> [--applications-dir <dir>]"
+        status: done
+        options:
+          - "--applications-dir <dir>"
+
+  - name: "Execution & Sessions"
+    progress: "3/3"
+    commands:
+      - command: "shiraz run <apk> [--registry <dir> | --native-split <apk>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network] | --no-sandbox]"
+        status: done
+        options:
+          - "--registry <dir>"
+          - "--native-split <apk>"
+          - "--width <pixels>"
+          - "--height <pixels>"
+          - "--frames <count>"
+          - "--snapshot <file>"
+          - "--timeout <seconds>"
+          - "--device-profile <file>"
+          - "--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>"
+          - "--sandbox"
+          - "--no-sandbox"
+          - "--no-network"
+      # A session accepts 1 to 16 distinct registered packages.
+      - command: "shiraz run-session --registry <dir> [--timeout <seconds>] <package...>"
+        status: done
+        options:
+          - "--registry <dir>"
+          - "--timeout <seconds>"
+      - command: "shiraz serve-session --registry <dir> [--library <dir>]"
+        status: done
+        options:
+          - "--registry <dir>"
+          - "--library <dir>"
+
+  - name: "Background Jobs"
+    progress: "3/3"
+    commands:
+      # The supervisor supplies the hidden --parent-pid option.
+      - command: "shiraz serve-jobs --registry <dir> [--parent-pid <pid>]"
+        status: done
+        options:
+          - "--registry <dir>"
+          - "--parent-pid <pid>"
+      - command: "shiraz supervise-jobs --registry <dir>"
+        status: done
+        options:
+          - "--registry <dir>"
+      - command: "shiraz job-service-unit --registry <dir> (--python <path> [--checkout <dir>] | --rust-bin <path>)"
+        status: done
+        options:
+          - "--registry <dir>"
+          - "--python <path>"
+          - "--checkout <dir>"
+          - "--rust-bin <path>"
+
+  - name: "Daemon & Control"
+    progress: "8/8"
+    commands:
+      # The launcher passes these options to the adjacent shiraz-daemon executable.
+      - command: "shiraz daemon [--registry <dir>] [--no-prewarm] [--no-aot] [--sandbox|--no-sandbox] [--width <pixels>] [--height <pixels>] [--scale <number>]"
+        status: done
+        options: &daemon-options
+          - "--registry <dir>"
+          - "--no-prewarm"
+          - "--no-aot"
+          - "--sandbox"
+          - "--no-sandbox"
+          - "--width <pixels>"
+          - "--height <pixels>"
+          - "--scale <number>"
+      - command: "shiraz ctl status"
+        status: done
+      - command: "shiraz ctl stop <package>"
+        status: done
+      - command: "shiraz ctl stop-all"
+        status: done
+      - command: "shiraz ctl refresh"
+        status: done
+      - command: "shiraz ctl shutdown"
+        status: done
+      - command: "shiraz ctl autostart-on"
+        status: done
+      - command: "shiraz ctl autostart-off"
+        status: done
+
+  - name: "Active Resources"
+    progress: "2/2"
+    commands:
+      # audio_output, wake_lock and video_codec are accepted as aliases too.
+      - command: "shiraz resources [--package <package>] [--kind <microphone|camera|audio-output|location|sensor|notification|wake-lock|clipboard|video-codec|speech>]"
+        status: done
+        options: &resource-options
+          - "--package <package>"
+          - "--kind <microphone|camera|audio-output|location|sensor|notification|wake-lock|clipboard|video-codec|speech>"
+      # Supply at least one filter, or --all for every active resource.
+      - command: "shiraz stop-resource (--id <id> | --package <package> | --kind <kind> | --all)..."
+        status: done
+        options: &stop-options
+          - "--id <id>"
+          - "--package <package>"
+          - "--kind <kind>"
+          - "--all"
+
+  - name: "F-Droid"
+    progress: "2/2"
+    commands:
+      - command: "shiraz fdroid sync --cache <dir> [--max-age <seconds>]"
+        status: done
+        options:
+          - "--cache <dir>"
+          - "--max-age <seconds>"
+      - command: "shiraz fdroid fetch <package> --cache <dir> --output <file>"
+        status: done
+        options:
+          - "--cache <dir>"
+          - "--output <file>"
+
+  - name: "Linux Packaging"
+    progress: "3/3"
+    commands:
+      - command: "shiraz pkg appimage --base <file> --apk <apk> --output <file> [--digitalis] [--arch <arch>] [--name <name>] [--version <version>]"
+        status: done
+        options:
+          - "--base <file>"
+          - "--apk <apk>"
+          - "--output <file>"
+          - "--digitalis"
+          - "--arch <arch>"
+          - "--name <name>"
+          - "--version <version>"
+      - command: "shiraz pkg flatpak --base <file> --apk <apk> --output <file> [--no-internet] [--digitalis] [--app-id <id>] [--name <name>] [--version <version>]"
+        status: done
+        options:
+          - "--base <file>"
+          - "--apk <apk>"
+          - "--output <file>"
+          - "--no-internet"
+          - "--digitalis"
+          - "--app-id <id>"
+          - "--name <name>"
+          - "--version <version>"
+      - command: "shiraz pkg deb --package <name> --version <version> --arch <arch> --binary <path> --output <file> [--maintainer <maintainer>] [--depends <depends>] [--description <description>]"
+        status: done
+        options:
+          - "--package <name>"
+          - "--version <version>"
+          - "--arch <arch>"
+          - "--binary <path>"
+          - "--output <file>"
+          - "--maintainer <maintainer>"
+          - "--depends <depends>"
+          - "--description <description>"
+
+  - name: "Internal Workers (hidden, require inherited descriptors)"
+    progress: "4/4"
+    commands:
+      # Argument order comes from shiraz-session's app_worker and service_worker.
+      - command: "shiraz app-worker <registry> <package> <sha256> <broker-fd> [<settings-json> [<component> [<launch-fd> <caller-uid>]]]"
+        status: done
+      - command: "shiraz service-worker <registry> <package> <sha256> <component> <channel-fd> <broker-fd>"
+        status: done
+      - command: "shiraz receiver-worker <registry> <package> <sha256> <component> <channel-fd> <broker-fd>"
+        status: done
+      - command: "shiraz job-worker <registry> <package> <sha256> <component> <channel-fd> <broker-fd> <parent-pid> <lifetime-fd|-1>"
+        status: done
+
+  - name: "Executable Shortcuts"
+    progress: "12/12"
+    commands:
+      - command: "shiraz-install-apk <apk> [--registry <dir>] [--no-aot] [--strict-abi]"
+        status: done
+        options: *install-options
+      - command: "shiraz-launch <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>]"
+        status: done
+        options: *launch-options
+      - command: "shiraz-daemon [--registry <dir>] [--no-prewarm] [--no-aot] [--sandbox|--no-sandbox] [--width <pixels>] [--height <pixels>] [--scale <number>]"
+        status: done
+        options: *daemon-options
+      - command: "shiraz-ctl status"
+        status: done
+      - command: "shiraz-ctl stop <package>"
+        status: done
+      - command: "shiraz-ctl stop-all"
+        status: done
+      - command: "shiraz-ctl refresh"
+        status: done
+      - command: "shiraz-ctl shutdown"
+        status: done
+      - command: "shiraz-ctl autostart-on"
+        status: done
+      - command: "shiraz-ctl autostart-off"
+        status: done
+      - command: "shiraz-ctl resources [--package <package>] [--kind <microphone|camera|audio-output|location|sensor|notification|wake-lock|clipboard|video-codec|speech>]"
+        status: done
+        options: *resource-options
+      - command: "shiraz-ctl stop-resource (--id <id> | --package <package> | --kind <kind> | --all)..."
+        status: done
+        options: *stop-options

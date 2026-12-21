@@ -2016,6 +2016,14 @@ RUST_MANIFEST ?= rust/Cargo.toml
 RUST_NDK_LIBS := -p shiraz-binder -p shiraz-elf-loader -p shiraz-icu -p shiraz-media -p shiraz-window
 RUST_NDK_PACKAGES := -p shiraz-ndk $(RUST_NDK_LIBS)
 
+.PHONY: rust-cmd rust-cmd-check
+rust-cmd:
+	python3 scripts/generate_rust_cmd.py
+rust-cmd-check:
+	python3 scripts/generate_rust_cmd.py --check
+	python3 rust/tests/test_generate_cmd.py
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-cli --test cmd_catalog
+
 .PHONY: rust-ndk-test rust-ndk-audit rust-ndk-check
 rust-ndk-test:
 	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) $(RUST_NDK_PACKAGES)
