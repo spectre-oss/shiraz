@@ -60,7 +60,7 @@ int main() {
     assert(!shiraz::should_enable_live_resize_watch(nullptr));
     assert(!shiraz::should_enable_live_resize_watch("dummy"));
     assert(!shiraz::should_enable_live_resize_watch("offscreen"));
-    assert(shiraz::should_enable_live_resize_watch("wayland"));
+    assert(!shiraz::should_enable_live_resize_watch("wayland"));
     assert(shiraz::should_enable_live_resize_watch("x11"));
     assert(shiraz::should_enable_live_resize_watch("cocoa"));
     assert(shiraz::should_enable_live_resize_watch("windows"));

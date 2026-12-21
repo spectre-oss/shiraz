@@ -64,10 +64,18 @@ final class BundleFixture {
         catch (UnsupportedOperationException expected) { }
         Bundle emptyCopy = new Bundle(Bundle.EMPTY); emptyCopy.putInt("mutable", 1);
         if (!Bundle.EMPTY.isEmpty() || emptyCopy.isEmpty()) throw new AssertionError("Mutable empty copy");
-        try { bundle.writeToParcel(null, 0); throw new AssertionError("Unsupported parcel write accepted"); }
-        catch (UnsupportedOperationException expected) { }
-        try { Bundle.CREATOR.createFromParcel(null); throw new AssertionError("Unsupported parcel read accepted"); }
-        catch (UnsupportedOperationException expected) { }
+        Parcel parcel = Parcel.obtain();
+        try {
+            Bundle saved = new Bundle();
+            saved.putInt("i", base.getInt("i"));
+            saved.putBundle("nested", emptyCopy);
+            saved.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            Bundle restored = Bundle.CREATOR.createFromParcel(parcel);
+            if (restored.getInt("i") != -7 || restored.getBundle("nested") == emptyCopy
+                    || restored.getBundle("nested").getInt("mutable") != 1)
+                throw new AssertionError("Saved state parcel round trip");
+        } finally { parcel.recycle(); }
         if (Bundle.CREATOR.newArray(2).length != 2) throw new AssertionError("Parcelable array creator");
         Message first = Message.obtain(); first.setData(bundle); Message second = Message.obtain(first);
         second.getData().putInt("i", 101);

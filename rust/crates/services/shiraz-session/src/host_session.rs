@@ -1245,13 +1245,22 @@ impl HostSessionInner {
                                 skip_cold_command: false,
                             })?;
                         }
+                        #[cfg(target_os = "linux")]
+                        let (inherited, _picker) = {
+                            let mut inherited = vec![broker_fd.as_raw_fd()];
+                            let picker =
+                                shiraz_art::attach_file_picker(&mut prep.env, &mut inherited)?;
+                            (inherited, picker)
+                        };
+                        #[cfg(not(target_os = "linux"))]
+                        let inherited = [broker_fd.as_raw_fd()];
                         let c = spawn_in_new_session(
                             &prep.command,
                             &prep.data_dir,
                             &prep.env,
                             out_file,
                             err_file,
-                            &[broker_fd.as_raw_fd()],
+                            &inherited,
                         )?;
                         boost_process_big_cores(c.id(), Duration::from_secs(3));
                         c

@@ -8,8 +8,19 @@ public abstract class AsyncTask<Params, Progress, Result> {
     public enum Status { PENDING, RUNNING, FINISHED }
     private static final AtomicInteger IDS = new AtomicInteger();
     private static final ThreadFactory FACTORY = new ThreadFactory() {
-        public Thread newThread(Runnable runnable) {
-            Thread thread = new Thread(runnable, "Shiraz AsyncTask #" + IDS.incrementAndGet());
+        public Thread newThread(final Runnable worker) {
+            Thread thread = new Thread(new Runnable() {
+                public void run() {
+                    try { worker.run(); }
+                    catch (RuntimeException | AssertionError error) {
+                        // Apps can submit plain Runnables directly to the shared
+                        // pools. A shutdownNow interrupt during sleep can then be
+                        // rethrown outside a FutureTask as an unchecked failure.
+                        if (!closing || !(error.getCause() instanceof InterruptedException))
+                            throw error;
+                    }
+                }
+            }, "Shiraz AsyncTask #" + IDS.incrementAndGet());
             thread.setDaemon(true); return thread;
         }
     };

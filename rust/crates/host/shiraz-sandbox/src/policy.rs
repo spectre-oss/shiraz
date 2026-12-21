@@ -208,7 +208,8 @@ pub fn build_linux_landlock_policy_with(
     rw.push(policy.data_dir.clone());
     rw.push(policy.cache_dir.clone());
     rw.extend(policy.extra_read_write_paths.iter().cloned());
-    rw.push("/tmp".to_owned());
+    // Guest temporary files belong in the per-app cache. A global /tmp grant
+    // also exposes downloads, user profiles and other applications' workspaces.
     rw.push("/dev/shm".to_owned());
 
     LinuxSandboxPlan {

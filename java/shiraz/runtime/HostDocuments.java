@@ -10,7 +10,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 
-/** App-scoped primary-volume document provider. URI grants are issued only by folder selection. */
+/** App-scoped documents with separate folder grants and session-only, read-only file grants. */
 public final class HostDocuments extends ContentProvider {
     public static final String AUTHORITY = "shiraz.documents";
     private static final Map<String,HostDocuments> stores = new HashMap<String,HostDocuments>();
@@ -133,6 +133,8 @@ public final class HostDocuments extends ContentProvider {
     public boolean onCreate(){return true;}
     public static String mime(File file){
         if(file.isDirectory())return DocumentsContract.Document.MIME_TYPE_DIR;
+        String name=file.getName();int dot=name.lastIndexOf('.');
+        if(dot>=0){String known=android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot+1));if(known!=null)return known;}
         try{String type=Files.probeContentType(file.toPath());if(type!=null)return type;}catch(IOException ignored){}
         return "application/octet-stream";
     }
@@ -140,8 +142,10 @@ public final class HostDocuments extends ContentProvider {
     private static final String[] COLUMNS={"document_id","_display_name","mime_type","flags","_size","last_modified"};
     private void row(MatrixCursor cursor,String[] columns,Uri scope,File file)throws IOException {
         Uri uri=documentUri(scope,file);Object[] values=new Object[columns.length];
-        int flags=file.canWrite()? (file.isDirectory()?8:2):0;
-        if(file.canWrite()&&!file.equals(grant(scope,1).directory))flags|=4|64;
+        Grant access=grant(scope,1);
+        boolean writable=((access.session|access.persisted)&2)!=0&&file.canWrite();
+        int flags=writable? (file.isDirectory()?8:2):0;
+        if(writable&&!file.equals(access.directory))flags|=4|64;
         for(int i=0;i<columns.length;i++){
             String column=columns[i];
             if(column.equals("document_id"))values[i]=DocumentsContract.getDocumentId(uri);

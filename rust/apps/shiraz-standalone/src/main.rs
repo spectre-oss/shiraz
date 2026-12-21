@@ -279,6 +279,11 @@ fn launch() -> io::Result<()> {
             "FONTCONFIG_FILE",
             root.join(".local/share/shiraz/fonts.conf"),
         );
+    // The Linux standalone includes ART's compiler, like the AppImage.
+    // Keep an explicit interpreter override for diagnostics.
+    if env::var_os("SHIRAZ_ART_MODE").is_none() {
+        cmd.env("SHIRAZ_ART_MODE", "jit");
+    }
     for (key, path) in [
         ("XKB_CONFIG_ROOT", ".local/share/X11/xkb"),
         ("ALSA_CONFIG_PATH", ".local/share/alsa/alsa.conf"),

@@ -7,7 +7,7 @@ import android.view.animation.*;
 public final class ActivityTransition implements AutoCloseable {
  private Bitmap outgoing,incoming;
  private Animation enter,exit;
- private long started=-1;
+ private long started=-1,requestedAt=-1;
  private boolean active,closing,extendEdges;
  private float scale;
  private final Transformation inTransform=new Transformation(),outTransform=new Transformation();
@@ -16,6 +16,9 @@ public final class ActivityTransition implements AutoCloseable {
  public boolean isRunning(){return active;}
  public boolean hasCachedContent(){return active&&started>=0;}
  public void start(Bitmap frame,Context context,int[] custom,boolean back,boolean disabled){
+  start(frame,context,custom,back,disabled,-1);
+ }
+ public void start(Bitmap frame,Context context,int[] custom,boolean back,boolean disabled,long launchUptime){
   finish();scale=android.animation.ValueAnimator.getDurationScale();if("1".equals(System.getenv("SHIRAZ_TRACE_FRAMES")))System.err.println("SHIRAZ_NAVIGATION back="+back+" disabled="+disabled+" scale="+scale+" custom="+(custom==null?"default":java.util.Arrays.toString(custom)));if(disabled||scale==0)return;
   Animation nextEnter,nextExit;
   if(custom!=null){nextEnter=load(context,custom[0]);nextExit=load(context,custom[1]);}
@@ -28,18 +31,17 @@ public final class ActivityTransition implements AutoCloseable {
    try{incoming=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);}catch(RuntimeException|Error e){close();throw e;}
   }
   frame.shirazCopyPixelsInto(outgoing);
-  enter=nextEnter;exit=nextExit;closing=back;extendEdges=custom==null;active=true;
+  enter=nextEnter;exit=nextExit;closing=back;extendEdges=custom==null;active=true;requestedAt=launchUptime;
   for(Animation a:new Animation[]{enter,exit})if(a!=null){a.restrictDuration(10000);a.initialize(w,h,w,h);a.setStartTime(0);}
  }
- // Snappy activity open/close: horizontal 10% travel, 220ms emphasized easing,
- // and immediate (startOffset=0) fade-in so incoming content shows on frame 1.
+ // Keep desktop travel short even for wide windows. App overrides use their own timing.
  private static Animation defaultAnimation(boolean back,boolean entering){
   Path path=new Path();path.moveTo(0,0);path.cubicTo(.05f,0,.133333f,.06f,.166666f,.4f);path.cubicTo(.208333f,.82f,.25f,1,1,1);
   AnimationSet set=new AnimationSet(false);
-  float from=entering?(back?-.1f:.1f):0,to=entering?0:(back?.1f:-.1f);
+  float from=entering?(back?-.05f:.05f):0,to=entering?0:(back?.05f:-.05f);
   TranslateAnimation move=new TranslateAnimation(Animation.RELATIVE_TO_PARENT,from,Animation.RELATIVE_TO_PARENT,to,Animation.RELATIVE_TO_PARENT,0,Animation.RELATIVE_TO_PARENT,0);
-  move.setDuration(220);move.setInterpolator(new PathInterpolator(path));move.setFillEnabled(true);move.setFillBefore(true);move.setFillAfter(true);set.addAnimation(move);
-  AlphaAnimation alpha=new AlphaAnimation(!back&&entering?0:1,back&&!entering?0:1);alpha.setDuration(150);alpha.setStartOffset(back&&!entering?20:0);alpha.setInterpolator(new LinearInterpolator());alpha.setFillEnabled(true);alpha.setFillBefore(true);alpha.setFillAfter(true);set.addAnimation(alpha);return set;
+  move.setDuration(165);move.setInterpolator(new PathInterpolator(path));move.setFillEnabled(true);move.setFillBefore(true);move.setFillAfter(true);set.addAnimation(move);
+  AlphaAnimation alpha=new AlphaAnimation(!back&&entering?0:1,back&&!entering?0:1);alpha.setDuration(115);alpha.setInterpolator(new LinearInterpolator());alpha.setFillEnabled(true);alpha.setFillBefore(true);alpha.setFillAfter(true);set.addAnimation(alpha);return set;
  }
  private static Animation load(Context context,int id){return id==0?null:AnimationUtils.loadAnimation(context,id);}
  /** Render fresh app content here only when invalidated; animation never dirties it. */
@@ -52,7 +54,9 @@ public final class ActivityTransition implements AutoCloseable {
   if(!active)return false;
   if(frame.getWidth()!=outgoing.getWidth()||frame.getHeight()!=outgoing.getHeight()){finish();return false;}
   if(!android.animation.ValueAnimator.areAnimatorsEnabled()){incoming.shirazCopyPixelsInto(frame);finish();return false;}
-  if(started<0)started=now;
+  // Activity creation and layout already used part of the transition. Advance
+  // to the current frame, keeping the incoming cache invalid until this draw.
+  if(started<0)started=requestedAt<0?now:Math.min(now,requestedAt);
   long time=(long)(Math.max(0,now-started)/(double)scale);
   if(time>=10000){incoming.shirazCopyPixelsInto(frame);finish();return false;}
   inTransform.clear();outTransform.clear();
@@ -63,6 +67,6 @@ public final class ActivityTransition implements AutoCloseable {
   return true;
  }
  private void draw(Canvas canvas,Bitmap bitmap,Transformation transform){if(transform.getAlpha()<=0)return;int save=canvas.save();try{canvas.concat(transform.getMatrix());if(transform.hasClipRect())canvas.clipRect(transform.getClipRect());drawPaint.setAlpha(Math.max(0,Math.min(255,Math.round(transform.getAlpha()*255))));if(extendEdges){int w=bitmap.getWidth(),h=bitmap.getHeight(),edge=(int)Math.ceil(w*.1);edgeSrc.set(0,0,1,h);edgeDst.set(-edge,0,0,h);canvas.drawBitmap(bitmap,edgeSrc,edgeDst,drawPaint);edgeSrc.set(w-1,0,w,h);edgeDst.set(w,0,w+edge,h);canvas.drawBitmap(bitmap,edgeSrc,edgeDst,drawPaint);}canvas.drawBitmap(bitmap,0,0,drawPaint);}finally{canvas.restoreToCount(save);}}
- private void finish(){active=false;enter=exit=null;started=-1;}
+ private void finish(){active=false;enter=exit=null;started=requestedAt=-1;}
  public void close(){finish();if(outgoing!=null)outgoing.recycle();if(incoming!=null)incoming.recycle();outgoing=incoming=null;}
 }

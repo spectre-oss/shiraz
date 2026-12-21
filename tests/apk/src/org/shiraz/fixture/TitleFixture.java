@@ -22,6 +22,6 @@ public final class TitleFixture {
   check(probe.getTitle()==null&&probe.calls==3,"invalid title mutated state");
   int resource=activity.getResources().getIdentifier("welcome","string",activity.getPackageName());activity.setTitle(resource);check(activity.getTitle().toString().equals(activity.getString(resource)),"resource title");activity.setTitle(FIRST);
  }
- public static void nativeTitle(String title){assertNativeTitle((title+" | Shiraz "+android.os.Build.VERSION.INCREMENTAL).getBytes(StandardCharsets.UTF_8));}
+ public static void nativeTitle(String title){assertNativeTitle((title+" — Privacy: Ctrl+Shift+P | Shiraz "+android.os.Build.VERSION.INCREMENTAL).getBytes(StandardCharsets.UTF_8));}
  public static void frame(Activity activity,int frame){if(frame==0){nativeTitle(FIRST);activity.setTitle(SECOND);}else if(frame==1){nativeTitle(SECOND);System.out.println("ACTIVITY_TITLE_SDL_OK");}}
 }

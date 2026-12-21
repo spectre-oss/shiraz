@@ -1254,6 +1254,13 @@ public class Activity extends ContextThemeWrapper
             throw new UnsupportedOperationException("Activity launch options");
         }
         if (requestCode >= 0
+                && shiraz.runtime.HostContentPicker.handles(intent)
+                && shiraz.runtime.DesktopFilePicker.available()) {
+            android.widget.PopupWindow.shirazClear();
+            shiraz.runtime.DesktopFilePicker.launch(this, intent, requestCode);
+            return;
+        }
+        if (requestCode >= 0
                 && shiraz.runtime.HostDocumentPicker.handles(intent)
                 && (!shiraz.runtime.HostContentPicker.handles(intent)
                         || !shiraz.runtime.HostContentPicker.hasConfiguredFile())) {

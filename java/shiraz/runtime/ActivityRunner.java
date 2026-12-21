@@ -21,6 +21,8 @@ import java.nio.charset.StandardCharsets;
 
 /** Initial host activity lifecycle and programmatic View startup frame. */
 public final class ActivityRunner {
+    private static final boolean MOBILE = "mobile".equalsIgnoreCase(System.getenv("SHIRAZ_FORM_FACTOR"))
+            || "phone".equalsIgnoreCase(System.getenv("SHIRAZ_FORM_FACTOR"));
     static String activityProcessName(String pkg,String declared) {
         String value=declared==null?pkg:declared;
         String plain=value.startsWith(pkg+":")?value.substring(pkg.length()+1):value;
@@ -217,8 +219,7 @@ public final class ActivityRunner {
                 // (SpectreOS/Wisp with Stevia OSK) report no hardware keyboard so text fields
                 // open the Wayland zwp_text_input_v3 on-screen keyboard automatically.
                 android.content.res.Configuration input=new android.content.res.Configuration();
-                boolean mobileFormFactor = "mobile".equalsIgnoreCase(System.getenv("SHIRAZ_FORM_FACTOR"));
-                if (mobileFormFactor) {
+                if (MOBILE) {
                     input.keyboard=android.content.res.Configuration.KEYBOARD_NOKEYS;
                     input.keyboardHidden=android.content.res.Configuration.KEYBOARDHIDDEN_YES;
                     input.hardKeyboardHidden=android.content.res.Configuration.HARDKEYBOARDHIDDEN_YES;
@@ -342,6 +343,7 @@ public final class ActivityRunner {
             finally { try{RuntimeBroker.close();}finally{if(profile)dalvik.system.VMDebug.stopMethodTracing();} }
         }},new DedicatedProcess.Task(){public void run() throws Throwable {
             android.app.ActivityThread.shirazClear();
+            DesktopFilePicker.shutdown();
             try { android.os.AsyncTask.shirazShutdown(); }
             finally {
                 try { try { android.database.sqlite.SQLiteDatabase.shirazShutdown(); } finally { try { android.media.SoundPool.shirazShutdown(); } finally { android.speech.tts.TextToSpeech.shirazShutdown(); } } }
@@ -450,10 +452,12 @@ public final class ActivityRunner {
                                 navigation.close();navDonePending=false;navFirstFramePending=-1;
                                 final long resizeStarted=android.os.SystemClock.uptimeMillis();
                                 cancelApplicationPointer(resizeStarted);
-                                // Wayland keyboards reduce the available viewport, not Android's
-                                // screen configuration. Retain the editor/activity across that resize.
-                                boolean requested=context.inputMethod!=null&&context.inputMethod.shirazKeyboardRequested();
-                                if(NativeSurface.usesWaylandTextInput()&&newDensity==densityDpi&&newWidth==width&&
+                                // A hardware keyboard also requests text input on focus. A desktop
+                                // height drag must still update the Android display and resources.
+                                boolean requested=(MOBILE||HostInput.hasTouchscreen())&&context.inputMethod!=null
+                                        &&context.inputMethod.shirazKeyboardRequested();
+                                boolean wayland=NativeSurface.usesWaylandTextInput();
+                                if(wayland&&newDensity==densityDpi&&newWidth==width&&
                                         (keyboardFullHeight>0&&newHeight<=keyboardFullHeight||requested&&newHeight<height)){
                                     if(keyboardFullHeight==0)keyboardFullHeight=height;
                                     Bitmap replacement=Bitmap.createBitmap(newWidth,newHeight,Bitmap.Config.ARGB_8888);replacement.setDensity(newDensity);
@@ -482,13 +486,16 @@ public final class ActivityRunner {
                                     }catch(RuntimeException|LinkageError error){System.err.println("SHIRAZ_RESIZE_TRACE unavailable="+error.getClass().getName());}
                                 }
                                 try{
-                                    boolean recreated=stack.currentLifecycle().reconfigure(before,activityNext,changed,new Runnable(){public void run(){
+                                    Runnable apply=new Runnable(){public void run(){
                                         surface.resize(newWidth,newHeight);resources.shirazResizeDisplay(newWidth,newHeight,newDensity);
                                         android.content.res.Resources.shirazSetSystemDisplay(newWidth,newHeight,newDensity);
                                         Bitmap previous=bitmap[0];bitmap[0]=replacement;previous.recycle();
                                         width=newWidth;height=newHeight;densityDpi=newDensity;
                                         if(appChanged!=0)app.onConfigurationChanged(new android.content.res.Configuration(next));
-                                    }});
+                                    }};
+                                    ActivityLifecycle life=stack.currentLifecycle();
+                                    boolean recreated=wayland?life.resize(before,activityNext,changed,apply,resizeStarted)
+                                            :life.reconfigure(before,activityNext,changed,apply);
                                     System.err.println("SHIRAZ_RESIZE applied="+newWidth+"x"+newHeight+" changes=0x"+Integer.toHexString(changed)+" recreated="+recreated+" elapsed_ms="+(android.os.SystemClock.uptimeMillis()-resizeStarted));
                                     activity=stack.current();configurations.put(activity,new android.content.res.Configuration(activity.getResources().getConfiguration()));rendered=null;overlayRevision=dialogRevision=-1;if(recreated){priorFocus=null;modalFocus=false;}
                                     View root=activity.shirazContentView();if(root!=null){if(!recreated)root.dispatchConfigurationChanged(new android.content.res.Configuration(activity.getResources().getConfiguration()));root.requestLayout();root.invalidate();}
@@ -503,7 +510,9 @@ public final class ActivityRunner {
                                 android.location.LocationManager manager=(android.location.LocationManager)context.getSystemService(android.content.Context.LOCATION_SERVICE);
                                 manager.shirazSetTestLocation(TestLocationConfig.parse(Double.toString(latitude)+","+Double.toString(longitude)+","+Float.toString(accuracy)));
                             }
-                            private boolean hostFocused,touchMode,hostVisible=true;
+                            // A desktop pointer should not select a keyboard target on launch.
+                            // Navigation keys switch to keyboard mode. Editors remain focusable.
+                            private boolean hostFocused,touchMode=true,hostVisible=true;
                             @Override public void onWindowVisibility(boolean visible){if(hostVisible!=visible){hostVisible=visible;context.foreground(visible);stack.setVisible(visible);if(!visible){navigation.close();navDonePending=false;navFirstFramePending=-1;app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);}}context.capture.setForeground(visible&&hostFocused);android.widget.PopupWindow.shirazWindowState(hostFocused,hostVisible,touchMode);DialogOverlay.windowVisibility(activity.shirazContentView(),visible);}
                             private void touchMode(boolean value){touchMode=value;android.widget.PopupWindow.shirazWindowState(hostFocused,hostVisible,touchMode);DialogOverlay.touchMode(activity.shirazContentView(),value);}
                             @Override public void onWindowFocus(boolean focused){hostFocused=focused;context.capture.setForeground(focused&&hostVisible);android.widget.PopupWindow.shirazWindowState(hostFocused,hostVisible,touchMode);DialogOverlay.windowFocus(activity.shirazContentView(),focused);}
@@ -518,18 +527,34 @@ public final class ActivityRunner {
                             private long overlayRevision = -1, dialogRevision = -1;
                             private boolean applicationPointer, modalFocus, dumpAfterLayout;private View priorFocus;private android.view.MotionEvent lastApplicationEvent;
                             private void cancelApplicationPointer(long time){if(applicationPointer){applicationPointer=false;android.view.MotionEvent event=lastApplicationEvent==null?android.view.MotionEvent.shirazObtain(downTime,time,android.view.MotionEvent.ACTION_CANCEL,0,0,0x1002):android.view.MotionEvent.obtain(lastApplicationEvent);event.setAction(android.view.MotionEvent.ACTION_CANCEL);try{activity.getWindow().shirazDispatchTouchEvent(event);}finally{event.recycle();}}}
-                            private void drainGestureCallbacks(){android.os.Looper looper=android.os.Looper.myLooper();if(looper!=null)looper.shirazDispatchDueNow(64);}
+                            private void settleResize(boolean force){
+                                long now=android.os.SystemClock.uptimeMillis();
+                                if(!stack.currentLifecycle().settleResize(now,force))return;
+                                activity=stack.current();
+                                configurations.put(activity,activity.getResources().getConfiguration());
+                                rendered=null;overlayRevision=dialogRevision=-1;priorFocus=null;modalFocus=false;lastTitle=null;
+                                System.err.println("SHIRAZ_RESIZE settled="+width+"x"+height+" recreated=true elapsed_ms="+(android.os.SystemClock.uptimeMillis()-now));
+                            }
+                            private void drainGestureCallbacks(){settleResize(true);android.os.Looper looper=android.os.Looper.myLooper();if(looper!=null)looper.shirazDispatchDueNow(64);}
                             private void modalInput(long time){if(DialogOverlay.hasVisible()||android.widget.PopupWindow.shirazCapturesApplicationPointer()){cancelApplicationPointer(time);if(!modalFocus){View root=activity.shirazContentView();if(root!=null){priorFocus=root.findFocus();root.clearFocus();}modalFocus=true;}}else if(modalFocus){modalFocus=false;if(priorFocus!=null&&priorFocus.isAttachedToWindow())priorFocus.requestFocus();priorFocus=null;}}
                             @Override public void onKey(int action, int key, int scan, int repeat, int meta, int flags, long down, long time) {
                                 if(action==android.view.KeyEvent.ACTION_DOWN)drainGestureCallbacks();
                                 if (activity.isFinishing()) return;
                                 android.view.KeyEvent event = new android.view.KeyEvent(down,time,action,key,repeat,meta,0,scan,flags,0x101);
-                                if(action==0&&(key>=19&&key<=23||key==61||key==66||key==92||key==93||key==122||key==123))touchMode(false);
+                                if(action==android.view.KeyEvent.ACTION_DOWN&&(key>=19&&key<=23||key==61||key==66||key==92||key==93||key==122||key==123)){
+                                    boolean entering=touchMode;
+                                    touchMode(false);
+                                    View root=activity.shirazContentView();
+                                    if(entering&&key!=android.view.KeyEvent.KEYCODE_TAB&&!modalFocus&&root!=null&&!root.hasFocus()){
+                                        if(root.restoreDefaultFocus()&&key>=19&&key<=22)return;
+                                    }
+                                }
                                 // KeyEvents may be retained for asynchronous dispatch by applications.
                                 if(event.getKeyCode()==android.view.KeyEvent.KEYCODE_P&&event.isCtrlPressed()&&event.isShiftPressed()){if(event.getAction()==0&&event.getRepeatCount()==0)context.capture.showPrivacy(activity);return;}modalInput(time); if(!android.widget.PopupWindow.shirazKey(event)&&!DialogOverlay.key(event))activity.getWindow().shirazDispatchKeyEvent(event);
                                 if(action==android.view.KeyEvent.ACTION_UP){drainGestureCallbacks();modalInput(time);}
                             }
                             @Override public void onText(String text, long time) {
+                                settleResize(true);
                                 if (activity.isFinishing()) return;
                                 modalInput(time);
                                 if(context.inputMethod!=null&&context.inputMethod.shirazCommitText(text))return;
@@ -539,11 +564,13 @@ public final class ActivityRunner {
                                 if(event.getKeyCode()==android.view.KeyEvent.KEYCODE_P&&event.isCtrlPressed()&&event.isShiftPressed()){if(event.getAction()==0&&event.getRepeatCount()==0)context.capture.showPrivacy(activity);return;}modalInput(time); if(!android.widget.PopupWindow.shirazKey(event)&&!DialogOverlay.key(event))activity.getWindow().shirazDispatchKeyEvent(event);
                             }
                             @Override public void onComposingText(String text, int start, int length, long time) {
+                                settleResize(true);
                                 if (activity.isFinishing()) return;
                                 modalInput(time);
                                 if(context.inputMethod!=null)context.inputMethod.shirazSetComposingText(text,start,length);
                             }
                             @Override public void onScroll(float x,float y,float horizontal,float vertical,long time){
+                                settleResize(true);
                                 if(activity.isFinishing())return;finishNavigation();
                                 android.view.MotionEvent event=android.view.MotionEvent.shirazScroll(time,x,y,horizontal,vertical);
                                 try{if(!DialogOverlay.genericMotion(event)&&!android.widget.PopupWindow.shirazGenericMotion(event))activity.getWindow().shirazDispatchGenericMotionEvent(event);}finally{event.recycle();}
@@ -607,7 +634,7 @@ public final class ActivityRunner {
                                 try{routePointer(event);}finally{event.recycle();}
                             }
                             private void routePointer(android.view.MotionEvent event) {
-                                int action=event.getActionMasked(),source=event.getSource();float x=event.getX(),y=event.getY();long eventTime=event.getEventTime();
+                                int action=event.getActionMasked();float x=event.getX(),y=event.getY();long eventTime=event.getEventTime();
                                 if(action==android.view.MotionEvent.ACTION_DOWN)drainGestureCallbacks();
                                 if (activity.isFinishing()) return;
                                 if(action==android.view.MotionEvent.ACTION_HOVER_MOVE){
@@ -624,7 +651,7 @@ public final class ActivityRunner {
                                 if(action==android.view.MotionEvent.ACTION_DOWN){if(traceNav)lastDownUptimeMs=android.os.SystemClock.uptimeMillis();finishNavigation();}
                                 else if(action==android.view.MotionEvent.ACTION_UP&&traceNav)lastUpUptimeMs=android.os.SystemClock.uptimeMillis();
                                 if(context.capture.pointer(action,x,y,width,activity)){cancelApplicationPointer(eventTime);return;}
-                                if(action==android.view.MotionEvent.ACTION_DOWN)touchMode((source&0x1002)==0x1002);
+                                if(action==android.view.MotionEvent.ACTION_DOWN)touchMode(true);
                                 boolean routed=false;
                                 if(DialogOverlay.hasVisible()){
                                  if("1".equals(System.getenv("SHIRAZ_TRACE_INPUT"))&&action==android.view.MotionEvent.ACTION_DOWN){System.err.println("SHIRAZ_POINTER_ROUTE dialog x="+x+" y="+y);if("1".equals(System.getenv("SHIRAZ_DUMP_VIEWS")))DialogOverlay.dumpVisible(System.err);}
@@ -662,6 +689,7 @@ public final class ActivityRunner {
                             private boolean keepFrame;
                             private final Runnable traversal=new Runnable(){public void run(){keepFrame=renderFrame();}};
                             @Override public boolean onFrame() {
+                                settleResize(false);
                                 HostInput.updateTouchscreen(NativeSurface.hasTouchscreen());
                                 if(context.inputMethod!=null)context.inputMethod.shirazCheckEditor();
                                 long frameStart=traceFrames?System.nanoTime():0;
@@ -669,9 +697,10 @@ public final class ActivityRunner {
                                 NativeSurface.pollNativeLooper();
                                 ActivityLaunchResolver.Request launch=context.launches.poll();
                                 if(launch!=null||activity.isFinishing()){
+                                    settleResize(true);
                                     Activity previousActivity=activity;boolean back=launch==null;
-                                    long launchBeginMs=traceNav?android.os.SystemClock.uptimeMillis():0;
-                                    cancelApplicationPointer(android.os.SystemClock.uptimeMillis());
+                                    long launchBeginMs=android.os.SystemClock.uptimeMillis();
+                                    cancelApplicationPointer(launchBeginMs);
                                     configurations.put(activity,new android.content.res.Configuration(activity.getResources().getConfiguration()));
                                     android.widget.PopupWindow.shirazClear();DialogOverlay.clear();attach(null);windowObserver[0].shirazKill();windowObserver[0]=android.view.ViewTreeObserver.shirazCreateWindowObserver();
                                     if(launch!=null)stack.launch(launch.intent(),launch.launchMode);
@@ -679,7 +708,7 @@ public final class ActivityRunner {
                                     activity=stack.current();if(activity==null){backgroundEligible[0]=true;navigation.close();navDonePending=false;navFirstFramePending=-1;return false;}
                                     int[] oldTransition=previousActivity.shirazTakeTransition(),newTransition=activity.shirazTakeTransition();
                                     if(activity!=previousActivity){
-                                        navigation.start(bitmap[0],activity,newTransition!=null?newTransition:oldTransition,back,launch!=null&&(launch.intent().getFlags()&android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION)!=0);
+                                        navigation.start(bitmap[0],activity,newTransition!=null?newTransition:oldTransition,back,launch!=null&&(launch.intent().getFlags()&android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION)!=0,launchBeginMs);
                                         if(traceNav){
                                             navStartMs=android.os.SystemClock.uptimeMillis();
                                             navLaunchMs=navStartMs-launchBeginMs;
@@ -798,7 +827,7 @@ public final class ActivityRunner {
                                      if(navFirstFramePending>=0){
                                       long upToFirst=(navUpMs>=0&&nowMs>=navUpMs)?(nowMs-navUpMs):-1;
                                       long downToFirst=(navDownMs>=0&&nowMs>=navDownMs)?(nowMs-navDownMs):-1;
-                                      long upToLaunch=(navUpMs>=0&&navStartMs>=navUpMs)?(navStartMs-navUpMs):-1;
+                                      long upToLaunch=(navUpMs>=0&&navStartMs-navLaunchMs>=navUpMs)?(navStartMs-navLaunchMs-navUpMs):-1;
                                       System.err.println("SHIRAZ_NAV_TIMING phase=first_frame down_to_first_ms="+downToFirst+" up_to_first_ms="+upToFirst+" up_to_launch_ms="+upToLaunch+" launch_ms="+navLaunchMs+" layout_draw_ms="+(nowMs-navStartMs)+" transition_running="+navigation.isRunning());
                                       navFirstFramePending=-1;
                                      }

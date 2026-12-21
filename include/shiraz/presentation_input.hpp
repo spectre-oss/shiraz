@@ -26,14 +26,14 @@ inline float pinch_scroll_delta(int numFingers, float dDist) {
     return dDist * 18.0f;
 }
 
-// Live-resize SDL event watches repaint synchronously while interactive window
-// drag loops run on live compositors (Wayland, X11, Cocoa, Windows). Headless
-// dummy/offscreen video drivers stay driven solely by the main presentation loop
-// so frame-damage accounting remains deterministic.
+// Wayland delivers configure events through the normal event pump. Presenting
+// here can block that pump on vsync and show a scaled copy of the previous frame.
+// Retain synchronous repaint on platforms with blocking window drag loops.
 inline bool should_enable_live_resize_watch(const char* videoDriver) {
     if (!videoDriver || !*videoDriver)
         return false;
-    return std::strcmp(videoDriver, "dummy") != 0 && std::strcmp(videoDriver, "offscreen") != 0;
+    return std::strcmp(videoDriver, "dummy") != 0 && std::strcmp(videoDriver, "offscreen") != 0 &&
+           std::strcmp(videoDriver, "wayland") != 0;
 }
 
 } // namespace shiraz

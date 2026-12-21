@@ -40,10 +40,9 @@ public final class ActivityTasks implements AutoCloseable {
             if(fresh){if(tasks.size()>=16)throw new IllegalStateException("Activity task limit");target=new Task(key,new ActivityStack(factory,activation));}
             try{
                 if(previous!=null)previous.stack.setVisible(false);
-                // Start or deliver while hidden, then activate only the destination task.
-                target.stack.setVisible(false);
-                target.stack.launch(snapshot,mode>=3?2:mode);
-                target.stack.setVisible(visible);
+                // Make only the destination visible. Starting it hidden would trigger
+                // onStop/onRestart before its first onResume, even at initial launch.
+                target.stack.launch(snapshot,mode>=3?2:mode,visible);
             }catch(RuntimeException|Error failure){
                 try{if(fresh)target.stack.close();else target.stack.setVisible(false);}catch(RuntimeException|Error cleanup){if(cleanup!=failure)failure.addSuppressed(cleanup);}
                 if(previous!=null)try{previous.stack.setVisible(visible);}catch(RuntimeException|Error restore){if(restore!=failure)failure.addSuppressed(restore);}

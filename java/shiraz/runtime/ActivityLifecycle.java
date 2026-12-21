@@ -112,6 +112,42 @@ public final class ActivityLifecycle implements AutoCloseable {
  }
  public boolean reconfigure(Configuration configuration,int changes,Runnable apply){return reconfigure(configuration,changes,changes,apply);}
  public boolean reconfigure(Configuration before,Configuration configuration,int changes,Runnable apply){return reconfigure(configuration,changes,policy.significantChanges(before,configuration,changes),apply);}
+ // A single configure is immediate. During a drag, update the real resources
+ // and layout on every frame, but only restart for the final resource bucket.
+ private static final long RESIZE_QUIET_MS=80;
+ private long lastResizeMs=-1;
+ private Configuration deferredFrom;
+ public boolean resize(Configuration before,Configuration next,int changes,Runnable apply,long now){
+  thread();
+  boolean dragging=lastResizeMs>=0&&now>=lastResizeMs&&now-lastResizeMs<RESIZE_QUIET_MS;
+  lastResizeMs=now;
+  if(deferredFrom!=null){
+   before=deferredFrom;
+   changes=new Configuration(before).updateFrom(next);
+  }
+  int significant=policy.significantChanges(before,next,changes);
+  if(dragging&&before.densityDpi==next.densityDpi&&policy.requiresRecreation(significant)){
+   enter();
+   try {
+    requireCreated();
+    if(deferredFrom==null)deferredFrom=new Configuration(before);
+    apply.run();
+    return false;
+   }finally{transition=false;}
+  }
+  deferredFrom=null;
+  return reconfigure(next,changes,significant,apply);
+ }
+ /** Finish a live drag once quiet, or before dispatching input into the new layout. */
+ public boolean settleResize(long now,boolean force){
+  thread();
+  if(force)lastResizeMs=-1;
+  if(deferredFrom==null||(!force&&now-lastResizeMs<RESIZE_QUIET_MS))return false;
+  deferredFrom=null;
+  if(activity.isFinishing())return false;
+  recreate();
+  return true;
+ }
  private boolean reconfigure(Configuration configuration,int changes,int significant,Runnable apply){
   if(configuration==null||apply==null)throw new NullPointerException();enter();
   try{
@@ -124,6 +160,7 @@ public final class ActivityLifecycle implements AutoCloseable {
  /** Explicit application request, independent of manifest configChanges. */
  public void recreate(){enter();try{requireCreated();if(!activity.isFinishing())replace(new Runnable(){public void run(){}});}finally{transition=false;}}
  private void replace(Runnable apply){
+   deferredFrom=null;
    activity.shirazSetLifecycleState(true,false,activity.getLastNonConfigurationInstance());pause();
    Bundle saved=new Bundle();
    if(targetSdk<28)state("onSaveInstanceState",saved);
@@ -132,7 +169,8 @@ public final class ActivityLifecycle implements AutoCloseable {
    Object retained=activity.onRetainNonConfigurationInstance();
    android.content.Intent intent=activity.getIntent();
    PermissionRequests permissions=activity.shirazTakePermissionRequests();
-   try{destroy();apply.run();launch(saved,retained,intent,permissions);}catch(RuntimeException|Error failure){if(permissions!=null)permissions.close();throw failure;}
+   Activity previous=activity;
+   try{destroy();apply.run();launch(saved,retained,intent,permissions);DesktopFilePicker.recreated(previous,activity);}catch(RuntimeException|Error failure){if(permissions!=null)permissions.close();throw failure;}
  }
 
  @Override public void close(){close(null);}

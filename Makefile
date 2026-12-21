@@ -2068,6 +2068,8 @@ rust-standalone-package: rust-standalone-bins
 rust-standalone-smoke:
 	python3 scripts/build_macos_fixture.py --fixture standalone
 	$(CC) -shared -fPIC -nostdlib -Wl,-z,defs $(JNI_CFLAGS) tests/bionic_load.c -o build/standalone-apk/libshiraz-bionic-probe.so
+	# Require Android libc so a host dlopen fallback cannot mask a broken guest loader.
+	$(if $(wildcard .local/bin/patchelf),.local/bin/patchelf,patchelf) --add-needed libc.so build/standalone-apk/libshiraz-bionic-probe.so
 	python3 scripts/standalone_smoke.py
 
 rust-check:

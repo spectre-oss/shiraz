@@ -1344,6 +1344,7 @@ void present(const Surface& initial, const std::string& title, int frames,
                            image.width, image.height, source, eventTime(timestamp));
     };
     auto ownWindow = [&](Uint32 id) { return id == 0 || id == SDL_GetWindowID(window.get()); };
+    const bool waylandWindow = currentVideoDriver == "wayland";
     DisplayGeometry lastGeometry{0, 0, 0, 0, 0};
     int unsettledGeometry = 0;
     auto syncGeometry = [&](Uint32 timestamp = 0) {
@@ -1392,7 +1393,10 @@ void present(const Surface& initial, const std::string& title, int frames,
                 resize(image, width, height);
             if (image.width != width || image.height != height)
                 throw std::runtime_error("Display callback did not update surface geometry");
-            upload();
+            // Wayland presents only after tick. Upload the redrawn app once,
+            // skipping the empty surface allocated during a resize.
+            if (!waylandWindow || !tick)
+                upload();
         }
         lastGeometry = geometry;
 #if defined(__linux__)
@@ -1403,10 +1407,12 @@ void present(const Surface& initial, const std::string& title, int frames,
     const char* formFactor = std::getenv("SHIRAZ_FORM_FACTOR");
     const bool isMobileFormFactor =
         formFactor && (std::string(formFactor) == "phone" || std::string(formFactor) == "mobile");
-    const double aspect =
-        (isMobileFormFactor && !std::getenv("SHIRAZ_WINDOW_ASPECT"))
-            ? 0.0
-            : shiraz::window_aspect(std::getenv("SHIRAZ_WINDOW_ASPECT"), image.width, image.height);
+    // Let Wayland compositors tile and resize the surface without a competing
+    // SDL_SetWindowSize for each configure. An explicit ratio still wins.
+    const char* aspectSetting = std::getenv("SHIRAZ_WINDOW_ASPECT");
+    const double aspect = (isMobileFormFactor || waylandWindow) && !aspectSetting
+                              ? 0.0
+                              : shiraz::window_aspect(aspectSetting, image.width, image.height);
     int lockedWidth = 0, lockedHeight = 0;
     SDL_GetWindowSize(window.get(), &lockedWidth, &lockedHeight);
     int scriptedWidth = -1, scriptedHeight = -1; // replay/live resizes request exact sizes
@@ -1519,7 +1525,21 @@ void present(const Surface& initial, const std::string& title, int frames,
         }
 #endif
         SDL_Event event;
+        bool pendingGeometry = false;
+        Uint32 geometryTime = 0;
         while (SDL_PollEvent(&event)) {
+            // Drain configure bursts before relayout. Flush first at any
+            // input/focus boundary so coordinates use the new geometry.
+            if (pendingGeometry &&
+                !(event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
+                  (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+                   event.window.event == SDL_WINDOWEVENT_RESIZED ||
+                   event.window.event == SDL_WINDOWEVENT_EXPOSED ||
+                   event.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED ||
+                   event.window.event == SDL_WINDOWEVENT_MOVED))) {
+                syncGeometry(geometryTime);
+                pendingGeometry = false;
+            }
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID)) {
                 switch (event.window.event) {
                 case SDL_WINDOWEVENT_EXPOSED:
@@ -1679,10 +1699,14 @@ void present(const Surface& initial, const std::string& title, int frames,
                 }
                 lockedWidth = width;
                 lockedHeight = height;
-                syncGeometry(event.common.timestamp);
+                if (waylandWindow) {
+                    pendingGeometry = true;
+                    geometryTime = event.common.timestamp;
+                } else
+                    syncGeometry(event.common.timestamp);
             }
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
-                event.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED)
+                event.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED && !pendingGeometry)
                 syncGeometry(event.common.timestamp);
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
                 event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
@@ -1973,13 +1997,14 @@ void present(const Surface& initial, const std::string& title, int frames,
         }
         if (!running)
             break;
-        syncGeometry();
+        syncGeometry(pendingGeometry ? geometryTime : 0);
         const double tickStarted = frameStats.enabled ? FrameStats::now() : 0;
         gpu_prepare();
         if (tick) {
+            const int frameWidth = image.width, frameHeight = image.height;
             if (!tick(image))
                 break;
-            if (image.width != textureWidth || image.height != textureHeight)
+            if (image.width != frameWidth || image.height != frameHeight)
                 throw std::runtime_error("Frame callback changed presentation geometry");
             upload();
         }

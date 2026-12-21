@@ -24,13 +24,16 @@ public final class ActivityStack implements AutoCloseable {
  private void prepare(ActivityLifecycle life){activation.prepare(life);life.setVisible(visible);}
  public int size(){thread();return entries.size();}
  public void launch(Intent intent){launch(intent,android.content.pm.ActivityInfo.LAUNCH_MULTIPLE);}
- public void launch(Intent intent,int mode){
+ public void launch(Intent intent,int mode){launch(intent,mode,visible);}
+ // Switching tasks must not resume a covered screen before the launch resolves.
+ void launch(Intent intent,int mode,boolean destinationVisible){
   if(intent==null)throw new NullPointerException("intent");enter();
   try{
    if(mode<0||mode>2)throw new UnsupportedOperationException("Separate activity task launch modes are not implemented");
    if(mode!=0&&intent.getComponent()==null)throw new IllegalArgumentException("Retained launch requires a resolved component");
    // Snapshot before any lifecycle callback; failed copying leaves the old activity untouched.
    Intent snapshot=intent.shirazBroadcastCopy();
+   visible=destinationVisible;
    // The standalone task root has no external result recipient to transfer.
    // Reject non-root forwarding until result ownership is tracked per launch.
    if((snapshot.getFlags()&Intent.FLAG_ACTIVITY_FORWARD_RESULT)!=0&&entries.size()>1)

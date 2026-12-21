@@ -847,6 +847,15 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             }
         }
     }
+    if opts.sandbox && system == HostOs::Linux && execution_mode == "jit" {
+        // Host ART otherwise writes perf maps to the global /tmp directory,
+        // which the guest must not be able to read or modify.
+        execution_options.extend([
+            "-Xcompiler-option".into(),
+            "--no-generate-debug-info".into(),
+        ]);
+    }
+
     let mut classpath = format!("{}:{}", cp_framework.display(), cp_apk.display());
     let has_legacy_http = legacy_http.is_file();
     if has_legacy_http {
@@ -1150,6 +1159,17 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         env.insert("SHIRAZ_SERVICE_CALLER_UID".to_owned(), cuid.to_string());
     }
 
+    #[cfg(target_os = "linux")]
+    let _picker = if system == HostOs::Linux
+        && matches!(
+            &opts.target,
+            LaunchTargetKind::LauncherActivity | LaunchTargetKind::ExplicitActivity { .. }
+        ) {
+        Some(crate::attach_file_picker(&mut env, &mut inherited)?)
+    } else {
+        None
+    };
+
     let effective_allow_network = if is_isolated_service {
         false
     } else {
@@ -1162,16 +1182,16 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             std::fs::canonicalize(&opts.root)?
                 .to_string_lossy()
                 .into_owned(),
-            apk.parent()
-                .unwrap_or_else(|| Path::new("/"))
-                .to_string_lossy()
-                .into_owned(),
+            // Opening an APK must not grant access to its entire Downloads folder.
+            apk.to_string_lossy().into_owned(),
         ];
-        if let Some(live_in) = env.get("SHIRAZ_LIVE_INPUT").filter(|s| !s.is_empty())
-            && let Ok(canon) = std::fs::canonicalize(live_in)
-            && let Some(p) = canon.parent()
-        {
-            ro_paths.push(p.to_string_lossy().into_owned());
+        for key in ["SHIRAZ_LIVE_INPUT", "SHIRAZ_INPUT_SCRIPT"] {
+            if let Some(input) = env.get(key).filter(|s| !s.is_empty())
+                && let Ok(canon) = std::fs::canonicalize(input)
+                && canon.is_file()
+            {
+                ro_paths.push(canon.to_string_lossy().into_owned());
+            }
         }
         extend_external_symlink_ro_paths(&mut ro_paths, &opts.root, &inputs.required, &legacy_http);
         if !aot_dir_raw.is_empty() {
@@ -1264,11 +1284,25 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                 }
             }
         } else if system == HostOs::Linux {
-            if let Some(xdg_rt) = env.get("XDG_RUNTIME_DIR").filter(|s| !s.is_empty())
-                && Path::new(xdg_rt).is_absolute()
+            // Optional frame metrics may be outside the app cache. Give the
+            // recorder access to just the requested file, even under /tmp.
+            if let Some(path) = env.get("SHIRAZ_FRAME_STATS").map(Path::new)
+                && path.is_absolute()
             {
-                extra_rw.push(xdg_rt.clone());
+                if !path.exists() {
+                    File::create_new(path)?;
+                }
+                if path.is_file() {
+                    extra_rw.push(std::fs::canonicalize(path)?.to_string_lossy().into_owned());
+                }
             }
+            // Socket connections need no directory grant. In particular the
+            // desktop's runtime directory can contain other portal documents.
+            env.insert(
+                "TMPDIR".into(),
+                work.join("cache").to_string_lossy().into_owned(),
+            );
+            env.remove("DBUS_SESSION_BUS_ADDRESS");
             extend_linux_device_rw_paths(&mut extra_rw);
         }
 

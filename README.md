@@ -103,6 +103,17 @@ is stopped. A regular Cargo build still uses the source tree's runtime.
 Graphical apps need a Linux desktop, and APKs with native libraries need compatible
 x86-64 code. Android API coverage remains experimental.
 
+The Linux standalone uses ART's JIT by default. Set `SHIRAZ_ART_MODE=interpreter`
+to diagnose compiler issues. On Wayland, the app follows the compositor's window
+size. Set `SHIRAZ_WINDOW_ASPECT=9:16` to request a fixed ratio.
+
+For Android file requests, the Linux launcher uses the desktop's XDG FileChooser
+portal, with `kdialog` or `zenity` as fallbacks. Minimal Wayland sessions need a
+FileChooser portal backend or one of these tools. With the default sandbox,
+selecting a local regular file gives the app a read-only Android URI for a copy
+of that file (up to 512 MiB). Browsing and canceling do not grant directory access.
+Shiraz removes its temporary copy on normal shutdown. The app can keep its own copy.
+
 To verify and fetch an open-source APK from F-Droid using Shiraz's pinned repository check:
 
 ```sh

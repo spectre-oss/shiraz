@@ -2,6 +2,28 @@
 import android.app.Activity;import android.os.Looper;import java.util.*;
 public final class UiThreadSmoke {
  static void check(boolean value,String why){if(!value)throw new AssertionError(why);}
+ private static void checkPoolShutdown() throws Exception {
+  final java.util.concurrent.CountDownLatch started=new java.util.concurrent.CountDownLatch(2);
+  final Thread[] workers=new Thread[2];
+  final Throwable[] failures=new Throwable[2];
+  for(int i=0;i<workers.length;i++){
+   final int slot=i;
+   android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(new Runnable(){public void run(){
+    workers[slot]=Thread.currentThread();
+    workers[slot].setUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler(){
+     public void uncaughtException(Thread t,Throwable error){failures[slot]=error;}
+    });
+    started.countDown();
+    try {Thread.sleep(10000);}
+    catch(InterruptedException e){throw slot==0?new AssertionError(e):new AssertionError("unrelated failure");}
+   }});
+  }
+  check(started.await(3,java.util.concurrent.TimeUnit.SECONDS),"Shared workers started");
+  android.os.AsyncTask.shirazShutdown();
+  for(Thread worker:workers){worker.join(1000);check(!worker.isAlive(),"Worker did not stop");}
+  check(failures[0]==null,"A shutdown interrupt reached the app crash handler");
+  check(failures[1] instanceof AssertionError&&"unrelated failure".equals(failures[1].getMessage()),"Unrelated failure was swallowed");
+ }
  public static void main(String[] args)throws Exception{
   Looper.prepareMainLooper();final Activity activity=new Activity();final Thread owner=Thread.currentThread();final List<Integer> order=new ArrayList<Integer>();
   try{
@@ -49,6 +71,7 @@ public final class UiThreadSmoke {
    check(idleDuringGesture[0]==0,"Gesture drain does not fire IdleHandlers");
    handler.removeCallbacksAndMessages(null);
    Looper.myQueue().removeIdleHandler(gestureIdle);
+   checkPoolShutdown();
    System.out.println("UI_THREAD_DISPATCH_OK");
   }finally{Looper.shirazShutdownMain();}
  }

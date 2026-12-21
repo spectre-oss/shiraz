@@ -14,8 +14,15 @@ public final class ActivityTransitionSmoke {
    frame.eraseColor(Color.BLUE);check(!motion.compose(frame,1500)&&frame.getPixel(50,50)==Color.BLUE&&!motion.isRunning(),"Opening completes without altering incoming page");
    frame.eraseColor(Color.RED);motion.start(frame,context,null,true,false);frame.eraseColor(Color.BLUE);motion.compose(frame,2000);check(frame.getPixel(50,50)==Color.RED,"Closing page stays above revealed page");frame.eraseColor(Color.BLUE);check(!motion.compose(frame,2500)&&frame.getPixel(50,50)==Color.BLUE,"Back completes");
    frame.eraseColor(Color.RED);motion.start(frame,context,null,false,false);motion.drawingSurface(frame).eraseColor(Color.BLUE);
-   check(motion.composeCached(frame,3000),"Cached first frame");check(motion.composeCached(frame,3200),"Cached content survives composed output");
+   check(motion.composeCached(frame,3000),"Cached first frame");check(motion.composeCached(frame,3130),"Cached content survives composed output");
    check(!motion.composeCached(frame,3500)&&frame.getPixel(50,50)==Color.BLUE,"Cached final surface restored without redraw");
+   frame.eraseColor(Color.RED);motion.start(frame,context,null,false,false,3600);
+   check(!motion.hasCachedContent(),"A launch timestamp cannot make an old cached surface current");
+   motion.drawingSurface(frame).eraseColor(Color.GREEN);
+   check(motion.composeCached(frame,3670)&&(frame.getPixel(50,50)&0xff00)!=0,"First frame includes time spent in launch and layout");
+   check(!motion.composeCached(frame,3770)&&frame.getPixel(50,50)==Color.GREEN,"Desktop motion completes on its launch deadline");
+   motion.start(frame,context,null,false,false,3800);motion.drawingSurface(frame).eraseColor(Color.BLUE);
+   check(!motion.composeCached(frame,3999)&&frame.getPixel(50,50)==Color.BLUE,"Slow first layout reveals incoming page immediately");
    motion.start(frame,context,null,false,false);motion.drawingSurface(frame).eraseColor(Color.GREEN);motion.composeCached(frame,4000);android.animation.ValueAnimator.setDurationScale(0);check(!motion.composeCached(frame,4010)&&frame.getPixel(50,50)==Color.GREEN,"Disabling motion restores fresh content");android.animation.ValueAnimator.setDurationScale(1);
    int fade=context.getResources().getIdentifier("fade_in","anim","android");check(fade!=0,"Framework custom animation resource");motion.start(frame,context,new int[]{fade,0},false,false);frame.eraseColor(Color.BLUE);check(motion.compose(frame,2400),"Custom app animation is played");motion.close();
    motion.start(frame,context,new int[]{0,0},false,false);check(!motion.isRunning(),"Explicit no-animation override");

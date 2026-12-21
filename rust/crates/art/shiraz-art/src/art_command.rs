@@ -50,7 +50,8 @@ pub const BUNDLED_FONTS: [&str; 9] = [
     "NotoEmoji-OFL.txt",
 ];
 
-pub const SENSITIVE_HOST_ENV: [&str; 7] = [
+pub const SENSITIVE_HOST_ENV: [&str; 8] = [
+    "SHIRAZ_PICKER_FD",
     "SHIRAZ_BROKER_FD",
     "SHIRAZ_PACKAGE_UID",
     "SHIRAZ_SERVICE_CALLER_UID",

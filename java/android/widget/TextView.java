@@ -94,6 +94,21 @@ public class TextView extends View {
         public int getParagraphDirection(int line){return bases.get(line)==0?DIR_LEFT_TO_RIGHT:DIR_RIGHT_TO_LEFT;}
         public Directions getLineDirections(int line){return new Directions(shiraz.runtime.TextGeometry.directions(levels.get(line)));}
         final int[] starts;final float[] widths;final int baseline,step,height;
+        int[][] ellipses;
+        @Override public int getEllipsisStart(int line) {
+            index(line,false);
+            return ellipses==null||ellipses[line]==null?0:ellipses[line][0];
+        }
+        @Override public int getEllipsisCount(int line) {
+            index(line,false);
+            return ellipses==null||ellipses[line]==null?0:ellipses[line][1]-ellipses[line][0];
+        }
+        int sourceOffset(int line,int hit) {
+            // A drawn ellipsis is one glyph replacing a range of source UTF-16 offsets.
+            int[] range=ellipses==null?null:ellipses[line];
+            if(range!=null&&hit>range[0])hit+=range[1]-range[0]-1;
+            return starts[line]+hit;
+        }
         MeasuredLayout(CharSequence text,TextPaint paint,int width,Alignment alignment,float mult,float add,int[] starts,float[] widths,int baseline,int step,int height){super(text,paint,width,alignment,mult,add);this.starts=starts;this.widths=widths;this.baseline=baseline;this.step=step;this.height=height;}
         private void index(int line,boolean end){if(line<0||line>(end?widths.length:widths.length-1))throw new IndexOutOfBoundsException("Layout line");}
         public int getLineCount(){return widths.length;}
@@ -735,10 +750,34 @@ public class TextView extends View {
         if(text instanceof Editable&&text.length()!=0&&rendered.length()!=text.length())throw new UnsupportedOperationException("Length-changing editable transformations are not implemented");
         if(layoutTextAlignment==getTextAlignment()&&layoutViewDirection==getLayoutDirection()&&layoutWidth==width&&layoutSize==paint.getTextSize()&&layoutFace==paint.getTypeface()&&rendered.equals(layoutText)&&getResources().getConfiguration().locale.equals(layoutLocale))return;
         measuredLayout=null;layoutWidth=-1;lines.clear();lineLevels.clear();lineBaseLevels.clear();styledLines.clear();advances.clear();bulletMargins.clear();lineStarts.clear();renderOffset=0;for(String part:rendered.split("\n",-1)){paragraphMargin=bulletMargin(renderOffset,renderOffset+part.length());paragraph(part,Math.max(0,width-paragraphMargin));renderOffset++;}
+        int[][] ellipses=null;
         if(ellipsize!=null&&!(text instanceof Editable)){
             if(!singleLine&&maxLines!=1&&(ellipsize==TextUtils.TruncateAt.START||ellipsize==TextUtils.TruncateAt.MIDDLE))throw new UnsupportedOperationException("Multiline start/middle ellipsis is not implemented");
             int visible=Math.min(lines.size(),maxLines);
-            for(int i=0;i<visible;i++){int textWidth=Math.max(0,width-bulletMargins.get(i));boolean hidden=i==visible-1&&lines.size()>visible;if(hidden&&(ellipsize==TextUtils.TruncateAt.START||ellipsize==TextUtils.TruncateAt.MIDDLE))throw new UnsupportedOperationException("Multiline start/middle ellipsis is not implemented");String value=lines.get(i);if(hidden||advances.get(i)>textWidth){if(ellipsize==TextUtils.TruncateAt.MARQUEE&&(isSelected()||isFocused()))throw new UnsupportedOperationException("Active overflowing marquee requires scrolling support");final int[] cut=new int[2];String result=TextUtils.shirazEllipsize(value,paint,textWidth,ellipsize==TextUtils.TruncateAt.MARQUEE?TextUtils.TruncateAt.END_SMALL:ellipsize,hidden,new TextUtils.EllipsizeCallback(){public void ellipsized(int start,int end){cut[0]=start;cut[1]=end;}});lines.set(i,result);java.text.Bidi ellipsisBidi=new java.text.Bidi(result,(lineBaseLevels.get(i)&1)!=0?java.text.Bidi.DIRECTION_RIGHT_TO_LEFT:java.text.Bidi.DIRECTION_LEFT_TO_RIGHT);lineLevels.set(i,shiraz.runtime.TextGeometry.levels(ellipsisBidi,0,result.length()));advances.set(i,paint.measureText(result));if(text instanceof Spanned)styledLines.set(i,ellipsizedSpans(value,lineStarts.get(i),result,cut[0],cut[1]));}}
+            for(int i=0;i<visible;i++){
+                int textWidth=Math.max(0,width-bulletMargins.get(i));
+                boolean hidden=i==visible-1&&lines.size()>visible;
+                if(hidden&&(ellipsize==TextUtils.TruncateAt.START||ellipsize==TextUtils.TruncateAt.MIDDLE))
+                    throw new UnsupportedOperationException("Multiline start/middle ellipsis is not implemented");
+                String value=lines.get(i);
+                if(!hidden&&advances.get(i)<=textWidth)continue;
+                if(ellipsize==TextUtils.TruncateAt.MARQUEE&&(isSelected()||isFocused()))
+                    throw new UnsupportedOperationException("Active overflowing marquee requires scrolling support");
+                final int[] cut=new int[2];
+                String result=TextUtils.shirazEllipsize(value,paint,textWidth,
+                        ellipsize==TextUtils.TruncateAt.MARQUEE?TextUtils.TruncateAt.END_SMALL:ellipsize,
+                        hidden,new TextUtils.EllipsizeCallback(){
+                            public void ellipsized(int start,int end){cut[0]=start;cut[1]=end;}
+                        });
+                if(ellipses==null)ellipses=new int[visible][];
+                ellipses[i]=new int[]{cut[0],hidden?rendered.length()-lineStarts.get(i):cut[1]};
+                lines.set(i,result);
+                java.text.Bidi bidi=new java.text.Bidi(result,(lineBaseLevels.get(i)&1)!=0?
+                        java.text.Bidi.DIRECTION_RIGHT_TO_LEFT:java.text.Bidi.DIRECTION_LEFT_TO_RIGHT);
+                lineLevels.set(i,shiraz.runtime.TextGeometry.levels(bidi,0,result.length()));
+                advances.set(i,paint.measureText(result));
+                if(text instanceof Spanned)styledLines.set(i,ellipsizedSpans(value,lineStarts.get(i),result,cut[0],cut[1]));
+            }
         }
         Paint.FontMetricsInt metrics=paint.getFontMetricsInt();if(hasMetrics()){Spanned spans=(Spanned)text;for(int at=0;at<text.length();){int next=spans.nextSpanTransition(at,text.length(),android.text.style.MetricAffectingSpan.class);TextPaint run=metricPaint(at,next);Paint.FontMetricsInt m=run.getFontMetricsInt();metrics.top=Math.min(metrics.top,m.top+run.baselineShift);metrics.ascent=Math.min(metrics.ascent,m.ascent+run.baselineShift);metrics.descent=Math.max(metrics.descent,m.descent+run.baselineShift);metrics.bottom=Math.max(metrics.bottom,m.bottom+run.baselineShift);at=next;}}for(int i=0;i<lines.size();i++){android.graphics.Rect ink=new android.graphics.Rect();linePaint(i).getTextBounds(lines.get(i),0,lines.get(i).length(),ink);metrics.top=Math.min(metrics.top,ink.top);metrics.ascent=Math.min(metrics.ascent,ink.top);metrics.descent=Math.max(metrics.descent,ink.bottom);metrics.bottom=Math.max(metrics.bottom,ink.bottom);}int base=metrics.descent-metrics.ascent;
         lineStep=Math.max(0,Math.round(base*spacingMult+spacingAdd));firstBaseline=-(includePadding?metrics.top:metrics.ascent);
@@ -754,6 +793,7 @@ public class TextView extends View {
             case TEXT_ALIGNMENT_VIEW_END:mode=getLayoutDirection()==LAYOUT_DIRECTION_RTL?0:1;break;
         }
         measuredLayout=new MeasuredLayout(rendered,new TextPaint(paint),width,mode==2?Layout.Alignment.ALIGN_CENTER:mode==1||mode==4?Layout.Alignment.ALIGN_OPPOSITE:Layout.Alignment.ALIGN_NORMAL,spacingMult,spacingAdd,starts,widths,firstBaseline,lineStep,contentHeight);
+        ((MeasuredLayout)measuredLayout).ellipses=ellipses;
         applyLineHeights((MeasuredLayout)measuredLayout,metrics,rendered,count);
         ((MeasuredLayout)measuredLayout).margins=new int[count];for(int i=0;i<count;i++)((MeasuredLayout)measuredLayout).margins[i]=bulletMargins.get(i);
         ((MeasuredLayout)measuredLayout).levels=new ArrayList<byte[]>(lineLevels);((MeasuredLayout)measuredLayout).bases=new ArrayList<Integer>(lineBaseLevels);
@@ -852,13 +892,31 @@ public class TextView extends View {
     public boolean isCursorVisible(){return cursorVisible;}
     private float lineX(int line){return getCompoundPaddingLeft()+measuredLayout.getLineLeft(line);}
     public int getOffsetForPosition(float x,float y){
-        if(ellipsize!=null)throw new UnsupportedOperationException("Ellipsized text offset mapping is not implemented");
-        ensure(available(getWidth()));if(lines.isEmpty()||maxLines==0)return 0;
-        int line=measuredLayout.getLineForVertical((int)(y-getCompoundPaddingTop()-verticalOffset(getHeight())));String value=lines.get(line);if(hasMetrics()&&!uniformMetrics()&&java.text.Bidi.requiresBidi(value.toCharArray(),0,value.length()))throw new UnsupportedOperationException("Bidirectional metric hit testing");
-        if(!hasMetrics()||uniformMetrics())return Math.min(text.length(),lineStarts.get(line)+new shiraz.runtime.TextGeometry(value,linePaint(line),lineBaseLevels.get(line)).hit(x-lineX(line)));
-        float local=x-lineX(line);int previous=0;float before=0;
-        for(int at=0;at<value.length();){int end=next(value,at);float after=advance(value,0,end,lineStarts.get(line));if(local<(before+after)/2)return Math.min(text.length(),lineStarts.get(line)+previous);previous=end;before=after;at=end;}
-        return Math.min(text.length(),lineStarts.get(line)+value.length());
+        // Editable text is never shortened by ensure(), even if an XML style sets
+        // ellipsize. Hint glyphs do not correspond to editable characters.
+        if(text.length()==0||maxLines==0)return 0;
+        ensure(available(getWidth()));
+        MeasuredLayout layout=(MeasuredLayout)measuredLayout;
+        if(layout.getLineCount()==0)return 0;
+        int line=layout.getLineForVertical((int)(y+getScrollY()-getCompoundPaddingTop()-verticalOffset(getHeight())));
+        String value=lines.get(line);
+        float local=x+getScrollX()-lineX(line);
+        int hit;
+        if(!hasMetrics()||uniformMetrics()||layout.getEllipsisCount(line)>0
+                ||java.text.Bidi.requiresBidi(value.toCharArray(),0,value.length())){
+            hit=new shiraz.runtime.TextGeometry(value,linePaint(line),lineBaseLevels.get(line)).hit(local);
+        }else{
+            hit=0;
+            float before=0;
+            while(hit<value.length()){
+                int end=next(value,hit);
+                float after=advance(value,0,end,lineStarts.get(line));
+                if(local<(before+after)/2)break;
+                hit=end;
+                before=after;
+            }
+        }
+        return Math.min(text.length(),layout.sourceOffset(line,hit));
     }
     private void drawEditor(Canvas canvas,int line,float x,float baseline){
         if(!(text instanceof Editable)||!isFocused())return;int a=getSelectionStart(),b=getSelectionEnd();if(a<0||b<0)return;

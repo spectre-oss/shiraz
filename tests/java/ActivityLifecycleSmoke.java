@@ -14,6 +14,34 @@ public final class ActivityLifecycleSmoke {
   check(!life.reconfigure(size(650,800),size(640,790),0xc00,new Runnable(){public void run(){LifecycleFixture.events.add("apply");}}),"same bucket recreated");check(life.current()==first&&detached[0]==0&&LifecycleFixture.events.toString().equals("[apply, configuration]"),"same bucket resources apply before callback without detaching");
   LifecycleFixture.events.clear();check(life.reconfigure(size(640,790),size(599,790),0xc00,new Runnable(){public void run(){LifecycleFixture.events.add("apply");}}),"resource bucket boundary not recreated");check(life.current()!=first&&detached[0]==1&&((LifecycleFixture.Sample)life.current()).value==79,"crossing restores activity state");life.close();
  }
+ private static void liveResize(final Context context,Properties metadata){
+  ActivityConfigurationPolicy policy=new ActivityConfigurationPolicy(metadata,"sample.Main",27);
+  Configuration qualifier=new Configuration();qualifier.screenWidthDp=600;
+  policy.setSizeConfigurations(new Configuration[]{qualifier});
+  final int[] changes={0},detached={0};
+  Runnable apply=new Runnable(){public void run(){changes[0]++;}};
+  ActivityLifecycle life=new ActivityLifecycle(new ActivityLifecycle.Factory(){public android.app.Activity create(){return new LifecycleFixture.Sample(context);}},new ActivityLifecycle.Cleanup(){public void detached(android.app.Activity activity){detached[0]++;}},policy,27);
+  life.start();
+  LifecycleFixture.Sample first=(LifecycleFixture.Sample)life.current();first.value=85;
+  check(!life.resize(size(550,790),size(570,790),0xc00,apply,100),"ordinary relayout");
+  check(!life.resize(size(570,790),size(605,790),0xc00,apply,123),"restart during drag");
+  check(!life.resize(size(605,790),size(615,790),0xc00,apply,148),"second restart during drag");
+  check(!life.settleResize(165,false)&&changes[0]==3&&detached[0]==0,"live sizes applied without restart");
+  check(!life.resize(size(615,790),size(575,790),0xc00,apply,178),"drag back to source bucket");
+  check(!life.settleResize(350,false)&&life.current()==first,"transient bucket change restarted");
+  check(!life.resize(size(575,790),size(580,790),0xc00,apply,375),"start second drag");
+  check(!life.resize(size(580,790),size(605,790),0xc00,apply,400),"early second drag restart");
+  check(!life.resize(size(605,790),size(650,790),0xc00,apply,425),"lost original bucket");
+  check(life.settleResize(550,false)&&!life.settleResize(580,false)&&detached[0]==1&&changes[0]==7,"single restart when quiet");
+  check(first.isDestroyed()&&((LifecycleFixture.Sample)life.current()).value==85,"drag state not restored");
+  check(!life.resize(size(650,790),size(620,790),0xc00,apply,700),"start third drag");
+  check(!life.resize(size(620,790),size(590,790),0xc00,apply,725)&&life.settleResize(726,true),"input must settle first");
+  check(life.resize(size(590,790),size(620,790),0xc00,apply,735),"isolated configure delayed");
+  Configuration scaled=size(650,790);scaled.densityDpi=320;
+  check(life.resize(size(620,790),scaled,0x1c00,apply,750)&&!life.settleResize(900,false),"density change delayed");
+  check(changes[0]==11&&detached[0]==4,"live layout and restart counts");
+  life.close();
+ }
  private static void covered(final Context context,Properties metadata){
   final int[] created={0},detached={0};
   ActivityLifecycle life=new ActivityLifecycle(new ActivityLifecycle.Factory(){public android.app.Activity create(){created[0]++;return new LifecycleFixture.Sample(context);}},new ActivityLifecycle.Cleanup(){public void detached(android.app.Activity activity){detached[0]++;}},new ActivityConfigurationPolicy(metadata,"sample.Main",27),27);
@@ -129,8 +157,12 @@ public final class ActivityLifecycleSmoke {
   if(!events.equals(expected))throw new AssertionError("Lifecycle callback order: "+events+" expected "+expected);
  }
  public static class TaskScreen extends LifecycleFixture.Sample {
-  int intents,results;
+  int intents,results,starts,stops,resumes;
   TaskScreen(Context context){super(context);}
+  protected void onStart(){super.onStart();starts++;}
+  protected void onStop(){super.onStop();stops++;}
+  protected void onResume(){super.onResume();resumes++;}
+  void checkFirstLaunch(){check(starts==1&&stops==0&&resumes==1,"unexpected initial stop/restart");}
   protected void onNewIntent(Intent intent){intents++;}
   protected void onActivityResult(int request,int result,Intent data){results++;}
  }
@@ -144,16 +176,21 @@ public final class ActivityLifecycleSmoke {
   }},new ActivityStack.Activation(){public void prepare(ActivityLifecycle lifecycle){}});
   Intent normal=new Intent().setComponent(new ComponentName("sample","Normal")),isolated=new Intent().setComponent(new ComponentName("sample","Isolated")),child=new Intent().setComponent(new ComponentName("sample","Child"));
   tasks.launch(normal);TaskScreen root=(TaskScreen)tasks.current();check(root.isTaskRoot(),"normal task root");
+  root.checkFirstLaunch();
   tasks.launch(isolated,3);TaskScreen single=(TaskScreen)tasks.current();check(tasks.taskCount()==2&&tasks.size()==1&&single.isTaskRoot()&&!root.isDestroyed(),"isolated task root");
+  single.checkFirstLaunch();
   tasks.launch(isolated,3);check(tasks.current()==single&&single.intents==1&&made.size()==2,"single instance reused");
   tasks.launch(child);TaskScreen nested=(TaskScreen)tasks.current();check(tasks.taskCount()==2&&tasks.size()==2&&!nested.isTaskRoot(),"child routed to normal task");
+  nested.checkFirstLaunch();check(root.resumes==1,"covered task root resumed during switch");
   tasks.launch(isolated,3);check(tasks.current()==single&&single.intents==2&&tasks.size()==1,"isolated task retains no children");
   single.setResult(99,new Intent("result"));single.finish();check(tasks.finishTop()&&tasks.current()==nested&&tasks.taskCount()==1,"back returns to previous task");
   check(nested.results==0&&root.results==0,"cross-task result leaked");
   nested.finish();tasks.finishTop();check(tasks.current()==root,"normal task back stack preserved");
   try{tasks.launch(new Intent(isolated).setAction("fail"),3);throw new AssertionError("failed task accepted");}catch(IllegalStateException expected){check("task create failure".equals(expected.getMessage()),"task failure identity");}
   check(tasks.current()==root&&tasks.taskCount()==1&&!root.isDestroyed(),"failed task did not restore caller");
-  tasks.setVisible(false);tasks.launch(isolated,3);tasks.setVisible(true);TaskScreen last=(TaskScreen)tasks.current();
+  tasks.setVisible(false);tasks.launch(isolated,3);TaskScreen last=(TaskScreen)tasks.current();
+  check(last.resumes==0&&last.stops==1,"hidden task started in foreground");
+  tasks.setVisible(true);check(last.resumes==1,"hidden task did not resume");
   root.finish();last.finish();tasks.finishTop();check(tasks.current()==null&&tasks.taskCount()==0,"covered finishing task retained");
   Intent perTask=new Intent().setComponent(new ComponentName("sample","PerTask"));
   tasks.launch(perTask,4);TaskScreen singlePerTask=(TaskScreen)tasks.current();check(tasks.taskCount()==1&&tasks.size()==1&&singlePerTask.isTaskRoot(),"singleInstancePerTask isolated root");
@@ -189,7 +226,7 @@ public final class ActivityLifecycleSmoke {
    final Throwable[] cross={null};Thread worker=new Thread(new Runnable(){public void run(){try{lifecycle.current();}catch(Throwable t){cross[0]=t;}}});worker.start();worker.join();check(cross[0] instanceof IllegalStateException,"cross-thread lifecycle");
    LifecycleFixture.events.clear();lifecycle.close();lifecycle.close();check(LifecycleFixture.events.toString().equals("[pause:false, stop, destroy]")&&detached[0]==3,"final teardown");
   }
-  buckets(context,metadata);covered(context,metadata);stack(context,metadata);retainedLaunches(context,metadata);tasks(context,metadata);
+  buckets(context,metadata);liveResize(context,metadata);covered(context,metadata);stack(context,metadata);retainedLaunches(context,metadata);tasks(context,metadata);
   ActivityLifecycle failing=new ActivityLifecycle(new ActivityLifecycle.Factory(){public android.app.Activity create(){return new LifecycleFixture.Sample(context);}},new ActivityLifecycle.Cleanup(){public void detached(android.app.Activity a){}},new ActivityConfigurationPolicy(metadata,"sample.Main",27),27);failing.start();LifecycleFixture.events.clear();LifecycleFixture.failPause=true;
   try{failing.close();throw new AssertionError("callback failure hidden");}catch(IllegalStateException expected){check(expected.getMessage().equals("pause failure"),"failure identity");}finally{LifecycleFixture.failPause=false;}
   check(LifecycleFixture.events.toString().equals("[pause:false, stop, destroy]"),"failure cleanup");failing.close();

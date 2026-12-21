@@ -48,6 +48,9 @@ public final class HostDocumentsSmoke {
             try{payload.writeToParcel(parcel,0);throw new AssertionError("Clip parcel silently dropped payload");}catch(UnsupportedOperationException expected){}finally{parcel.recycle();}
             payload.setClipData(null);check(payload.getClipData()==null,"Clip clear failed");
             check(store.permitted(chosen,1)&&!store.permitted(chosen,2),"Selected file grant modes");
+            try(Cursor cursor=resolver.query(chosen,new String[]{"flags","mime_type"},null,null,null)){
+                check(cursor.moveToFirst()&&cursor.getInt(0)==0&&"application/json".equals(cursor.getString(1)),"Read-only selection metadata");
+            }
             try(InputStream input=resolver.openInputStream(chosen)){check(input.read()==123&&input.read()==125,"Selected file cannot be read");}
             Uri sibling=DocumentsContract.buildDocumentUriUsingTree(chosen,DocumentsContract.getTreeDocumentId(chosen)+"other.json");
             Uri chosenRoot=DocumentsContract.buildDocumentUriUsingTree(chosen,DocumentsContract.getTreeDocumentId(chosen));

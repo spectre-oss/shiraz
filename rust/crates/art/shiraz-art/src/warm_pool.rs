@@ -817,6 +817,20 @@ fn spawn_standby_inner(
     let log_out = File::create(&standby_log)?;
     let log_err = log_out.try_clone()?;
 
+    #[cfg(target_os = "linux")]
+    let (env, inherited, _picker) = {
+        let mut env = env;
+        let mut inherited = vec![child_raw];
+        let picker = if command_builder.is_none() {
+            Some(crate::attach_file_picker(&mut env, &mut inherited)?)
+        } else {
+            None
+        };
+        (env, inherited, picker)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let inherited = [child_raw];
+
     let mut cmd = Command::new(&command[0]);
     cmd.args(&command[1..])
         .current_dir(root)
@@ -830,18 +844,19 @@ fn spawn_standby_inner(
     {
         use std::os::unix::process::CommandExt;
         // SAFETY: Runs post-fork, pre-exec; calls only async-signal-safe `libc::setsid()`
-        // and `libc::fcntl` (`F_GETFD`/`F_SETFD`) on `child_raw` to inherit the control socket.
+        // and `libc::fcntl` (`F_GETFD`/`F_SETFD`) on the pre-collected socket descriptors.
         unsafe {
             cmd.pre_exec(move || {
                 if libc::setsid() == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
-                let flags = libc::fcntl(child_raw, libc::F_GETFD);
-                if flags == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if libc::fcntl(child_raw, libc::F_SETFD, flags & !libc::FD_CLOEXEC) == -1 {
-                    return Err(std::io::Error::last_os_error());
+                for &fd in &inherited {
+                    let flags = libc::fcntl(fd, libc::F_GETFD);
+                    if flags == -1
+                        || libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) == -1
+                    {
+                        return Err(std::io::Error::last_os_error());
+                    }
                 }
                 Ok(())
             });

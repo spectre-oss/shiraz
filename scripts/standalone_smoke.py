@@ -24,6 +24,10 @@ def smoke(binary, fixture, probe, base):
     apk = downloads / 'fixture app.apk'
     shutil.copy2(binary, exe)
     shutil.copy2(fixture, apk)
+    private = downloads / 'Private.txt'
+    private.write_bytes(b'never selected')
+    selected = downloads / 'Selected test.txt'
+    selected.write_bytes(b'ok')
     with zipfile.ZipFile(apk, 'a') as archive:
         archive.write(probe, 'lib/x86_64/' + probe.name)
     original = hashlib.sha256(apk.read_bytes()).hexdigest()
@@ -55,11 +59,28 @@ def smoke(binary, fixture, probe, base):
     if len(bytes(work / 'app_lib' / probe.name)) <= 256:
         raise RuntimeError('Expected a long native library path')
     frame = runtime / 'build/fixture.ppm'
-    replay = runtime / 'build/pointer.txt'
+    replay = downloads / 'pointer.txt'
+    metrics = downloads / 'frames.txt'
     replay.write_text('2 down 32 40\n3 up 32 40\n')
     env['SHIRAZ_INPUT_SCRIPT'] = str(replay)
+    env['SHIRAZ_FRAME_STATS'] = str(metrics)
     for count, name in enumerate([apk.name, './' + apk.name], start=1):
         frame.unlink(missing_ok=True)
+        if count == 2:
+            # Keep desktop integration deterministic on builders without a session bus.
+            # The first host dialog cancels. Its replacement selects one file.
+            helper = home / 'tools' / 'kdialog'
+            helper.parent.mkdir()
+            helper.write_text(
+                '#!/bin/sh\n'
+                'if [ ! -e "$HOME/cancelled" ]; then : > "$HOME/cancelled"; exit 1; fi\n'
+                'printf "%s\\n" "$HOME/Downloads/Selected test.txt"\n'
+            )
+            helper.chmod(0o700)
+            env['PATH'] = str(helper.parent)
+            env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=/nonexistent/shiraz-test-bus'
+            # A legacy development override must not bypass the host dialog.
+            env['SHIRAZ_PICK_FILE'] = str(private)
         cmd = [
             exe,
             'run',
@@ -69,7 +90,7 @@ def smoke(binary, fixture, probe, base):
             '--height',
             '160',
             '--frames',
-            '12',
+            '12' if count == 1 else '120',
             '--timeout',
             '30',
             '--no-network',
@@ -103,6 +124,8 @@ def smoke(binary, fixture, probe, base):
             'SHIRAZ_RUNTIME_CLEANUP_COMPLETE',
             f'SHIRAZ_STANDALONE_TAPS={count}',
         ]
+        if count == 2:
+            markers.append('SHIRAZ_STANDALONE_FILE_PICKER_OK')
         for marker in markers:
             if marker not in stdout:
                 raise RuntimeError(f'Fixture did not emit {marker}')
@@ -118,9 +141,17 @@ def smoke(binary, fixture, probe, base):
     app_data = home / '.local/share/shiraz/data/apps' / report['package']
     if not app_data.is_dir() or app_data.stat().st_mode & 0o077:
         raise RuntimeError('Expected a private persistent application directory')
-    if list(downloads.iterdir()) != [apk]:
+    if not metrics.read_text().strip():
+        raise RuntimeError('No frame timing measurements')
+    if set(downloads.iterdir()) != {apk, private, selected, replay, metrics}:
         raise RuntimeError('Unexpected output in the launch directory')
-    print('Standalone ART, native loading, sandbox, input, pixels, reuse and persistence passed.')
+    if private.read_bytes() != b'never selected' or selected.read_bytes() != b'ok':
+        raise RuntimeError('Host document changed')
+    if list(app_data.rglob('.picked-*')):
+        raise RuntimeError('Session document copy was retained')
+    print(
+        'Standalone ART, native loading, file isolation, picker, input, pixels and persistence passed.'
+    )
 
 
 def main():

@@ -7,6 +7,8 @@ pub mod art_runner;
 pub mod darwin;
 pub mod diagnostics;
 pub mod error;
+#[cfg(target_os = "linux")]
+mod file_picker;
 pub mod native_payload;
 pub mod profile;
 pub mod session_locks;
@@ -28,6 +30,8 @@ pub use diagnostics::{
     missing_framework_method,
 };
 pub use error::{ArtError, Result};
+#[cfg(target_os = "linux")]
+pub use file_picker::attach_file_picker;
 pub use native_payload::{ExtractedNativeLib, RESERVED, extract_native};
 pub use profile::{
     native_build_environment, profile_environment, read_version, selected_device_profile,
