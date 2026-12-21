@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 import build_appimage as runtime
+from standalone_notices import rust_notices
 
 ROOT = runtime.ROOT
 HOST = runtime.HOST
@@ -202,7 +203,23 @@ def write_archive(root, out):
     return size
 
 
-def package(binaries, output):
+def install_bundle(stub, output):
+    # The release checksum covers the entire executable, including its launcher
+    # and trailer. sha256sum should work from any download directory.
+    work = stub.parent
+    checksum = work / 'shiraz.sha256'
+    checksum.write_text(f'{runtime.sha256(stub)}  shiraz\n', encoding='ascii')
+    os.link(stub, work / 'shiraz-cli')
+    for name in (*ALIASES, *TOOLS):
+        dest = work / name
+        if name not in ('shiraz', 'shiraz-cli'):
+            dest.symlink_to('shiraz')
+        # Atomic replacement also upgrades a previous thin shiraz -> shiraz-cli symlink.
+        dest.replace(output / name)
+    checksum.replace(output / checksum.name)
+
+
+def package(binaries, output, release_manifest=None):
     if sys.platform != 'linux' or platform.machine() != 'x86_64':
         raise RuntimeError('The standalone CLI currently targets Linux x86-64')
     output.mkdir(parents=True, exist_ok=True)
@@ -211,6 +228,12 @@ def package(binaries, output):
         stub = work / 'shiraz'
         static_tool(binaries / 'shiraz-standalone', stub)
         root = stage(work, binaries)
+        if release_manifest:
+            rust_notices(
+                release_manifest,
+                ('shiraz-standalone', *TOOLS),
+                root / '.local/share/shiraz/licenses/Rust.txt',
+            )
         with stub.open('r+b') as out:
             offset = out.seek(0, os.SEEK_END)
             size = write_archive(root, out)
@@ -221,13 +244,7 @@ def package(binaries, output):
             digest = hashlib.file_digest(out, 'sha256').digest()
             out.seek(0, os.SEEK_END)
             out.write(struct.pack('<Q32s16s', length, digest, MAGIC))
-        # Atomic replacement also upgrades a previous thin shiraz -> shiraz-cli symlink.
-        os.link(stub, work / 'shiraz-cli')
-        for name in (*ALIASES, *TOOLS):
-            dest = work / name
-            if name not in ('shiraz', 'shiraz-cli'):
-                dest.symlink_to('shiraz')
-            dest.replace(output / name)
+        install_bundle(stub, output)
         print(
             f'{output / "shiraz"} ({(offset + length) / 1024**2:.1f} MiB, '
             f'{size / 1024**2:.1f} MiB unpacked)'
@@ -238,8 +255,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bin-dir', type=Path, required=True, help='Rust musl release directory')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'dist/rust-cli/bin')
+    parser.add_argument(
+        '--release-manifest', type=Path, help='Rust workspace manifest for offline release notices'
+    )
     args = parser.parse_args()
-    package(args.bin_dir.resolve(), args.output_dir.resolve())
+    package(args.bin_dir.resolve(), args.output_dir.resolve(), args.release_manifest)
 
 
 if __name__ == '__main__':

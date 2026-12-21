@@ -2168,7 +2168,7 @@ rust-release:
 # Copyable Linux CLI. Keep the Cargo-only developer build independent of ART.
 RUST_STANDALONE_TARGET := x86_64-unknown-linux-musl
 RUST_STANDALONE_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),rust/target)
-.PHONY: rust-standalone rust-standalone-bins rust-standalone-package rust-standalone-smoke
+.PHONY: rust-standalone rust-standalone-bins rust-standalone-package rust-standalone-smoke rust-standalone-release
 rust-standalone:
 	$(MAKE) runtime-art
 	$(MAKE) build framework ndk-build system-video build/libEGL_shiraz.so.1
@@ -2186,7 +2186,13 @@ rust-standalone-bins:
 		-p shiraz-cli -p shiraz-daemon -p shiraz-sandbox-exec -p shiraz-standalone
 
 rust-standalone-package: rust-standalone-bins
-	python3 scripts/build_standalone_cli.py --bin-dir "$(RUST_STANDALONE_DIR)/$(RUST_STANDALONE_TARGET)/release"
+	python3 scripts/build_standalone_cli.py --bin-dir "$(RUST_STANDALONE_DIR)/$(RUST_STANDALONE_TARGET)/release" \
+		$(if $(filter yes,$(RUST_STANDALONE_RELEASE)),--release-manifest "$(RUST_MANIFEST)")
+
+rust-standalone-release:
+	$(MAKE) rust-standalone RUST_STANDALONE_RELEASE=yes
+	$(MAKE) rust-standalone-smoke
+	cd dist/rust-cli/bin && sha256sum --check shiraz.sha256
 
 rust-standalone-smoke:
 	python3 scripts/build_macos_fixture.py --fixture standalone

@@ -70,6 +70,26 @@ Shiraz executes Android DEX bytecode with a standalone host build of **ART** (An
 
 ## Get started
 
+### Download the standalone CLI on Linux x86-64
+
+Download `shiraz` and `shiraz.sha256` from the same [GitHub release](https://github.com/spectre-oss/shiraz/releases).
+In the download directory, run
+
+```sh
+sha256sum --check shiraz.sha256
+chmod +x shiraz
+./shiraz --version
+./shiraz run /absolute/path/application.apk
+```
+
+Only `shiraz` is needed after verification. Run it as your normal user. The
+[sandbox](SECURITY.md) requires Linux user and mount namespaces, Landlock
+and seccomp. Use `--no-network` for offline apps. Shiraz's local Play services
+are off by default. See [webcam setup](#use-a-webcam-or-scan-an-image) for
+desktop permission prompts and QR scanning without a webcam.
+
+### Build from source or use the browser
+
 - **Package an AppImage or Flatpak in your browser:** Open [Shiraz Builder](https://shiraz.foo/#builder) — no upload, everything runs locally in WebAssembly ([Builder guide](docs/BUILDER.md)).
 - **Run apps through a browser:** Install the `shiraz-web` `.deb` package from [Releases](https://github.com/spectre-oss/shiraz/releases) or run `go-server` from source ([Web setup guide](docs/WEB.md)).
 - **Build and run from source:** With runtime dependencies prepared (see [development guide](docs/DEVELOPMENT.md) and [Makefile](Makefile)):
@@ -102,6 +122,11 @@ unpacks a private runtime under `$XDG_CACHE_HOME/shiraz/standalone` (default
 is stopped. A regular Cargo build still uses the source tree's runtime.
 Graphical apps need a Linux desktop, and APKs with native libraries need compatible
 x86-64 code. Android API coverage remains experimental.
+
+For distribution, `make rust-standalone-release` includes license texts from
+the locked Rust dependencies, runs the standalone smoke test and verifies
+`shiraz.sha256`. Keep Cargo's cached crates available for this offline step.
+The unpacked runtime carries notices under `.local/share/shiraz/licenses`.
 
 The Linux standalone uses ART's JIT by default. Set `SHIRAZ_ART_MODE=interpreter`
 to diagnose compiler issues. On Wayland, the app follows the compositor's window
