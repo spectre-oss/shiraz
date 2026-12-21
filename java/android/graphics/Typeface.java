@@ -16,7 +16,30 @@ public class Typeface {
     private final int style;
     private final int weight;
     private final String variations;
-    private Typeface(String family, int style) { this(family,style,(style&BOLD)!=0?700:400,null); }
+    // Android's named sans faces are instances of the bundled variable Roboto.
+    // Treating the alias as a desktop family silently selects a regular face.
+    private static int sansWeight(String name) {
+        switch (name) {
+            case "sans-serif-thin": return 100;
+            case "sans-serif-light":
+            case "sans-serif-condensed-light": return 300;
+            case "sans-serif-medium":
+            case "sans-serif-condensed-medium": return 500;
+            case "sans-serif-black": return 900;
+            case "sans":
+            case "sans-serif":
+            case "sans-serif-condensed":
+            case "roboto":
+            case "Roboto": return 400;
+            default: return 0;
+        }
+    }
+    private static int styledWeight(String family, int style) {
+        int base = sansWeight(family);
+        if ((style & BOLD) != 0) return Math.max(base, 700);
+        return base == 0 ? 400 : base;
+    }
+    private Typeface(String family, int style) { this(family,style,styledWeight(family,style),null); }
     private Typeface(String family,int style,int weight,String variations){this.family=family;this.style=style;this.weight=weight;this.variations=variations;}
     public static Typeface create(String familyName, int style) {
         if (style < NORMAL || style > BOLD_ITALIC) style = NORMAL;
@@ -25,7 +48,13 @@ public class Typeface {
         if (familyName.equals("sans-serif")) return style == NORMAL ? DEFAULT : style == BOLD ? DEFAULT_BOLD : new Typeface(familyName, style);
         return new Typeface(familyName, style);
     }
-    public static Typeface create(Typeface family, int style) { if(family==null)return create((String)null,style);if(style<0||style>3)style=0;return new Typeface(family.family,style,(style&BOLD)!=0?700:400,family.variations); }
+    public static Typeface create(Typeface family, int style) {
+        if(family==null)return create((String)null,style);
+        if(style<0||style>3)style=NORMAL;
+        if(style==family.style)return family;
+        int weight=((style^family.style)&BOLD)==0?family.weight:styledWeight(family.family,style);
+        return new Typeface(family.family,style,weight,family.variations);
+    }
     public static Typeface create(Typeface family,int weight,boolean italic){if(weight<1||weight>1000)throw new IllegalArgumentException("Font weight");Typeface base=family==null?DEFAULT:family;return new Typeface(base.family,(weight>=700?BOLD:0)|(italic?ITALIC:0),weight,base.variations);}
     public static Typeface defaultFromStyle(int style) { return create((String)null, style); }
     public int getStyle() { return style; }
@@ -33,7 +62,11 @@ public class Typeface {
     String shirazVariationSettings(){return variations;}
     public boolean isBold() { return (style & BOLD) != 0; }
     public boolean isItalic() { return (style & ITALIC) != 0; }
-    public String shirazFamily() { return family; }
+    public String shirazFamily() { return sansWeight(family) == 0 ? family : "Roboto"; }
+    int implicitWeight() {
+        return sansWeight(family) != 0 && weight != (isBold() ? 700 : 400) ? weight : 0;
+    }
+    boolean condensed() { return family.startsWith("sans-serif-condensed") && sansWeight(family) != 0; }
     public static Typeface createFromFamiliesWithDefault(FontFamily[] families, int weight, int italic) {
         return createFromFamiliesWithDefault(families, null, weight, italic);
     }

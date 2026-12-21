@@ -1,5 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-only
 public final class TextViewSmoke {
+ private static int[] raster(android.graphics.Paint p,String text){
+  android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(260,50,android.graphics.Bitmap.Config.ARGB_8888);
+  try{
+   new android.graphics.Canvas(image).drawText(text,6.25f,32,p);
+   int[] out=new int[260*50];image.getPixels(out,0,260,0,0,260,50);return out;
+  }finally{image.recycle();}
+ }
+ private static void typography(android.content.Context context){
+  android.widget.TextView label=new android.widget.TextView(context);
+  android.graphics.Paint p=new android.graphics.Paint(label.getPaint());
+  if(!p.isAntiAlias()||!p.isSubpixelText())throw new AssertionError("Default widget text must retain fractional advances");
+  p.setTextSize(17);
+  String text="Only this time";
+  p.setTypeface(android.graphics.Typeface.DEFAULT);
+  int[] regular=raster(p,text);
+  if(!p.setFontVariationSettings("'wght' 500"))throw new AssertionError("Bundled Roboto weight");
+  int[] medium=raster(p,text);
+  if(java.util.Arrays.equals(regular,medium))throw new AssertionError("Weight had no effect on glyph shapes");
+  float advance=p.measureText(text);
+  for(android.graphics.Typeface face:new android.graphics.Typeface[]{
+    android.graphics.Typeface.create("sans-serif-medium",0),
+    android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT,500,false)}) {
+   label.setTypeface(face,0);p.set(label.getPaint());p.setTextSize(17);
+   if(face.getWeight()!=500||p.getFontVariationSettings()!=null||p.measureText(text)!=advance||
+       !java.util.Arrays.equals(medium,raster(p,text)))throw new AssertionError("Medium face differs from 500");
+   p.setFontVariationSettings("'wght' 400");
+   if(!java.util.Arrays.equals(regular,raster(p,text)))throw new AssertionError("Weight override");
+   p.setFontVariationSettings(null);
+   if(!java.util.Arrays.equals(medium,raster(p,text)))throw new AssertionError("Clearing variation lost named weight");
+  }
+  p.setTypeface(android.graphics.Typeface.create("sans-serif-condensed-medium",0));
+  if(p.measureText(text)>=advance)throw new AssertionError("Condensed face width");
+  p.setTypeface(android.graphics.Typeface.DEFAULT);
+  String mixed="Saved پیام‌های من ✨";
+  float width=p.measureText(mixed);
+  int[] expected=raster(p,mixed);
+  p.setTypeface(android.graphics.Typeface.create("sans-serif-light",0));raster(p,mixed);
+  p.setTypeface(android.graphics.Typeface.DEFAULT);
+  if(width<=0||width!=p.measureText(mixed)||!java.util.Arrays.equals(expected,raster(p,mixed)))
+   throw new AssertionError("Mixed-script fallback changed on font switch");
+ }
  private static void cursor(android.content.Context context){
   android.widget.EditText view=new android.widget.EditText(context);view.setText("x");view.setSelection(1);view.requestFocus();
   int spec=android.view.View.MeasureSpec.makeMeasureSpec(100,android.view.View.MeasureSpec.EXACTLY);view.measure(spec,spec);view.layout(0,0,100,100);
@@ -47,7 +88,7 @@ public final class TextViewSmoke {
  public static void main(String[] args)throws Exception{
   android.os.Looper.prepareMainLooper();
   android.content.Context context=new android.content.ContextWrapper(null){public android.content.res.Resources getResources(){return android.content.res.Resources.getSystem();}};
-  repeatedText(context);cursor(context);org.shiraz.fixture.TextViewFixture.check(context);
+  typography(context);repeatedText(context);cursor(context);org.shiraz.fixture.TextViewFixture.check(context);
   android.widget.TextView hyphenation=new android.widget.TextView(context);for(int mode=0;mode<=4;mode++){hyphenation.setHyphenationFrequency(mode);if(hyphenation.getHyphenationFrequency()!=mode)throw new AssertionError("Retained hyphenation mode");}try{hyphenation.setHyphenationFrequency(5);throw new AssertionError("Unknown hyphenation mode accepted");}catch(IllegalArgumentException expected){}if(hyphenation.getHyphenationFrequency()!=4)throw new AssertionError("Invalid mode changed state");
   android.widget.TextView inline=new android.widget.TextView(context);android.text.SpannableString withImage=new android.text.SpannableString("a b");android.graphics.drawable.ColorDrawable swatch=new android.graphics.drawable.ColorDrawable(0xff00ff00);swatch.setBounds(0,0,10,10);withImage.setSpan(new android.text.style.ImageSpan(swatch),1,2,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);inline.setText(withImage);inline.measure(android.view.View.MeasureSpec.makeMeasureSpec(300,android.view.View.MeasureSpec.AT_MOST),android.view.View.MeasureSpec.makeMeasureSpec(300,android.view.View.MeasureSpec.AT_MOST));if(inline.getMeasuredWidth()<=0||inline.getMeasuredHeight()<=0)throw new AssertionError("TextView with inline image span");
   android.widget.TextView clipped=new android.widget.TextView(context);android.text.SpannableString wide=new android.text.SpannableString("A long styled title that cannot fit on one line at all");wide.setSpan(new android.text.style.RelativeSizeSpan(1.5f),2,6,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);wide.setSpan(new android.text.style.StyleSpan(1),8,14,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);clipped.setSingleLine(true);clipped.setEllipsize(android.text.TextUtils.TruncateAt.END);clipped.setText(wide);clipped.measure(android.view.View.MeasureSpec.makeMeasureSpec(120,android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(100,android.view.View.MeasureSpec.AT_MOST));if(clipped.getMeasuredWidth()!=120||clipped.getMeasuredHeight()<=0)throw new AssertionError("Ellipsized styled TextView measure");clipped.layout(0,0,clipped.getMeasuredWidth(),clipped.getMeasuredHeight());clipped.draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(120,100,android.graphics.Bitmap.Config.ARGB_8888)));

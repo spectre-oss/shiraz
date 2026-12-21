@@ -162,16 +162,45 @@ public class Paint {
     public String getFontVariationSettings(){return variationSettings;}
     public int[] shirazVariationTags(){return variationTags==null?null:variationTags.clone();}
     public float[] shirazVariationValues(){return variationValues==null?null:variationValues.clone();}
+    // Merge the face defaults with the explicit axes. Resetting a Paint's
+    // settings must restore the selected face, including a named weight.
+    private void applyVariations(String settings, int[] tags, float[] values, int count) {
+        final int WGHT=0x77676874, WDTH=0x77647468;
+        Typeface face=shirazTypeface();
+        int weight=face.implicitWeight();
+        boolean condensed=face.condensed();
+        for(int i=0;i<count;i++) {
+            if(tags[i]==WGHT) weight=0;
+            if(tags[i]==WDTH) condensed=false;
+        }
+        int n=count+(weight==0?0:1)+(condensed?1:0);
+        if(n>64)throw new IllegalArgumentException("Font variation axis count");
+        variationSettings=settings;
+        variationTags=n==0?null:new int[n];
+        variationValues=n==0?null:new float[n];
+        if(count>0) {
+            System.arraycopy(tags,0,variationTags,0,count);
+            System.arraycopy(values,0,variationValues,0,count);
+        }
+        if(weight!=0){variationTags[count]=WGHT;variationValues[count++]=weight;}
+        if(condensed){variationTags[count]=WDTH;variationValues[count]=75;}
+    }
     public boolean setFontVariationSettings(String settings){
-        if(settings==null||settings.isEmpty()){variationSettings=null;variationTags=null;variationValues=null;return true;}
+        if(settings==null||settings.isEmpty()){applyVariations(null,null,null,0);return true;}
         if(settings.equals(variationSettings))return true;if(settings.length()>4096)throw new IllegalArgumentException("Font variation settings length");
         String[] fields=settings.split(",",-1);if(fields.length>64)throw new IllegalArgumentException("Font variation axis count");
         java.util.regex.Pattern pattern=java.util.regex.Pattern.compile("\\s*(['\"])([ -~]{4})\\1\\s*([+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\\s*");
         int[] requested=new int[fields.length];float[] coords=new float[fields.length];for(int i=0;i<fields.length;i++){java.util.regex.Matcher match=pattern.matcher(fields[i]);if(!match.matches())throw new IllegalArgumentException("Font variation syntax");String tag=match.group(2);int packed=0;for(int j=0;j<4;j++)packed=(packed<<8)|tag.charAt(j);requested[i]=packed;coords[i]=Float.parseFloat(match.group(3));if(!Float.isFinite(coords[i]))throw new IllegalArgumentException("Nonfinite font variation");}
         Typeface face=shirazTypeface();int[] supported=shiraz.runtime.NativeText.variationAxes(face.shirazFamily(),face.getStyle());int count=0;for(int i=0;i<requested.length;i++)for(int axis:supported)if(axis==requested[i]){requested[count]=requested[i];coords[count++]=coords[i];break;}
-        if(count==0)return false;variationTags=java.util.Arrays.copyOf(requested,count);variationValues=java.util.Arrays.copyOf(coords,count);variationSettings=settings;return true;
+        if(count==0)return false;applyVariations(settings,requested,coords,count);return true;
     }
-    public Typeface setTypeface(Typeface value) { Typeface previous = typeface; typeface = value;variationSettings=null;variationTags=null;variationValues=null;if(value!=null&&value.shirazVariationSettings()!=null)setFontVariationSettings(value.shirazVariationSettings()); return previous; }
+    public Typeface setTypeface(Typeface value) {
+        Typeface previous=typeface;
+        typeface=value;
+        applyVariations(null,null,null,0);
+        if(value!=null&&value.shirazVariationSettings()!=null)setFontVariationSettings(value.shirazVariationSettings());
+        return previous;
+    }
     public Typeface getTypeface() { return typeface; }
     Typeface shirazTypeface() { return typeface == null ? Typeface.DEFAULT : typeface; }
     public PathEffect getPathEffect() { return pathEffect; }

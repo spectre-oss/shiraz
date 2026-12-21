@@ -360,7 +360,23 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
       return;
     if (paint.getShader() != null)
       throw new UnsupportedOperationException("Text shader rendering");
+    if (paint.getTextAlign() != Paint.Align.LEFT)
+      x -= paint.measureText(text) *
+           (paint.getTextAlign() == Paint.Align.CENTER ? .5f : 1);
+    // Rasterize the fractional device origin into the glyphs. Filtering a
+    // bitmap of the whole line at a fractional offset blurs thin strokes.
+    float dx = 0, dy = 0;
+    if (paint.isSubpixelText()) {
+      shirazMatrixValues(matrix);
+      if (matrix[0] == 1 && matrix[4] == 1 && matrix[1] == 0 && matrix[3] == 0) {
+        float px = x + matrix[2], py = y + matrix[5];
+        dx = px - (float)Math.floor(px);
+        dy = py - (float)Math.floor(py);
+      }
+    }
+    int phaseX = Math.round(dx * 64), phaseY = Math.round(dy * 64);
     String key = paint.shirazFilteredColor() + "|" + text + '\u0000' +
+                 phaseX + '|' + phaseY + '|' + paint.getFontFeatureSettings() + '|' +
                  paint.shirazTypeface().shirazFamily() + '|' +
                  paint.shirazTypeface().getStyle() + '|' + paint.getTextSize() +
                  '|' + paint.getFlags() + '|' + paint.getTextSkewX() + '|' +
@@ -393,7 +409,7 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
       int l=(int)left,t=(int)top,r=(int)right,b=(int)bottom;
       Bitmap bitmap =
           Bitmap.createBitmap(r - l, b - t, Bitmap.Config.ARGB_8888);
-      new Canvas(bitmap).drawText(text, -l, -t, raster);
+      new Canvas(bitmap).drawText(text, -l + phaseX / 64f, -t + phaseY / 64f, raster);
       run = new TextRun(bitmap, l, t);
       textCache.put(key, run);
       textBytes += bitmap.getByteCount();
@@ -406,9 +422,8 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
         old.image.recycle();
       }
     }
-    if (paint.getTextAlign() != Paint.Align.LEFT)
-      x -= paint.measureText(text) *
-           (paint.getTextAlign() == Paint.Align.CENTER ? .5f : 1);
+    x -= dx;
+    y -= dy;
     Paint composite = new Paint(paint);
     composite.setStyle(Paint.Style.FILL);
     composite.setPathEffect(null);
@@ -425,7 +440,6 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
   // intact instead of splitting strings (which breaks ligatures and bidi).
   private void drawLargeText(String text,float x,float y,Paint raster,Paint paint,
                              double left,double top,double right,double bottom){
-    if(paint.getTextAlign()!=Paint.Align.LEFT)x-=paint.measureText(text)*(paint.getTextAlign()==Paint.Align.CENTER?.5f:1);
     if(!Float.isFinite(x))return;
     Rect clip=new Rect();if(!getClipBounds(clip))return;
     int l=(int)Math.max(clip.left,Math.floor(x+left)),t=(int)Math.max(clip.top,Math.floor(y+top));

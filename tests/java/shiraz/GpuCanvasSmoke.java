@@ -4,6 +4,35 @@ import android.graphics.*;
 import shiraz.runtime.*;
 public final class GpuCanvasSmoke {
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+ static void textOrigin() {
+  Bitmap screen=Bitmap.createBitmap(200,58,Bitmap.Config.ARGB_8888);
+  Bitmap reference=Bitmap.createBitmap(200,58,Bitmap.Config.ARGB_8888);
+  int[] cpuPixels=new int[200*58],gpuPixels=new int[200*58];
+  Paint p=new Paint(Paint.SUBPIXEL_TEXT_FLAG|Paint.ANTI_ALIAS_FLAG);
+  p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+  p.setColor(Color.BLACK);p.setTextSize(17);p.setTextAlign(Paint.Align.CENTER);
+  try {
+   for(String feature:new String[]{"liga=1","liga=0","liga=1"}) {
+    p.setFontFeatureSettings(feature);
+    for(float phase:new float[]{0f,0.25f,0.75f,0f}) {
+     screen.eraseColor(Color.WHITE);reference.eraseColor(Color.WHITE);
+     for(Canvas canvas:new Canvas[]{Canvas.shirazScreen(screen),new Canvas(reference)}) {
+      canvas.translate(phase,0.25f);
+      canvas.drawText("office ffi 12",100.125f,31.25f,p);
+     }
+     int ink=0;
+     reference.getPixels(cpuPixels,0,200,0,0,200,58);
+     screen.getPixels(gpuPixels,0,200,0,0,200,58);
+     for(int y=0;y<58;y++)for(int x=0;x<200;x++) {
+      int cpu=cpuPixels[y*200+x]&255,gpu=gpuPixels[y*200+x]&255;
+      if(cpu!=255)ink++;
+      if(Math.abs(cpu-gpu)>2)throw new AssertionError("text phase "+phase+" "+feature+" at "+x+","+y+" cpu="+cpu+" gpu="+gpu);
+     }
+     check(ink>100,"Expected visible text");
+    }
+   }
+  }finally{screen.recycle();reference.recycle();}
+ }
  public static void main(String[] args){
   final Bitmap[] retained=new Bitmap[2];
   try(final NativeSurface surface=new NativeSurface(160,120)){
@@ -72,6 +101,7 @@ public final class GpuCanvasSmoke {
       check(stateImage.getPixel(15,35)==Color.GREEN&&stateImage.getPixel(35,35)==Color.RED,"simple paint after shader clears shader");
       stateImage.recycle();
 
+      textOrigin();
       StringBuilder longRun=new StringBuilder();for(int i=0;i<1200;i++)longRun.append("Abc ");
       String text=longRun.toString();Paint tp=new Paint(3);tp.setTextSize(18);tp.setColor(Color.BLACK);
       check(tp.measureText(text)>8192,"regression exceeds bitmap dimension limit");

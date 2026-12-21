@@ -74,7 +74,8 @@ public class TextView extends View {
         if(text instanceof Spannable&&saved.start>=0&&saved.end>=0&&saved.start<=text.length()&&saved.end<=text.length())Selection.setSelection((Spannable)text,saved.start,saved.end);
     }
     public enum BufferType { NORMAL, SPANNABLE, EDITABLE }
-    private final TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    // Keep HarfBuzz's fractional advances between letters at small UI sizes.
+    private final TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private CharSequence text="";
     private BufferType bufferType=BufferType.NORMAL;
     private Editable.Factory editableFactory=Editable.Factory.getInstance();
