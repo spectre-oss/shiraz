@@ -24,6 +24,7 @@ def service_catalog(path):
         (ROOT / 'rust/crates/services/shiraz-play-services/services.json').read_text()
     )
     rows = []
+    providers = ','.join(map(json.dumps, catalog['providers']))
     for service in catalog['services']:
         features = service.get('features', {})
         names = ','.join(map(json.dumps, features))
@@ -42,6 +43,7 @@ def service_catalog(path):
         'package shiraz.runtime.gms;\nfinal class ServiceCatalog {\n'
         f'static final int PROTOCOL = {int(catalog["protocol_version"])};\n'
         f'static final String PACKAGE = {json.dumps(catalog["package"])};\n'
+        f'static final String[] AUTHORITIES = {{{providers}}};\n'
         'static final ServiceSpec[] SERVICES = {\n' + ',\n'.join(rows) + '\n};\n}\n'
     )
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Exercise a Linux fixture twice with just a copied standalone executable."""
+"""Exercise a Linux fixture with just a copied standalone executable."""
 
 import argparse
 import hashlib
@@ -66,7 +66,16 @@ def smoke(binary, fixture, probe, base):
     replay.write_text('2 down 32 40\n3 up 32 40\n')
     env['SHIRAZ_INPUT_SCRIPT'] = str(replay)
     env['SHIRAZ_FRAME_STATS'] = str(metrics)
-    for count, name in enumerate([apk.name, './' + apk.name], start=1):
+    settings = home / '.config/shiraz/config.json'
+    for count, (name, enabled) in enumerate(
+        [(apk.name, False), ('./' + apk.name, True), (apk.name, False), (apk.name, True)], start=1
+    ):
+        env['SHIRAZ_FIXTURE_PLAY'] = 'on' if enabled else 'off'
+        env['SHIRAZ_TEST_LOCATION'] = '29.61,52.51,6'
+        env['SHIRAZ_INTERNAL_GOOGLE_SERVICES'] = '0' if enabled else '1'
+        if count == 3:
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            settings.write_text('{"enable_google_services": true}')
         frame.unlink(missing_ok=True)
         if count == 2:
             # Keep desktop integration deterministic on builders without a session bus.
@@ -92,13 +101,17 @@ def smoke(binary, fixture, probe, base):
             '--height',
             '160',
             '--frames',
-            '12' if count == 1 else '120',
+            '120' if count == 2 else '12',
             '--timeout',
             '30',
             '--no-network',
             '--snapshot',
             frame,
         ]
+        if count == 2:
+            cmd.append('--enable-google-services')
+        elif count == 3:
+            cmd.append('--disable-google-services')
         result = subprocess.run(
             cmd,
             cwd=downloads,
@@ -132,6 +145,7 @@ def smoke(binary, fixture, probe, base):
             raise RuntimeError('Missing preloaded Android library')
         markers = [
             'SHIRAZ_STANDALONE_LIBRARY_OK',
+            'SHIRAZ_STANDALONE_PLAY_ON_OK' if enabled else 'SHIRAZ_STANDALONE_PLAY_OFF_OK',
             'SHIRAZ_RUNTIME_CLEANUP_COMPLETE',
             f'SHIRAZ_STANDALONE_TAPS={count}',
         ]
@@ -161,7 +175,8 @@ def smoke(binary, fixture, probe, base):
     if list(app_data.rglob('.picked-*')):
         raise RuntimeError('Session document copy was retained')
     print(
-        'Standalone ART, native loading, file isolation, picker, input, pixels and persistence passed.'
+        'Standalone ART, native loading, file isolation, picker, input, pixels, persistence '
+        'and opt-in Play services passed.'
     )
 
 

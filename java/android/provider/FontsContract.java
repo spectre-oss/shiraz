@@ -15,6 +15,8 @@ import android.os.CancellationSignal;
 import android.os.Handler;
 import java.util.ArrayList;
 import java.util.Objects;
+import shiraz.runtime.gms.PlayFonts;
+import shiraz.runtime.gms.PlayServices;
 
 @Deprecated
 public class FontsContract {
@@ -208,6 +210,11 @@ public class FontsContract {
                         "Found content provider " + request.getProviderAuthority()
                                 + ", but package was not " + request.getProviderPackage());
             }
+            if (PlayFonts.AUTHORITY.equals(request.getProviderAuthority())
+                    && PlayServices.available(context) && !request.getCertificates().isEmpty()) {
+                // This provider has no Google signing certificate.
+                return new FontFamilyResult(FontFamilyResult.STATUS_WRONG_CERTIFICATES, null);
+            }
         }
         Uri uri = new Uri.Builder()
                 .scheme("content")
@@ -288,6 +295,21 @@ public class FontsContract {
             return null;
         }
         int weight = Math.max(1, Math.min(1000, primary.getWeight()));
+        if (PlayFonts.AUTHORITY.equals(primary.getUri().getAuthority()) && PlayServices.available(context)) {
+            if (primary.getResultCode() != Columns.RESULT_CODE_OK) return null;
+            try (android.os.ParcelFileDescriptor fd = context.getContentResolver()
+                    .openFileDescriptor(primary.getUri(), "r", cancellationSignal)) {
+                if (fd == null) return null;
+                return new Typeface.Builder(fd.getFileDescriptor())
+                        .setTtcIndex(primary.getTtcIndex())
+                        .setWeight(weight)
+                        .setItalic(primary.isItalic())
+                        .setFontVariationSettings(primary.getAxes())
+                        .build();
+            } catch (java.io.IOException unavailable) {
+                return null;
+            }
+        }
         return Typeface.create(Typeface.DEFAULT, weight, primary.isItalic());
     }
 }

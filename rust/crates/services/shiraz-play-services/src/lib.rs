@@ -36,6 +36,7 @@ pub struct Service {
 pub struct Catalog {
     pub package: String,
     pub protocol_version: u32,
+    pub providers: BTreeMap<String, String>,
     pub services: Vec<Service>,
     pub unavailable: Vec<String>,
 }
@@ -222,6 +223,8 @@ mod tests {
     #[test]
     fn service_ids_and_discovery_actions_are_unique_and_package_scoped() {
         let c = catalog();
+        assert!(c.providers.contains_key("com.google.android.gms.chimera"));
+        assert!(c.providers.contains_key("com.google.android.gms.fonts"));
         let mut ids = BTreeSet::new();
         let mut actions = BTreeSet::new();
         let mut names = BTreeSet::new();

@@ -217,7 +217,12 @@ The [implementation](rust/crates/services/shiraz-play-services/services.json)
 uses [microG GmsCore](https://github.com/microg/GmsCore) as a protocol
 reference. An enabled app can discover local Android services and bind
 using its own SDK libraries. The advertising ID is all zeros. Local IDs
-and Block Store data stay in that app's private profile. There's no Google
+and Block Store data stay in that app's private profile. Foreground location
+requests use Android permissions and available providers. The bundled fonts
+are available by name from `com.google.android.gms.fonts`. Requests with
+unsatisfied certificate pins fail. Telemetry events are discarded, reporting
+stays off and module availability reflects the embedded feature list.
+There's no Google
 account enrollment, cloud backup, remote push delivery, device attestation
 or Google signing certificate. Clients that require Google's signature
 can reject this implementation. See `play-services status` for current coverage.

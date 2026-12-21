@@ -3,6 +3,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.shiraz.standalone" android:versionCode="1" android:versionName="1">
     <uses-sdk android:minSdkVersion="27" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <application android:label="Standalone fixture" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".StandaloneActivity" android:exported="true">
             <intent-filter>

@@ -93,6 +93,10 @@ pub fn cmd_play_services(args: PlayServicesArgs) -> CliResult<i32> {
                 for service in &info.services {
                     println!("  {} · {}", service.name, service.description);
                 }
+                println!("Content providers");
+                for (authority, description) in &info.providers {
+                    println!("  {authority} · {description}");
+                }
                 println!("Unavailable");
                 for subject in &info.unavailable {
                     println!("  {subject}");

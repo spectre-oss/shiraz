@@ -79,6 +79,7 @@ public final class StandaloneActivity extends Activity {
         System.loadLibrary("shiraz-bionic-probe");
         System.out.println("SHIRAZ_STANDALONE_LIBRARY_OK");
         checkDownloads();
+        LocalLocationClient.run(this);
         final SharedPreferences prefs = getSharedPreferences("smoke", MODE_PRIVATE);
         final int taps = prefs.getInt("taps", 0);
         setContentView(new View(this) {

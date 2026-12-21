@@ -75,6 +75,7 @@ final class Broker extends Endpoint {
             SafeParcel.putString(out, 1, spec.features[i]);
             SafeParcel.putInt(out, 2, -1);
             SafeParcel.putLong(out, 3, spec.versions[i]);
+            SafeParcel.putInt(out, 4, 1);
             SafeParcel.finish(out, feature);
         }
         SafeParcel.finish(out, features);

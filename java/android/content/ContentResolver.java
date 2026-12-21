@@ -177,33 +177,35 @@ public class ContentResolver {
  }
  public final ContentProviderClient acquireContentProviderClient(Uri uri){
   if(uri==null)throw new NullPointerException("uri");
-  if("content".equals(uri.getScheme())&&shiraz.runtime.HostDocuments.AUTHORITY.equals(uri.getAuthority()))return new ContentProviderClient(shiraz.runtime.HostDocuments.forContext(context));
-  ContentProvider provider="content".equals(uri.getScheme())?ContentProvider.shirazLocal(uri.getAuthority()):null;
-  return provider==null?null:new ContentProviderClient(provider);
+  return "content".equals(uri.getScheme())?acquireContentProviderClient(uri.getAuthority()):null;
  }
  public final ContentProviderClient acquireContentProviderClient(String name){
   if(shiraz.runtime.HostDocuments.AUTHORITY.equals(name))return new ContentProviderClient(shiraz.runtime.HostDocuments.forContext(context));
-  ContentProvider provider=ContentProvider.shirazLocal(name);
+  ContentProvider provider=resolveProvider(name);
   return provider==null?null:new ContentProviderClient(provider);
+ }
+ private ContentProvider resolveProvider(String authority){
+  ContentProvider local=shiraz.runtime.gms.PlayServices.provider(context,authority);
+  return local!=null?local:ContentProvider.shirazLocal(authority);
  }
  public final ContentProviderClient acquireUnstableContentProviderClient(Uri uri){return acquireContentProviderClient(uri);}
  public final ContentProviderClient acquireUnstableContentProviderClient(String name){return acquireContentProviderClient(name);}
  public final Uri insert(Uri url,ContentValues values){
   if(url==null)throw new NullPointerException("url");
   if(!"content".equals(url.getScheme()))return null;
-  ContentProvider provider=ContentProvider.shirazLocal(url.getAuthority());
+  ContentProvider provider=resolveProvider(url.getAuthority());
   return provider==null?null:provider.insert(url,values);
  }
  public final int delete(Uri url,String where,String[] selectionArgs){
   if(url==null)throw new NullPointerException("url");
   if(!"content".equals(url.getScheme()))return 0;
-  ContentProvider provider=ContentProvider.shirazLocal(url.getAuthority());
+  ContentProvider provider=resolveProvider(url.getAuthority());
   return provider==null?0:provider.delete(url,where,selectionArgs);
  }
  public final int update(Uri uri,ContentValues values,String where,String[] selectionArgs){
   if(uri==null)throw new NullPointerException("uri");
   if(!"content".equals(uri.getScheme()))return 0;
-  ContentProvider provider=ContentProvider.shirazLocal(uri.getAuthority());
+  ContentProvider provider=resolveProvider(uri.getAuthority());
   return provider==null?0:provider.update(uri,values,where,selectionArgs);
  }
  public final void registerContentObserver(Uri uri,boolean notifyForDescendants,android.database.ContentObserver observer){context.shirazContentObservers().register(uri,notifyForDescendants,observer);}

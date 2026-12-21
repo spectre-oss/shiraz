@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android"
+ android:fontProviderAuthority="com.google.android.gms.fonts"
+ android:fontProviderPackage="com.google.android.gms"
+ android:fontProviderQuery="name=Noto+Serif&amp;weight=700&amp;italic=1" />

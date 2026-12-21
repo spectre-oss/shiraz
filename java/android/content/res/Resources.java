@@ -302,7 +302,27 @@ public class Resources {
                 while((event=parser.next())!=org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
                     if(event!=org.xmlpull.v1.XmlPullParser.START_TAG)continue;
                     if("font-family".equals(parser.getName())) {
-                        for(int i=0;i<parser.getAttributeCount();i++)if(parser.getAttributeName(i).startsWith("fontProvider"))throw new UnsupportedOperationException("Provider fonts are not supported");
+                        String authority=null,pkg=null,query=null;
+                        boolean provider=false,requiresCertificate=false;
+                        for(int i=0;i<parser.getAttributeCount();i++){
+                            String name=parser.getAttributeName(i);
+                            if(!name.startsWith("fontProvider"))continue;
+                            provider=true;
+                            if("fontProviderCerts".equals(name)){requiresCertificate=true;continue;}
+                            if(!"fontProviderAuthority".equals(name)&&!"fontProviderPackage".equals(name)&&!"fontProviderQuery".equals(name))continue;
+                            int res=parser.getAttributeResourceValue(i,0);
+                            String text=res==0?parser.getAttributeValue(i):getString(res);
+                            if("fontProviderAuthority".equals(name))authority=text;
+                            else if("fontProviderPackage".equals(name))pkg=text;
+                            else query=text;
+                        }
+                        if(provider){
+                            android.graphics.Typeface local=requiresCertificate?null:shiraz.runtime.gms.PlayFonts.resource(authority,pkg,query);
+                            if(local==null)throw new UnsupportedOperationException("Font provider unavailable or unverified");
+                            fontCache.put(id,local);
+                            if(fontCache.size()>64)fontCache.remove(fontCache.keySet().iterator().next());
+                            return local;
+                        }
                     }
                     if(!"font".equals(parser.getName()))continue;
                     int resource=0,w=400,it=0,index=0;

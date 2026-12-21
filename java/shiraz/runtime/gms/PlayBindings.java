@@ -50,6 +50,9 @@ public final class PlayBindings implements AutoCloseable {
     }
 
     private Endpoint create(ServiceSpec spec) {
+        if ("Phenotype".equals(spec.name)) return new Phenotype(context, spec);
+        if ("UsageReporting".equals(spec.name) || "ClientTelemetry".equals(spec.name) || "Clearcut".equals(spec.name)) return new Diagnostics(context, spec);
+        if ("ModuleInstall".equals(spec.name)) return new ModuleInstall(context, spec);
         if ("FusedLocation".equals(spec.name)) return new FusedLocation(context, spec);
         if ("Blockstore".equals(spec.name)) return new Blockstore(context, spec);
         return new IdentityService(context, spec);

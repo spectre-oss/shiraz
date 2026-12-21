@@ -22,6 +22,7 @@ final class PlayServicesFixture implements ServiceConnection {
         String mode = System.getenv("SHIRAZ_FIXTURE_PLAY");
         if (mode == null) return;
         boolean enabled = "on".equals(mode);
+        if (!"0".equals(System.getenv("SHIRAZ_SANDBOX_NETWORK"))) checkAppInternet();
         PackageManager manager = app.getPackageManager();
         try {
             if (manager.getPackageInfo(PACKAGE, PackageManager.GET_SIGNATURES).signatures.length != 0 || !enabled) {
@@ -34,6 +35,14 @@ final class PlayServicesFixture implements ServiceConnection {
         if ((manager.resolveService(intent, 0) != null) != enabled) throw new AssertionError("service discovery");
         if ((manager.resolveContentProvider(PACKAGE + ".chimera", 0) != null) != enabled) {
             throw new AssertionError("provider discovery");
+        }
+        int id = app.getResources().getIdentifier("shiraz_local_provider", "font", app.getPackageName());
+        if (id == 0) throw new AssertionError("test font resource not packaged");
+        try {
+            android.graphics.Typeface local = app.getResources().getFont(id);
+            if (!enabled || !local.isItalic() || !local.isBold()) throw new AssertionError("provider font");
+        } catch (UnsupportedOperationException unavailable) {
+            if (enabled) throw unavailable;
         }
         if (enabled) {
             Bundle request = new Bundle();
@@ -51,6 +60,31 @@ final class PlayServicesFixture implements ServiceConnection {
             app.unbindService(connection);
             System.out.println("SHIRAZ_FIXTURE_PLAY_OFF_OK");
         }
+    }
+
+    // Positive control for network traces. Shiraz's policy must not disable
+    // ordinary APK sockets. No DNS, routable addresses or external peers.
+    private static void checkAppInternet() {
+        final Throwable[] error = new Throwable[1];
+        Thread worker = new Thread(new Runnable() {
+            @Override public void run() {
+                try (java.net.ServerSocket local = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress());
+                     java.net.Socket client = new java.net.Socket()) {
+                    local.setSoTimeout(2000);
+                    client.connect(local.getLocalSocketAddress(), 2000);
+                    client.getOutputStream().write(42);
+                    try (java.net.Socket received = local.accept()) {
+                        received.setSoTimeout(2000);
+                        if (received.getInputStream().read() != 42) throw new AssertionError("loopback payload");
+                    }
+                } catch (Throwable failure) { error[0] = failure; }
+            }
+        });
+        worker.start();
+        try { worker.join(6000); } catch (InterruptedException interrupted) { throw new AssertionError(interrupted); }
+        if (worker.isAlive()) throw new AssertionError("loopback timeout");
+        if (error[0] != null) throw new AssertionError(error[0]);
+        System.out.println("SHIRAZ_FIXTURE_PLAY_LOOPBACK_OK");
     }
 
     @Override public void onServiceConnected(ComponentName name, IBinder service) {
