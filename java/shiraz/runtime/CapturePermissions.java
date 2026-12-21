@@ -19,6 +19,24 @@ public final class CapturePermissions {
  private final Properties decisions=new Properties();
  private final File state,history;
  private boolean foreground=true;
+ // A selected image lives only through the current camera use. It never
+ // grants the physical camera or contributes bytes to a persistent profile.
+ private int[] selectedImage;
+ synchronized int[] cameraImage(){return canRequest(CAMERA)?selectedImage:null;}
+ synchronized void selectImage(int[] frame){
+  if(!canRequest(CAMERA)||frame==null||frame.length!=640*480+2||frame[0]!=640||frame[1]!=480)
+   throw new IllegalStateException("Camera image unavailable");
+  once.remove(CAMERA);
+  if(decisions.remove(CAMERA)!=null)save();
+  selectedImage=frame;
+  event(CAMERA,"image-selected");
+  android.app.AppOpsManager.shirazPermissionChanged(CAMERA);
+ }
+ private synchronized void authorizeDevice(String permission){
+  require(permission);
+  if(CAMERA.equals(permission)&&selectedImage!=null)
+   throw new SecurityException("Selected image does not grant camera access");
+ }
  private long nextLease=1,revision;
  private final Map<Long,Lease> active=new LinkedHashMap<Long,Lease>();
  private static final class Lease {final String permission;final Runnable stop;Lease(String p,Runnable s){permission=p;stop=s;}}
@@ -33,11 +51,35 @@ public final class CapturePermissions {
  public static synchronized void install(CapturePermissions value){if(current!=null&&current!=value)current.setForeground(false);current=value;}
  public static CapturePermissions current(){return current;}
  public synchronized void setAppName(CharSequence value){if(value!=null&&value.length()>0)appName=value.toString().substring(0,Math.min(256,value.length()));}
- public static void authorize(String permission){CapturePermissions policy=current;if(policy==null)throw new SecurityException("Capture consent is unavailable");policy.require(permission);}
+ public static void authorize(String permission){CapturePermissions policy=current;if(policy==null)throw new SecurityException("Capture consent is unavailable");policy.authorizeDevice(permission);}
  public static boolean supports(String p){return CAMERA.equals(p)||MICROPHONE.equals(p);}
  private static String label(String p){return "wifi".equals(p)?"Wi-Fi":CAMERA.equals(p)?"Camera":"Microphone";}
  public synchronized boolean canRequest(String p){return supports(p)&&declared.contains(p)&&foreground;}
- public synchronized boolean granted(String p){return canRequest(p)&&(once.contains(p)||"foreground".equals(decisions.getProperty(p)));}
+ private long checkedCameraUntil;
+ private boolean cameraReady;
+ private static final boolean HOST_CAMERA_CHANNEL=System.getenv("SHIRAZ_CAMERA_FD")!=null;
+ private int cameraStatus(boolean approve){
+  int result;
+  try{result=NativeCapture.cameraCount(approve);}
+  catch(LinkageError|RuntimeException unavailable){result=0;}
+  synchronized(this){
+   cameraReady=result==1;
+   checkedCameraUntil=SystemClock.uptimeMillis()+2000;
+  }
+  return result;
+ }
+ public synchronized boolean granted(String p){
+  if(!canRequest(p))return false;
+  boolean webcam=CAMERA.equals(p);
+  if(webcam&&selectedImage!=null)return true;
+  if(!once.contains(p)&&!"foreground".equals(decisions.getProperty(p)))return false;
+  if(!webcam||!HOST_CAMERA_CHANNEL)return true;
+  // A stored Android grant cannot manufacture hardware or authorize a new
+  // host process. Don't probe repeatedly while a camera is streaming.
+  for(Lease lease:active.values())if(CAMERA.equals(lease.permission))return true;
+  if(SystemClock.uptimeMillis()>=checkedCameraUntil)cameraStatus(false);
+  return cameraReady;
+ }
  public synchronized boolean wasDenied(String p){return "denied".equals(decisions.getProperty(p));}
  private void save(){File temporary=new File(state.getParentFile(),"permissions.tmp");try(OutputStream out=new FileOutputStream(temporary)){decisions.store(out,"Shiraz per-app capture consent");}catch(IOException e){throw new IllegalStateException("Cannot save app permissions",e);}if(!temporary.renameTo(state))throw new IllegalStateException("Cannot replace app permissions");state.setReadable(false,false);state.setWritable(false,false);state.setReadable(true,true);state.setWritable(true,true);}
  public void wifiAccess(String action){
@@ -53,29 +95,123 @@ public final class CapturePermissions {
  private synchronized void decide(String p,String choice){
   if(!canRequest(p))throw new SecurityException("Capture permission is undeclared or app is in background");
   if(!"once".equals(choice)&&!"foreground".equals(choice)&&!"denied".equals(choice))throw new IllegalArgumentException("permission choice");
+  if(CAMERA.equals(p))selectedImage=null;
   once.remove(p);if("once".equals(choice)){once.add(p);decisions.remove(p);}else decisions.setProperty(p,choice);
   save();event(p,"decision:"+choice);android.app.AppOpsManager.shirazPermissionChanged(p);
  }
- public void revoke(String p){if(!supports(p))throw new IllegalArgumentException("permission");synchronized(this){once.remove(p);decisions.setProperty(p,"denied");save();}stop(p);event(p,"revoked");android.app.AppOpsManager.shirazPermissionChanged(p);}
+ public void revoke(String p){if(!supports(p))throw new IllegalArgumentException("permission");synchronized(this){if(CAMERA.equals(p))selectedImage=null;once.remove(p);decisions.setProperty(p,"denied");save();}stop(p);event(p,"revoked");android.app.AppOpsManager.shirazPermissionChanged(p);}
  public synchronized void require(String p){if(!granted(p)){event(p,"access-denied");throw new SecurityException(label(p)+" permission has not been granted for foreground use");}}
  public synchronized long begin(String p,Runnable stop){require(p);if(active.size()>=16)throw new IllegalStateException("Capture device limit");long id=nextLease++;event(p,"capture-start");active.put(id,new Lease(p,stop));return id;}
- public synchronized void end(long id){Lease lease=active.remove(id);if(lease!=null)event(lease.permission,"capture-stop");}
+ public synchronized void end(long id){
+  Lease lease=active.remove(id);
+  if(lease==null)return;
+  event(lease.permission,"capture-stop");
+  if(CAMERA.equals(lease.permission)&&selectedImage!=null){
+   for(Lease other:active.values())if(CAMERA.equals(other.permission))return;
+   selectedImage=null;
+   android.app.AppOpsManager.shirazPermissionChanged(CAMERA);
+  }
+ }
  public void failure(String p){event(p,"device-unavailable");}
  private void stop(String permission){List<Map.Entry<Long,Lease>> leases;synchronized(this){leases=new ArrayList<Map.Entry<Long,Lease>>(active.entrySet());}for(Map.Entry<Long,Lease> e:leases)if(permission==null||permission.equals(e.getValue().permission)){try{e.getValue().stop.run();}finally{end(e.getKey());}}}
- public void setForeground(boolean value){synchronized(this){foreground=value;if(!value){for(String p:once)event(p,"one-time-expired");once.clear();}revision++;}if(!value)stop(null);android.app.AppOpsManager.shirazPermissionChanged(null);}
+ public void setForeground(boolean value){synchronized(this){foreground=value;if(!value){selectedImage=null;for(String p:once)event(p,"one-time-expired");once.clear();}revision++;}if(!value)stop(null);android.app.AppOpsManager.shirazPermissionChanged(null);}
  public synchronized long revision(){return revision;}
- public synchronized String activeSummary(){boolean camera=false,mic=false;for(Lease lease:active.values()){camera|=CAMERA.equals(lease.permission);mic|=MICROPHONE.equals(lease.permission);}return camera&&mic?"Camera + microphone in use":camera?"Camera in use":mic?"Microphone in use":"";}
+ public synchronized String activeSummary(){boolean camera=false,mic=false;for(Lease lease:active.values()){camera|=CAMERA.equals(lease.permission);mic|=MICROPHONE.equals(lease.permission);}if(camera&&selectedImage!=null)return mic?"Image + microphone in use":"Selected image in use";return camera&&mic?"Camera + microphone in use":camera?"Camera in use":mic?"Microphone in use":"";}
  public synchronized String history(){
   ArrayDeque<String> lines=new ArrayDeque<String>();try{if(history.isFile())try(BufferedReader in=new BufferedReader(new InputStreamReader(new FileInputStream(history),StandardCharsets.UTF_8))){String line;while((line=in.readLine())!=null){if(lines.size()==12)lines.removeFirst();lines.addLast(line);}}}catch(IOException e){return "History unavailable";}
   StringBuilder out=new StringBuilder();for(String line:lines){String[] parts=line.split("\t");if(parts.length==3){try{out.append(new java.text.SimpleDateFormat("HH:mm:ss",Locale.ROOT).format(new Date(Long.parseLong(parts[0])))).append("  ").append(parts[1]).append("  ").append(eventLabel(parts[2])).append('\n');}catch(NumberFormatException ignored){}}}return out.length()==0?"No capture access yet.":out.toString();
  }
- private static String eventLabel(String event){if("service:requested".equals(event))return "Wi-Fi service requested";if("getSSID:redacted".equals(event))return "Network name requested (redacted)";if("getConnectionInfo:redacted".equals(event))return "Connection information requested (redacted)";if(event.startsWith("isWifiEnabled:")||event.startsWith("getWifiState:")){String result=event.substring(event.indexOf(':')+1);return "requested".equals(result)?"Wi-Fi status requested":"Wi-Fi status: "+result;}if("prompt".equals(event))return "Permission requested";if("decision:foreground".equals(event))return "Allowed while using app";if("decision:once".equals(event))return "Allowed once";if("decision:denied".equals(event))return "Denied";if("capture-start".equals(event))return "Capture started";if("capture-stop".equals(event))return "Capture stopped";if("revoked".equals(event))return "Access revoked";if("one-time-expired".equals(event))return "Permission expired";if("device-unavailable".equals(event))return "Device unavailable";if("access-denied".equals(event))return "Access denied";return "Permission event";}
+ private static String eventLabel(String event){if("image-selected".equals(event))return "Shared one image as camera input";if("service:requested".equals(event))return "Wi-Fi service requested";if("getSSID:redacted".equals(event))return "Network name requested (redacted)";if("getConnectionInfo:redacted".equals(event))return "Connection information requested (redacted)";if(event.startsWith("isWifiEnabled:")||event.startsWith("getWifiState:")){String result=event.substring(event.indexOf(':')+1);return "requested".equals(result)?"Wi-Fi status requested":"Wi-Fi status: "+result;}if("prompt".equals(event))return "Permission requested";if("decision:foreground".equals(event))return "Allowed while using app";if("decision:once".equals(event))return "Allowed once";if("decision:denied".equals(event))return "Denied";if("capture-start".equals(event))return "Capture started";if("capture-stop".equals(event))return "Capture stopped";if("revoked".equals(event))return "Access revoked";if("one-time-expired".equals(event))return "Permission expired";if("device-unavailable".equals(event))return "Device unavailable";if("access-denied".equals(event))return "Access denied";return "Permission event";}
  public AlertDialog prompt(final Activity owner,final String p,final Runnable completed){
   synchronized(this){if(!canRequest(p))throw new SecurityException("Capture permission unavailable");event(p,"prompt");}
   final boolean[] answered={false};
+  final boolean desktopCamera=CAMERA.equals(p)&&DesktopFilePicker.available()&&HOST_CAMERA_CHANNEL;
+  final String question="Allow "+appName+" to use your "+label(p).toLowerCase(Locale.ROOT)+"?";
+  final String notice="Only while this window is in use.\n\nPermission decisions and access times appear in Privacy. Captured audio and images are never added to that history.";
   final String[] choices={"foreground","once","denied"};final String[] labels={"While using app","Only this time","Don't allow"};
   final AlertDialog dialog=new AlertDialog(owner){
    private android.view.View card;
+   private android.widget.TextView title,explanation;
+   private final Button[] actions=new Button[3];
+   private boolean missing,busy;
+   private int[] pendingImage;
+   private String pendingChoice;
+   @Override protected void onStart(){
+    super.onStart();
+    if(desktopCamera)checkCamera(null);
+   }
+   @Override protected void onStop(){pendingImage=null;pendingChoice=null;super.onStop();}
+   @Override public void onWindowFocusChanged(boolean focused){
+    super.onWindowFocusChanged(focused);
+    if(focused)completeCamera();
+   }
+   // The host's portal or chooser can temporarily take window focus. Never
+   // start a foreground grant until the decision and the focus both return.
+   private void completeCamera(){
+    if(answered[0]||!isShowing()||!canRequest(CAMERA))return;
+    if(pendingImage!=null)selectImage(pendingImage);
+    else if(pendingChoice!=null)decide(CAMERA,pendingChoice);
+    else return;
+    pendingImage=null;pendingChoice=null;answered[0]=true;
+    dismiss();completed.run();
+   }
+   private void busy(boolean value){
+    busy=value;
+    actions[0].setEnabled(!value);
+    actions[1].setEnabled(!value);
+   }
+   private void checkCamera(final String choice){
+    busy(true);
+    final Handler main=new Handler(Looper.getMainLooper());
+    Thread check=new Thread(new Runnable(){public void run(){
+     final int status=cameraStatus(choice!=null);
+     main.post(new Runnable(){public void run(){
+      if(answered[0]||!isShowing())return;
+      if(choice!=null&&status==1){
+       pendingChoice=choice;
+       completeCamera();
+       return;
+      }
+      missing=status==0;
+      title.setText(missing?(choice==null?"No camera available":"Camera access unavailable"):question);
+      if(!missing)explanation.setText(notice);
+      else if(choice==null)explanation.setText("Connect a webcam and check again, or choose one image for "+appName
+        +". Only that image will be shared. Your other files stay private.");
+      else explanation.setText("The desktop did not grant camera access. Restart the app to request it again, "
+        +"or choose one image to share with "+appName+".");
+      actions[0].setText(missing?"Choose an image":labels[0]);
+      actions[1].setText(missing?"Check again":labels[1]);
+      actions[1].setVisibility(missing&&choice!=null?android.view.View.GONE:android.view.View.VISIBLE);
+      actions[2].setText(missing?"Cancel":labels[2]);
+      busy(false);
+     }});
+    }},"Shiraz camera discovery");
+    check.setDaemon(true);check.start();
+   }
+   private void chooseImage(){
+    busy(true);
+    DesktopFilePicker.chooseImage(owner,new DesktopFilePicker.CameraSelection(){
+     public void selected(int[] image,boolean failed){
+      if(answered[0]||!isShowing())return;
+      if(image==null){
+       busy(false);
+       if(failed)explanation.setText("Could not load the image. Choose a PNG, JPEG or WebP file up to 16 MB and 16 megapixels.");
+       return;
+      }
+      pendingImage=image;
+      completeCamera();
+     }
+    });
+   }
+   private void choose(String choice){
+    if(answered[0]||busy&&!"denied".equals(choice))return;
+    if(missing&&"foreground".equals(choice)){chooseImage();return;}
+    if(missing&&"once".equals(choice)){checkCamera(null);return;}
+    if(desktopCamera&&!"denied".equals(choice)){checkCamera(choice);return;}
+    answered[0]=true;
+    if(canRequest(p))decide(p,choice);
+    dismiss();completed.run();
+   }
    @Override public boolean shirazAnimateEntrance(){return true;}
    protected void onCreate(Bundle state){super.onCreate(state);((android.view.ViewGroup)card.getParent()).removeView(card);setContentView(card,new android.view.ViewGroup.LayoutParams(-2,-2));getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));getWindow().setDimAmount(.32f);}
    protected android.view.View createBody(){
@@ -85,11 +221,15 @@ public final class CapturePermissions {
       else{canvas.drawRoundRect(new RectF(20,12,28,27),4,4,paint);Path cradle=new Path();cradle.moveTo(16,22);cradle.lineTo(16,25);cradle.cubicTo(16,36,32,36,32,25);cradle.lineTo(32,22);canvas.drawPath(cradle,paint);canvas.drawLine(24,33,24,37,paint);canvas.drawLine(20,37,28,37,paint);}
      }finally{canvas.restoreToCount(save);}}};icon.setContentDescription(label(p));android.widget.LinearLayout.LayoutParams iconParams=new android.widget.LinearLayout.LayoutParams(dp(48),dp(48));iconParams.gravity=android.view.Gravity.CENTER_HORIZONTAL;body.addView(icon,iconParams);
     body.addView(consentText(owner,"Shiraz permissions",12,0xffbdc9c0,16,0),new android.widget.LinearLayout.LayoutParams(-1,-2));
-    body.addView(consentText(owner,"Allow "+appName+" to use your "+label(p).toLowerCase(Locale.ROOT)+"?",22,0xffe5ede5,8,0),new android.widget.LinearLayout.LayoutParams(-1,-2));
-    android.widget.TextView explanation=consentText(owner,"Only while this window is in use.\n\nPermission decisions and access times appear in Privacy. Captured audio and images are never added to that history.",14,0xffbdc9c0,16,20);explanation.setGravity(android.view.Gravity.START);explanation.setLineSpacing(dp(3),1);body.addView(explanation,new android.widget.LinearLayout.LayoutParams(-1,-2));
-    for(int i=0;i<choices.length;i++){final String choice=choices[i];android.widget.Button button=new android.widget.Button(owner);button.setText(labels[i]);button.setAllCaps(false);button.setTextSize(14);button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));button.setTextColor(i==0?0xff173b2a:0xffc1e9d2);button.setGravity(android.view.Gravity.CENTER);button.setPadding(dp(16),0,dp(16),0);button.setMinimumHeight(dp(48));
+    title=consentText(owner,question,22,0xffe5ede5,8,0);
+    body.addView(title,new android.widget.LinearLayout.LayoutParams(-1,-2));
+    explanation=consentText(owner,notice,14,0xffbdc9c0,16,20);
+    explanation.setGravity(android.view.Gravity.START);
+    explanation.setLineSpacing(dp(3),1);
+    body.addView(explanation,new android.widget.LinearLayout.LayoutParams(-1,-2));
+    for(int i=0;i<choices.length;i++){final String choice=choices[i];android.widget.Button button=new android.widget.Button(owner);actions[i]=button;button.setText(labels[i]);button.setAllCaps(false);button.setTextSize(14);button.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));button.setTextColor(i==0?0xff173b2a:0xffc1e9d2);button.setGravity(android.view.Gravity.CENTER);button.setPadding(dp(16),0,dp(16),0);button.setMinimumHeight(dp(48));
      android.graphics.drawable.GradientDrawable shape=consentShape(dp(24),i==0?0xffc1e9d2:Color.TRANSPARENT);if(i==1)shape.setStroke(dp(1),0xff63776a);android.graphics.drawable.GradientDrawable mask=consentShape(dp(24),Color.WHITE);button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(i==0?0x24173b2a:0x24c1e9d2),shape,mask));
-     android.widget.LinearLayout.LayoutParams params=new android.widget.LinearLayout.LayoutParams(-1,dp(48));params.topMargin=i==0?0:dp(8);body.addView(button,params);button.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View view){if(answered[0])return;answered[0]=true;if(canRequest(p))decide(p,choice);dismiss();completed.run();}});
+     android.widget.LinearLayout.LayoutParams params=new android.widget.LinearLayout.LayoutParams(-1,dp(48));params.topMargin=i==0?0:dp(8);body.addView(button,params);button.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View view){choose(choice);}});
     }
     android.widget.ScrollView scroll=new android.widget.ScrollView(owner){protected void onMeasure(int widthSpec,int heightSpec){int cap=Math.max(1,getResources().getDisplayMetrics().heightPixels-dp(48));int size=android.view.View.MeasureSpec.getMode(heightSpec)==android.view.View.MeasureSpec.UNSPECIFIED?cap:Math.min(cap,android.view.View.MeasureSpec.getSize(heightSpec));int width=Math.min(dp(400),Math.max(1,getResources().getDisplayMetrics().widthPixels-dp(48)));if(android.view.View.MeasureSpec.getMode(widthSpec)!=android.view.View.MeasureSpec.UNSPECIFIED)width=Math.min(width,android.view.View.MeasureSpec.getSize(widthSpec));super.onMeasure(android.view.View.MeasureSpec.makeMeasureSpec(width,android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(size,android.view.View.MeasureSpec.AT_MOST));}};
     scroll.setBackground(consentShape(dp(28),0xff202a24));scroll.setClipToOutline(true);scroll.addView(body,new android.widget.FrameLayout.LayoutParams(-1,-2));card=scroll;return card;

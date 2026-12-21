@@ -134,7 +134,7 @@ public class Camera {
     private int pictureGeneration;
     private final Handler handler;
     private final CapturePermissions permissions;
-    private long device;
+    private CameraInput device;
     private long lease;
     private volatile boolean previewing;
     private volatile boolean released;
@@ -159,11 +159,11 @@ public class Camera {
         if (permissions == null) throw new SecurityException("Camera consent is unavailable");
         permissions.require(CapturePermissions.CAMERA);
         handler = new Handler(Looper.getMainLooper());
-        long opened = 0;
+        CameraInput opened = null;
         try {
-            opened = NativeCapture.cameraOpen();
+            opened = CameraInput.open(permissions);
             device = opened;
-            int[] size = NativeCapture.cameraSize(device);
+            int[] size = device.size();
             parameters = new Parameters(size[0], size[1]);
             lease = permissions.begin(CapturePermissions.CAMERA, new Runnable() {
                 public void run() {
@@ -171,14 +171,14 @@ public class Camera {
                 }
             });
         } catch (RuntimeException e) {
-            if (opened != 0) NativeCapture.close(opened);
+            if (opened != null) opened.close();
             permissions.failure(CapturePermissions.CAMERA);
             throw e;
         }
     }
 
     public static int getNumberOfCameras() {
-        return NativeCapture.cameraCount();
+        return CameraInput.count();
     }
 
     public static void getCameraInfo(int id, CameraInfo info) {
@@ -353,7 +353,7 @@ public class Camera {
             final PictureCallback raw,
             final PictureCallback postview,
             final PictureCallback jpeg) {
-        final long source;
+        final CameraInput source;
         final int token;
         final int quality;
         final int rotation;
@@ -372,7 +372,7 @@ public class Camera {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    int[] frame = NativeCapture.cameraSnapshot(source);
+                    int[] frame = source.frame(true);
                     if (frame == null) throw new IllegalStateException("Camera snapshot unavailable");
                     final byte[] bytes = encodePicture(frame, quality, rotation);
                     handler.post(new Runnable() {
@@ -457,7 +457,7 @@ public class Camera {
     }
 
     public final void release() {
-        long old;
+        CameraInput old;
         long id;
         synchronized (this) {
             if (released) return;
@@ -467,7 +467,7 @@ public class Camera {
             pictureGeneration++;
             takingPicture = false;
             old = device;
-            device = 0;
+            device = null;
             id = lease;
             lease = 0;
             callback = null;
@@ -476,7 +476,7 @@ public class Camera {
             buffers.clear();
         }
         try {
-            NativeCapture.close(old);
+            if (old != null) old.close();
         } finally {
             permissions.end(id);
         }
@@ -485,7 +485,7 @@ public class Camera {
     private void frames(final int token) {
         try {
             while (previewing && !released && generation == token) {
-                long id;
+                CameraInput id;
                 SurfaceHolder surface;
                 SurfaceTexture texture;
                 int rotation;
@@ -495,7 +495,8 @@ public class Camera {
                     texture = previewTexture;
                     rotation = orientation;
                 }
-                final int[] frame = NativeCapture.cameraFrame(id);
+                if (id == null) return;
+                final int[] frame = id.frame(false);
                 if (frame == null) continue;
                 if (!previewing || released || generation != token) break;
                 Surface output = surface != null

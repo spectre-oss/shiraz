@@ -41,6 +41,7 @@ subprocess.run(
         '-d',
         str(classes),
         str(ROOT / 'tests/java/CaptureSmoke.java'),
+        str(ROOT / 'tests/java/CameraImageChecks.java'),
     ],
     check=True,
 )

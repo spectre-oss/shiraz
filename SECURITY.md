@@ -27,6 +27,15 @@ this protection. Store launches always request confinement.
   nothing. Selection transfers one regular file's basename, size and bounded
   contents to a temporary read-only content URI. The app can save a copy of
   selected contents in its own storage. It never needs a directory grant.
+- A Linux activity declaring `android.permission.CAMERA` receives a separate
+  camera channel. The host resolves device names. It passes a portal PipeWire
+  connection or one approved V4L2 descriptor without exposing the host
+  session bus or mounting video devices. Declining a desktop request prevents
+  further prompts on that channel. Setting `SHIRAZ_V4L2_CAMERA` on the host
+  preapproves that device for this launch. Treat an approved descriptor as
+  available to native code in the app process. The existing shared PipeWire
+  socket has its own access policy. Choosing a still image only feeds the
+  fitted pixels to the framework camera and grants no webcam permission.
 - Host diagnostic snapshots are relayed through a private directory. Explicit
   input and frame statistics paths grant access to the individual files.
   The child accepts only the expected inherited descriptors for a launch.

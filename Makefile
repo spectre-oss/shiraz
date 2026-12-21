@@ -1204,7 +1204,8 @@ CAPTURE_SOURCES := native/capture.cpp native/backends/common/resource_lease.cpp 
 	native/backends/common/ogg_opus_muxer.cpp native/backends/common/ogg_vorbis_muxer.cpp \
 	native/backends/common/webm_opus_muxer.cpp native/backends/common/amr_encoder.cpp \
 	native/backends/linux_common/pipewire_capture.cpp native/backends/linux_common/pipewire_camera.cpp \
-	native/backends/linux_common/camera_frame.cpp
+	native/backends/linux_common/camera_frame.cpp native/backends/linux_common/camera_channel.cpp \
+	native/backends/linux_common/v4l2_camera.cpp
 build/libshiraz-capture.so: $(CAPTURE_SOURCES) $(patsubst %.cpp,%.hpp,$(filter-out native/capture.cpp,$(CAPTURE_SOURCES))) | capture-codec
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(CAMERA_PW_FLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs $(CAPTURE_SOURCES) -o $@ -L$(CURDIR)/.local/lib -Wl,-rpath,'$$ORIGIN:$(CURDIR)/.local/lib' -lvo-aacenc -lasound -ljpeg -pthread -ldl $(CAMERA_PW_LIBS)
 build: build/libshiraz-capture.so
@@ -1216,6 +1217,16 @@ build/test-camera-frame: tests/native/camera_frame.cpp native/backends/linux_com
 camera-frame-smoke: build/test-camera-frame
 	./build/test-camera-frame
 check: camera-frame-smoke
+ifeq ($(shell uname -s),Linux)
+CAMERA_TEST_BACKENDS := $(addprefix native/backends/linux_common/,camera_channel camera_frame v4l2_camera)
+build/test-camera-device: tests/native/camera_device.cpp $(addsuffix .cpp,$(CAMERA_TEST_BACKENDS)) $(addsuffix .hpp,$(CAMERA_TEST_BACKENDS))
+	@mkdir -p build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(IMAGE_CFLAGS) $(filter %.cpp,$^) -o $@ -pthread -Wl,--wrap=ioctl -ljpeg
+.PHONY: camera-device-smoke
+camera-device-smoke: build/test-camera-device
+	./build/test-camera-device
+check capture-smoke: camera-device-smoke
+endif
 capture-smoke: build framework framework-resources camera-frame-smoke
 	python3 scripts/capture_smoke.py
 

@@ -1261,7 +1261,9 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             &opts.target,
             LaunchTargetKind::LauncherActivity | LaunchTargetKind::ExplicitActivity { .. }
         ) {
-        Some(crate::attach_file_picker(&mut env, &mut inherited)?)
+        let camera =
+            crate::attach_camera(&mut env, &mut inherited, &package, &manifest.permissions)?;
+        Some((camera, crate::attach_file_picker(&mut env, &mut inherited)?))
     } else {
         None
     };

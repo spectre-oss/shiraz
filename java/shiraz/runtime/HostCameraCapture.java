@@ -24,7 +24,7 @@ public final class HostCameraCapture {
  }
  private static final class CaptureDialog extends AlertDialog {
   private final Activity owner;private final Intent request;private final CapturePermissions permissions;private final Result result;private final Handler main=new Handler(Looper.getMainLooper());
-  private volatile boolean closing,frameQueued;private volatile long handle;private long lease;private Bitmap image;private ImageView preview;private boolean completed;
+  private volatile boolean closing,frameQueued;private volatile CameraInput handle;private long lease;private Bitmap image;private ImageView preview;private boolean completed;
   CaptureDialog(Activity owner,Intent request,CapturePermissions policy,Result result){super(owner);this.owner=owner;this.request=request;permissions=policy;this.result=result;setTitle("Camera — Shiraz");setMessage("Starting camera…");setButton(-1,"Take photo",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){savePhoto();}});setButton(-2,"Cancel",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){complete(Activity.RESULT_CANCELED,null);}});setOnDismissListener(new DialogInterface.OnDismissListener(){public void onDismiss(DialogInterface d){complete(Activity.RESULT_CANCELED,null);}});setCanceledOnTouchOutside(false);}
   protected void onCreate(Bundle state){super.onCreate(state);CapturePermissions.styleDialog(this);}
   protected View createBody(){
@@ -61,14 +61,14 @@ public final class HostCameraCapture {
      if(closing){permissions.end(started);return;}
      lease=started;
     }
-    final long opened=NativeCapture.cameraOpen();
+    final CameraInput opened=CameraInput.open(permissions);
     synchronized(this){
-     if(closing){NativeCapture.close(opened);return;}
+     if(closing){opened.close();return;}
      handle=opened;
     }
     long lastFrame=SystemClock.uptimeMillis();
     while(!closing){
-     final int[] frame=NativeCapture.cameraFrame(opened);
+     final int[] frame=opened.frame(false);
      if(frame==null){
       if(SystemClock.uptimeMillis()-lastFrame>3000)throw new IllegalStateException("Camera stopped delivering frames");
       continue;
@@ -114,7 +114,7 @@ public final class HostCameraCapture {
    complete(Activity.RESULT_OK,new Intent().setData(output));
   }catch(IOException|RuntimeException failure){android.util.Log.w("ShirazCamera","Unable to save captured photo",failure);complete(Activity.RESULT_CANCELED,null);}}
   private void complete(int code,Intent data){if(completed)return;completed=true;dismiss();if(!owner.isDestroyed())result.complete(code,data);}
-  private void closeDevice(){long old,id;synchronized(this){closing=true;old=handle;handle=0;id=lease;lease=0;}try{if(old!=0)NativeCapture.close(old);}finally{if(id!=0)permissions.end(id);}}
+  private void closeDevice(){CameraInput old;long id;synchronized(this){closing=true;old=handle;handle=null;id=lease;lease=0;}try{if(old!=null)old.close();}finally{if(id!=0)permissions.end(id);}}
   protected void onStop(){closeDevice();if(image!=null){preview.setImageBitmap(null);image.recycle();image=null;}super.onStop();}
  }
 }

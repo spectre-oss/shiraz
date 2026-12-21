@@ -305,6 +305,27 @@ public final class Bitmap implements android.os.Parcelable {
             throw new IllegalArgumentException("Bitmap buffer shape/config mismatch");
         System.arraycopy(pixels,0,destination.pixels,0,pixels.length);
     }
+    /** Stream a PPM image payload after a single GPU readback, retaining the render target. */
+    public void shirazWriteRgb(java.io.OutputStream stream) throws java.io.IOException {
+        requireLive();
+        cpuRead();
+        int[] source = pixels;
+        int capacity = Math.min(source.length, 16384);
+        byte[] rgb = new byte[3 * capacity];
+        boolean convert = config == Config.ALPHA_8 || config == Config.RGB_565;
+        for (int first = 0; first < source.length; ) {
+            int end = first + Math.min(source.length - first, capacity);
+            int index = 0;
+            while (first < end) {
+                int pixel = source[first++];
+                if (convert) pixel = logicalColor(pixel);
+                rgb[index++] = (byte) (pixel >>> 16);
+                rgb[index++] = (byte) (pixel >>> 8);
+                rgb[index++] = (byte) pixel;
+            }
+            stream.write(rgb, 0, index);
+        }
+    }
     /** Internal synchronous presentation; never exposes or retains the backing array. */
     public void shirazPostToSurface(shiraz.runtime.NativeSurface surface) {
         requireLive();

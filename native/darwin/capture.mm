@@ -258,8 +258,8 @@ void videoFrame(const std::shared_ptr<Media>& state, CMSampleBufferRef sample) {
 }
 @end
 
-extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativeCapture_cameraCount(JNIEnv* env,
-                                                                                jclass) {
+extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativeCapture_cameraCount(JNIEnv* env, jclass,
+                                                                                jboolean) {
     return checked(env, []() -> jint {
         return [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo] ? 1 : 0;
     });

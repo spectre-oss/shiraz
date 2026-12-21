@@ -22,12 +22,19 @@ using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 using Format = CameraFrame::Format;
 
-bool initialize() {
+bool initialize(bool connected = false) {
     const char* dir = std::getenv("PIPEWIRE_RUNTIME_DIR");
     if (!dir || !*dir)
         dir = std::getenv("XDG_RUNTIME_DIR");
-    if (!dir || !*dir || access((std::string(dir) + "/pipewire-0").c_str(), F_OK) != 0)
-        return false;
+    if (!connected) {
+        const char* name = std::getenv("PIPEWIRE_REMOTE");
+        if (!name || !*name)
+            name = "pipewire-0";
+        const std::string path =
+            *name == '/' ? std::string(name) : std::string(dir ? dir : "") + "/" + name;
+        if (access(path.c_str(), F_OK) != 0)
+            return false;
+    }
     static std::once_flag once;
     std::call_once(once, [] { pw_init(nullptr, nullptr); });
     return true;
@@ -46,8 +53,10 @@ struct Sources {
             return;
         const char* media = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
         const char* role = spa_dict_lookup(props, PW_KEY_MEDIA_ROLE);
-        if (!media || std::strcmp(media, "Video/Source") != 0 ||
-            (role && std::strcmp(role, "Screen") == 0))
+        if (!media ||
+            (std::strcmp(media, "Video/Source") != 0 &&
+             std::strcmp(media, "Video/Source/Virtual") != 0) ||
+            (role && (!std::strcmp(role, "Screen") || !std::strcmp(role, "ScreenCast"))))
             return;
         auto& self = *static_cast<Sources*>(data);
         const char* number = spa_dict_lookup(props, PW_KEY_OBJECT_SERIAL);
@@ -68,15 +77,7 @@ struct Sources {
             self.done = true;
     }
 
-    bool query() {
-        if (!initialize())
-            return false;
-        pw_main_loop* main = pw_main_loop_new(nullptr);
-        if (!main)
-            return false;
-        pw_loop* loop = pw_main_loop_get_loop(main);
-        pw_context* context = pw_context_new(loop, nullptr, 0);
-        pw_core* core = context ? pw_context_connect(context, nullptr, 0) : nullptr;
+    bool query(pw_loop* loop, pw_core* core) {
         pw_registry* registry = core ? pw_core_get_registry(core, PW_VERSION_REGISTRY, 0) : nullptr;
         if (registry) {
             pw_core_events coreEvents{};
@@ -99,11 +100,6 @@ struct Sources {
             spa_hook_remove(&syncHook);
             pw_proxy_destroy(reinterpret_cast<pw_proxy*>(registry));
         }
-        if (core)
-            pw_core_disconnect(core);
-        if (context)
-            pw_context_destroy(context);
-        pw_main_loop_destroy(main);
         return serial[0] != 0;
     }
 };
@@ -183,6 +179,9 @@ uint32_t buildFormats(spa_pod_builder& builder, const spa_pod** params) {
 
 struct PipeWireCamera::Impl {
     pw_thread_loop* loop = nullptr;
+    pw_context* context = nullptr;
+    pw_core* core = nullptr;
+    spa_hook streamHook{};
     pw_stream* stream = nullptr;
     pw_stream_events events{};
     std::mutex mutex;
@@ -249,14 +248,28 @@ struct PipeWireCamera::Impl {
         pw_stream_queue_buffer(self.stream, buffer);
     }
 
-    bool start() {
-        // Bind to the exact camera that was enumerated. Never let a vanished
-        // camera or an unknown explicit name fall back to another video source.
-        Sources sources;
-        if (!sources.query())
+    bool connect(Sources& sources, int remote) {
+        if (!initialize(remote >= 0))
             return false;
         loop = pw_thread_loop_new("shiraz-camera", nullptr);
-        if (!loop)
+        if (loop)
+            context = pw_context_new(pw_thread_loop_get_loop(loop), nullptr, 0);
+        if (!context) {
+            if (remote >= 0)
+                close(remote);
+            return false;
+        }
+        // The PipeWire connection takes ownership, even on failure. Keep it
+        // for the stream because the portal grants access to this remote only.
+        core = remote >= 0 ? pw_context_connect_fd(context, remote, nullptr, 0)
+                           : pw_context_connect(context, nullptr, 0);
+        return core && sources.query(pw_thread_loop_get_loop(loop), core);
+    }
+
+    bool start(int remote) {
+        // Bind to the exact camera enumerated through the same remote.
+        Sources sources;
+        if (!connect(sources, remote))
             return false;
         events.version = PW_VERSION_STREAM_EVENTS;
         events.state_changed = state;
@@ -268,10 +281,10 @@ struct PipeWireCamera::Impl {
             PW_KEY_TARGET_OBJECT, sources.serial, "node.dont-fallback", "true", nullptr);
         if (!props)
             return false;
-        stream = pw_stream_new_simple(pw_thread_loop_get_loop(loop), "Shiraz camera", props,
-                                      &events, this);
+        stream = pw_stream_new(core, "Shiraz camera", props);
         if (!stream)
             return false;
+        pw_stream_add_listener(stream, &streamHook, &events, this);
         alignas(8) uint8_t storage[1024];
         spa_pod_builder builder = SPA_POD_BUILDER_INIT(storage, sizeof(storage));
         const spa_pod* params[2]{};
@@ -294,8 +307,14 @@ struct PipeWireCamera::Impl {
     ~Impl() {
         if (running)
             pw_thread_loop_stop(loop);
-        if (stream)
+        if (stream) {
+            spa_hook_remove(&streamHook);
             pw_stream_destroy(stream);
+        }
+        if (core)
+            pw_core_disconnect(core);
+        if (context)
+            pw_context_destroy(context);
         if (loop)
             pw_thread_loop_destroy(loop);
     }
@@ -305,12 +324,14 @@ PipeWireCamera::PipeWireCamera() : impl_(std::make_unique<Impl>()) {}
 PipeWireCamera::~PipeWireCamera() = default;
 
 bool PipeWireCamera::available() {
-    return Sources{}.query();
+    Sources sources;
+    Impl probe;
+    return probe.connect(sources, -1);
 }
 
-std::unique_ptr<PipeWireCamera> PipeWireCamera::open() {
+std::unique_ptr<PipeWireCamera> PipeWireCamera::open(int remote) {
     auto camera = std::unique_ptr<PipeWireCamera>(new PipeWireCamera);
-    if (!camera->impl_->start())
+    if (!camera->impl_->start(remote))
         return {};
     return camera;
 }

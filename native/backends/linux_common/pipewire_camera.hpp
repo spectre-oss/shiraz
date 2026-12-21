@@ -8,7 +8,8 @@ namespace shiraz::video_capture {
 class PipeWireCamera {
   public:
     static bool available();
-    static std::unique_ptr<PipeWireCamera> open();
+    // Takes ownership of a portal-supplied remote, if any.
+    static std::unique_ptr<PipeWireCamera> open(int remote = -1);
     ~PipeWireCamera();
     PipeWireCamera(const PipeWireCamera&) = delete;
     PipeWireCamera& operator=(const PipeWireCamera&) = delete;

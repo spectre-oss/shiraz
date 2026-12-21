@@ -71,14 +71,20 @@ async fn portal(mime: &str) -> Result<Option<PathBuf>, ashpd::Error> {
     })
 }
 
+pub(crate) fn portal_runtime() -> Option<&'static Runtime> {
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+        })
+        .as_ref()
+        .ok()
+}
+
 fn choose(mime: &str) -> Option<PathBuf> {
-    let runtime = RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-    });
-    let Ok(runtime) = runtime else { return None };
+    let runtime = portal_runtime()?;
     match runtime
         .block_on(async { tokio::time::timeout(Duration::from_secs(600), portal(mime)).await })
     {

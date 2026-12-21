@@ -47,6 +47,7 @@ public final class ActivityLifecycle implements AutoCloseable {
  private java.util.function.BooleanSupplier taskRootQuery;
  public void setTaskRootQuery(java.util.function.BooleanSupplier query){thread();taskRootQuery=query;}
  private Activity activity;private boolean created,started,resumed,closed,transition,visible=true;
+ private Activity permissionOwner;
  public ActivityLifecycle(Factory factory,Cleanup cleanup,ActivityConfigurationPolicy policy,int targetSdk){if(factory==null||cleanup==null||policy==null)throw new NullPointerException();this.factory=factory;this.cleanup=cleanup;this.policy=policy;this.targetSdk=targetSdk;}
  private void thread(){if(Thread.currentThread()!=owner)throw new IllegalStateException("Activity lifecycle must run on its owner thread");}
  private void enter(){thread();if(closed||transition)throw new IllegalStateException("Activity lifecycle is closed or transitioning");transition=true;}
@@ -69,6 +70,7 @@ public final class ActivityLifecycle implements AutoCloseable {
   activity.shirazSetTaskRootQuery(taskRootQuery);
   if(state!=null)activity.setIntent(intent);
   activity.shirazSetLifecycleState(false,false,retained);
+  activity.shirazSetPermissionLifecycle(this);
   activity.shirazRestorePermissionRequests(permissions);
   activity.shirazPrepareFragments(state);state("onCreate",state);created=true;activity.shirazMoveFragments(2);dispatch(0,state);
   traceFragments("created");
@@ -88,6 +90,20 @@ public final class ActivityLifecycle implements AutoCloseable {
  public void setVisible(boolean value){enter();try{requireCreated();visible=value;if(!value){pause();stop();}}finally{transition=false;}}
  /** Pause before launching a covering activity; a failed launch can resume this instance. */
  public void pauseForLaunch(){enter();try{requireCreated();pause();}finally{transition=false;}}
+ /** A permission activity covers the caller without stopping it. Apps such as
+  * QR scanners start the preview in onResume after the permission result. */
+ public void permissionDialog(Activity caller,boolean showing){
+  thread();
+  if(closed||activity!=caller||!created)return;
+  if(showing){
+   if(!resumed||caller.isFinishing())return;
+   enter();
+   try{permissionOwner=caller;pause();}finally{transition=false;}
+  }else if(permissionOwner==caller){
+   permissionOwner=null;
+   if(started&&visible&&!caller.isFinishing()&&!caller.isDestroyed())resumeFromBackStack();
+  }
+ }
  /** Stop only after the covering activity has resumed. Keep this instance and its state. */
  public void stopCovered(){enter();try{requireCreated();if(resumed)throw new IllegalStateException("Pause activity before covering it");stop();}finally{transition=false;}}
  /** Return from a covering activity without onCreate or configuration-retention callbacks. */
@@ -95,6 +111,7 @@ public final class ActivityLifecycle implements AutoCloseable {
   enter();try{
    requireCreated();if(activity.isFinishing())throw new IllegalStateException("Cannot resume a finishing activity");if(!visible)return;
    if(!started){call("onRestart");call("onStart");started=true;activity.shirazMoveFragments(3);dispatch(1,null);}
+   if(permissionOwner==activity)return;
    if(!resumed){call("onResume");resumed=true;activity.shirazMoveFragments(4);call("onPostResume");dispatch(2,null);windowVisibility(android.view.View.VISIBLE);}
   }finally{transition=false;}
  }
@@ -108,6 +125,7 @@ public final class ActivityLifecycle implements AutoCloseable {
  private void stop(){if(started){started=false;activity.shirazDispatchLifecycle(4,0,null);try{try{activity.shirazMoveFragments(2);}finally{call("onStop");dispatch(4,null);}}finally{windowVisibility(android.view.View.GONE);}}}
  private void destroy(){
   Activity old=activity;if(old==null)return;
+  permissionOwner=null;
   try{try{if(created)old.shirazDispatchLifecycle(6,0,null);old.shirazDestroyFragments();}finally{if(created){created=false;old.shirazSetDestroyed();call("onDestroy");dispatch(6,null);}}}finally{old.shirazSetDestroyed();try{old.shirazReleaseServiceBindings();}finally{try{old.shirazReleaseWindow();}finally{activity=null;cleanup.detached(old);}}}
  }
  public boolean reconfigure(Configuration configuration,int changes,Runnable apply){return reconfigure(configuration,changes,changes,apply);}

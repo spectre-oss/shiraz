@@ -12,7 +12,51 @@ import java.nio.*;
 import java.util.*;
 public final class CaptureSmoke {
  static void check(boolean value,String why){if(!value)throw new AssertionError(why);}
- static final class Owner extends Activity {int calls;int[] results;void bind(Context c){attachBaseContext(c);}public int checkSelfPermission(String p){CapturePermissions policy=CapturePermissions.current();return policy!=null&&policy.granted(p)?0:-1;}public void onRequestPermissionsResult(int code,String[] names,int[] values){calls++;results=values;}}
+ static final class Owner extends Activity {
+  int calls;
+  int[] results;
+  String events="";
+  void bind(Context c){attachBaseContext(c);}
+  public int checkSelfPermission(String p){
+   CapturePermissions policy=CapturePermissions.current();
+   return policy!=null&&policy.granted(p)?0:-1;
+  }
+  @Override protected void onResume(){super.onResume();events+="R";}
+  @Override protected void onPause(){events+="P";super.onPause();}
+  @Override protected void onStop(){events+="S";super.onStop();}
+  @Override public void onRequestPermissionsResult(int code,String[] names,int[] values){
+   events+="G";calls++;results=values;
+  }
+ }
+ static void permissionLifecycle(final Context context,CapturePermissions policy)throws Exception{
+  Properties manifest=new Properties();
+  manifest.setProperty("activity.count","1");manifest.setProperty("activity.0.name","sample.Scanner");
+  try(ActivityLifecycle life=new ActivityLifecycle(new ActivityLifecycle.Factory(){
+    public Activity create(){Owner owner=new Owner();owner.bind(context);return owner;}
+   },new ActivityLifecycle.Cleanup(){public void detached(Activity a){}},
+   new ActivityConfigurationPolicy(manifest,"sample.Scanner",27),27)){
+   life.start();
+   Owner scanner=(Owner)life.current();
+   scanner.requestPermissions(new String[]{CapturePermissions.CAMERA},7);pump();
+   check("RP".equals(scanner.events),"pause without a stop during camera dialog");
+   check(find(pending(scanner).getWindow().getDecorView(),"Only this time").performClick(),"allow once");pump();
+   check("RPGR".equals(scanner.events)&&scanner.results[0]==0,"permission result before first scanner resume");
+   scanner.requestPermissions(new String[]{CapturePermissions.CAMERA},8);pump();
+   check("RPGRG".equals(scanner.events),"already granted has no extra pause");
+   policy.revoke(CapturePermissions.CAMERA);
+   scanner.requestPermissions(new String[]{CapturePermissions.CAMERA,CapturePermissions.MICROPHONE},9);pump();
+   find(pending(scanner).getWindow().getDecorView(),"Don't allow").performClick();pump();
+   check("RPGRGP".equals(scanner.events),"stay paused for both prompts");
+   pending(scanner).cancel();pump();
+   check("RPGRGPGR".equals(scanner.events)&&scanner.results[0]==-1&&scanner.results[1]==-1,"one resume on cancel");
+   scanner.requestPermissions(new String[]{CapturePermissions.CAMERA},10);pump();
+   life.setVisible(false);
+   pending(scanner).cancel();pump();
+   check("RPGRGPGRPSG".equals(scanner.events),"hidden scanner cannot resume");
+   life.setVisible(true);life.resumeFromBackStack();
+   check("RPGRGPGRPSGR".equals(scanner.events),"visible scanner resumes once");
+  }
+ }
  static Button find(View v,String label){if(v instanceof Button&&label.contentEquals(((Button)v).getText()))return (Button)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){Button found=find(((ViewGroup)v).getChildAt(i),label);if(found!=null)return found;}return null;}
  static AlertDialog pending(Owner owner)throws Exception{java.lang.reflect.Field requests=Activity.class.getDeclaredField("permissionRequests");requests.setAccessible(true);java.lang.reflect.Field prompt=PermissionRequests.class.getDeclaredField("prompt");prompt.setAccessible(true);return (AlertDialog)prompt.get(requests.get(owner));}
  static void pump(){for(int i=0;i<3;i++)Looper.myLooper().shirazDispatchDue(100);}
@@ -49,6 +93,8 @@ public final class CaptureSmoke {
    check(!policy.granted(CapturePermissions.CAMERA)&&!policy.granted(CapturePermissions.MICROPHONE),"default deny");
    try{NativeCapture.microphoneOpen(44100,1);throw new AssertionError("native consent bypass");}catch(SecurityException expected){}
    try{NativeCapture.cameraOpen();throw new AssertionError("native camera consent bypass");}catch(SecurityException expected){}
+   permissionLifecycle(context,policy);
+   CameraImageChecks.run(data,policy,metadata);
    owner.requestPermissions(new String[]{CapturePermissions.CAMERA},17);pump();AlertDialog before=pending(owner);check(before!=null&&before.isShowing()&&owner.calls==0,"request waits for visible consent");PermissionRequests requests=owner.shirazTakePermissionRequests();check(!before.isShowing(),"old consent detaches on recreation");Owner replacement=new Owner();replacement.bind(context);replacement.shirazRestorePermissionRequests(requests);owner.shirazSetDestroyed();pump();AlertDialog after=pending(replacement);check(after!=null&&after!=before&&after.isShowing(),"unanswered capture prompt recreated");find(after.getWindow().getDecorView(),"Don't allow").performClick();pump();check(owner.calls==0&&replacement.calls==1&&replacement.results[0]==-1,"only replacement receives denial");owner=replacement;
    choose(owner,policy,CapturePermissions.MICROPHONE,"Don't allow");check(!policy.granted(CapturePermissions.MICROPHONE)&&policy.wasDenied(CapturePermissions.MICROPHONE),"deny tracked");
    AlertDialog privacy=policy.showPrivacy(owner);

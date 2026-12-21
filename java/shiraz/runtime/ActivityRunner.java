@@ -296,18 +296,9 @@ public final class ActivityRunner {
     }
     private static void writeSnapshot(File path, Bitmap bitmap) throws Exception {
         int width=bitmap.getWidth(),height=bitmap.getHeight();
-        int[] pixels=new int[width];
         try (FileOutputStream stream = new FileOutputStream(path)) {
             stream.write(("P6\n" + width + " " + height + "\n255\n").getBytes(StandardCharsets.US_ASCII));
-            byte[] row = new byte[width * 3];
-            for (int y = 0; y < height; ++y) {
-                bitmap.getPixels(pixels,0,width,0,y,width,1);
-                for (int x = 0; x < width; ++x) {
-                    int pixel = pixels[x];
-                    row[x * 3] = (byte) (pixel >>> 16); row[x * 3 + 1] = (byte) (pixel >>> 8); row[x * 3 + 2] = (byte) pixel;
-                }
-                stream.write(row);
-            }
+            bitmap.shirazWriteRgb(stream);
         }
     }
     public static void main(final String[] args) {

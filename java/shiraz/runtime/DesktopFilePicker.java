@@ -26,6 +26,10 @@ public final class DesktopFilePicker {
     private final int requestCode;
     private final HostDocuments documents;
     private Activity owner;
+    interface CameraSelection { void selected(int[] image, boolean failed); }
+    private CameraSelection camera;
+    private int[] image;
+    private boolean invalidImage;
 
     private DesktopFilePicker(Activity activity, int request) {
         owner = activity;
@@ -38,9 +42,18 @@ public final class DesktopFilePicker {
     }
 
     public static void launch(Activity activity, Intent intent, int requestCode) {
+        start(activity, requestCode, HostContentPicker.unwrap(intent).getType(), null);
+    }
+
+    static void chooseImage(Activity activity, CameraSelection callback) {
+        start(activity, -1, "image/*", callback);
+    }
+
+    private static void start(Activity activity, int requestCode, final String type, CameraSelection camera) {
         DialogOverlay.requireMain();
         final Handler main = new Handler(Looper.getMainLooper());
         final DesktopFilePicker picker = new DesktopFilePicker(activity, requestCode);
+        picker.camera = camera;
         if (closed || pending != null) {
             main.post(new Runnable() {
                 public void run() { picker.deliver(null); }
@@ -48,7 +61,6 @@ public final class DesktopFilePicker {
             return;
         }
         pending = picker;
-        final String type = HostContentPicker.unwrap(intent).getType();
         Thread worker = new Thread(new Runnable() {
             public void run() {
                 Uri result = null;
@@ -82,6 +94,10 @@ public final class DesktopFilePicker {
 
     private void deliver(Uri uri) {
         if (owner.isDestroyed() || owner.isFinishing()) return;
+        if (camera != null) {
+            camera.selected(image, invalidImage || closed);
+            return;
+        }
         Intent data = uri == null ? null : new Intent().setData(uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         owner.onActivityResult(requestCode, uri == null ? Activity.RESULT_CANCELED : Activity.RESULT_OK,
@@ -117,6 +133,25 @@ public final class DesktopFilePicker {
             throw new IOException("Invalid selection name");
         long remaining = input.readLong();
         if (remaining < 0 || remaining > MAX_BYTES) throw new IOException("Invalid selection size");
+        if (camera != null) {
+            // A still camera needs only the rendered pixels, never a document
+            // grant, private storage copy, directory listing or EXIF metadata.
+            if (remaining > 16L * 1024 * 1024) {
+                byte[] chunk = new byte[65536];
+                while (remaining > 0) {
+                    int count = (int) Math.min(chunk.length, remaining);
+                    input.readFully(chunk, 0, count);
+                    remaining -= count;
+                }
+            } else {
+                byte[] encoded = new byte[(int) remaining];
+                input.readFully(encoded);
+                try { image = CameraInput.decode(encoded); }
+                catch (RuntimeException unsupported) { image = null; }
+            }
+            invalidImage = image == null;
+            return null;
+        }
         File folder = Files.createTempDirectory(documents.volume().toPath(), ".picked-").toFile();
         File file = new File(folder, name);
         boolean granted = false;

@@ -17,7 +17,11 @@ public final class NativeCapture {
 
     public static native long cameraOpen();
 
-    public static native int cameraCount();
+    public static int cameraCount() { return cameraCount(false) > 0 ? 1 : 0; }
+
+    // Zero means unavailable, one usable, two waiting for the desktop's approval.
+    // Only the foreground permission dialog may initiate interactive approval.
+    static native int cameraCount(boolean approve);
 
     public static native int[] cameraFrame(long handle);
 

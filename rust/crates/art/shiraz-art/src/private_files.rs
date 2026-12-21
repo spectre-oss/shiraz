@@ -35,7 +35,16 @@ impl Snapshot {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             other => other?,
         };
+        self.publish_open(file)
+    }
+
+    fn publish_open(&mut self, file: File) -> io::Result<()> {
         let meta = file.metadata()?;
+        // A live producer may atomically replace this frame between open
+        // and fstat. Only publish an inode still linked exactly once.
+        if meta.nlink() == 0 {
+            return Ok(());
+        }
         let stamp = (meta.ino(), meta.ctime(), meta.ctime_nsec());
         if self.previous == Some(stamp) {
             return Ok(());
@@ -276,7 +285,24 @@ fn desktop_sockets(env: &Env, paths: &mut Vec<String>) -> Result<()> {
             .map(Path::new)
             .filter(|p| p.is_absolute())
             .unwrap_or(dir);
-        socket(pw.join("pipewire-0"))?;
+        let remote = env
+            .get("PIPEWIRE_REMOTE")
+            .filter(|s| !s.is_empty())
+            .map(String::as_str)
+            .unwrap_or("pipewire-0");
+        let path = pw.join(remote);
+        if path.parent() == Some(pw)
+            && path.file_name().is_some_and(|s| {
+                s.to_str().is_some_and(|name| {
+                    name.starts_with("pipewire-")
+                        && name
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+                })
+            })
+        {
+            socket(path)?;
+        }
         socket(dir.join("pulse/native"))?;
     }
     if let Some(display) = env.get("DISPLAY").and_then(|s| s.strip_prefix(':'))
@@ -452,6 +478,48 @@ pub(crate) fn check_work(root: &Path, work: &Path, digest: &str) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn a_replaced_live_frame_is_skipped_before_publication() {
+        let home = tempfile::tempdir().unwrap();
+        let target = home.path().join("live.ppm");
+        let mut files = PrivateFiles::new().unwrap();
+        let source = files.capture(&target);
+        fs::write(&source, b"old").unwrap();
+        let old = File::open(&source).unwrap();
+        fs::remove_file(&source).unwrap();
+        fs::write(&source, b"new").unwrap();
+        files.outputs[0].publish_open(old).unwrap();
+        assert!(!target.exists());
+        files.outputs[0].publish().unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[test]
+    fn pipewire_remote_exposes_only_the_selected_media_socket() {
+        let home = tempfile::tempdir().unwrap();
+        let selected = home.path().join("pipewire-1");
+        let _default =
+            std::os::unix::net::UnixListener::bind(home.path().join("pipewire-0")).unwrap();
+        let _chosen = std::os::unix::net::UnixListener::bind(&selected).unwrap();
+        let _other = std::os::unix::net::UnixListener::bind(home.path().join("bus")).unwrap();
+        let mut env = Env::from([("XDG_RUNTIME_DIR".into(), home.path().display().to_string())]);
+        for value in [
+            "pipewire-1",
+            selected.to_str().unwrap(),
+            "bus",
+            "../pipewire-1",
+        ] {
+            env.insert("PIPEWIRE_REMOTE".into(), value.into());
+            let mut paths = Vec::new();
+            desktop_sockets(&env, &mut paths).unwrap();
+            if value.starts_with("pipewire-") || value.starts_with('/') {
+                assert_eq!(paths, [selected.display().to_string()]);
+            } else {
+                assert!(paths.is_empty());
+            }
+        }
+    }
 
     #[test]
     fn host_publishes_only_regular_private_outputs() {

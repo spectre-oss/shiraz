@@ -114,6 +114,30 @@ selecting a local regular file gives the app a read-only Android URI for a copy
 of that file (up to 512 MiB). Browsing and canceling do not grant directory access.
 Shiraz removes its temporary copy on normal shutdown. The app can keep its own copy.
 
+### Use a webcam or scan an image
+
+Open the scanner in the app and answer the Shiraz permission prompt. The Linux
+standalone checks for a PipeWire camera, the desktop Camera portal, then a
+local V4L2 webcam. Approve a separate desktop prompt if one appears. When
+using V4L2 without a portal, install `kdialog` or `zenity` for the prompt, or
+approve a specific video device for one launch. For example, if the webcam
+is `/dev/video0`, run
+
+```sh
+SHIRAZ_V4L2_CAMERA=/dev/video0 ./shiraz run /path/to/app.apk
+```
+
+Use the capture node, as some webcams also expose a metadata node. Alternatively,
+set `SHIRAZ_PIPEWIRE_CAMERA_TARGET` to a PipeWire node name or object serial.
+An explicit choice disables automatic fallback to a different source.
+
+If no camera is available, connect one and press **Check again** or use
+**Choose an image**. The desktop chooser shares just the selected image
+as a still preview with the app. It accepts PNG, JPEG or WebP up to 16 MiB
+and 16 megapixels. The preview expires when the last camera user releases it
+or the app leaves the foreground. An app can keep a copy of the pixels.
+This works offline, including with `--no-network`.
+
 ### Browse Komi Store and run a GitHub release
 
 The Rust CLI uses [Komi Store](https://github.com/komi-store/komi-store) for

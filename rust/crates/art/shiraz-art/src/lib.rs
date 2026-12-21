@@ -6,6 +6,8 @@
 mod app_identity;
 pub mod art_command;
 pub mod art_runner;
+#[cfg(target_os = "linux")]
+mod camera;
 pub mod darwin;
 pub mod diagnostics;
 pub mod error;
@@ -29,6 +31,8 @@ pub use art_runner::{
     ServiceRunOptions, art_sandbox_max_processes, run_activity, run_job, run_receiver, run_service,
     run_with_live_logs,
 };
+#[cfg(target_os = "linux")]
+pub use camera::attach_camera;
 pub use diagnostics::{
     LaunchEvidence, SandboxEvidence, failure_log_tail, missing_framework_class,
     missing_framework_method,

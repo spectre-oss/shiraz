@@ -123,6 +123,8 @@ def _publish(source, target, previous):
         return
     with os.fdopen(fd, 'rb') as stream:
         info = os.fstat(fd)
+        if info.st_nlink == 0:  # atomically replaced by the next live frame
+            return
         stamp = (info.st_ino, info.st_ctime_ns)
         if previous.get(source) == stamp:
             return
@@ -218,9 +220,18 @@ class PrivateLaunch:
         if env.get('XDG_RUNTIME_DIR') and Path(env['XDG_RUNTIME_DIR']).is_absolute():
             xdg = Path(env['XDG_RUNTIME_DIR'])
             pw = Path(env.get('PIPEWIRE_RUNTIME_DIR', xdg))
+            if not pw.is_absolute():
+                pw = xdg
+            remote = pw / (env.get('PIPEWIRE_REMOTE') or 'pipewire-0')
+            if (
+                remote.parent == pw
+                and re.fullmatch(r'pipewire-[a-zA-Z0-9._-]+', remote.name)
+                and remote.is_socket()
+                and not remote.is_symlink()
+            ):
+                ro.append(remote)
             for path in (
                 xdg / env.get('WAYLAND_DISPLAY', 'wayland-0'),
-                pw / 'pipewire-0',
                 xdg / 'pulse/native',
             ):
                 if path.is_socket() and not path.is_symlink():
@@ -252,6 +263,9 @@ class PrivateLaunch:
                 key
                 in (
                     'SHIRAZ_PICK_FILE',
+                    'SHIRAZ_CAMERA_FD',
+                    'SHIRAZ_CAMERA_DEVICE_ONLY',
+                    'SHIRAZ_V4L2_CAMERA',
                     'SHIRAZ_SANDBOX_ALLOW_FALLBACK',
                     'SHIRAZ_DATA_ROOT',
                     'SHIRAZ_HOME',

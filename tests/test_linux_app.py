@@ -34,18 +34,44 @@ class PrivateLaunchTests(unittest.TestCase):
             self.apk.write_bytes(b'changed')
             self.assertEqual(app.apk.read_bytes(), b'checked')
             snapshot = app.capture(output)
-            env = {'SHIRAZ_PICK_FILE': str(source), 'HOME': str(self.root), 'OTHER': 'example'}
+            env = {
+                'SHIRAZ_PICK_FILE': str(source),
+                'SHIRAZ_CAMERA_FD': '7',
+                'SHIRAZ_CAMERA_DEVICE_ONLY': '1',
+                'SHIRAZ_V4L2_CAMERA': '/dev/video1',
+                'HOME': str(self.root),
+                'OTHER': 'example',
+            }
             work = self.root / 'work'
             ro, rw = app.configure(self.root, self.root / 'host', work, env, False)
             for path in (source, output, self.apk, self.root, work):
                 self.assertNotIn(str(path), ro + rw)
             self.assertNotIn('SHIRAZ_PICK_FILE', env)
+            self.assertNotIn('SHIRAZ_CAMERA_FD', env)
+            self.assertNotIn('SHIRAZ_CAMERA_DEVICE_ONLY', env)
+            self.assertNotIn('SHIRAZ_V4L2_CAMERA', env)
             self.assertNotIn('OTHER', env)
             snapshot.write_bytes(b'frame')
         self.assertEqual(output.read_bytes(), b'frame')
         self.assertEqual(source.read_bytes(), b'unselected')
         with ExitStack() as stack, self.assertRaises(FormatError):
             self.launch.PrivateLaunch(stack, self.apk, self.report, None, None)
+
+    def test_relay_skips_an_already_replaced_frame(self):
+        path, out = self.root / 'frame.ppm', self.root / 'output'
+        path.write_bytes(b'old')
+        fstat = self.launch.os.fstat
+
+        def replaced(fd):
+            path.unlink()
+            path.write_bytes(b'new')
+            return fstat(fd)
+
+        with patch.object(self.launch.os, 'fstat', replaced):
+            self.launch._publish(path, out, {})
+        self.assertFalse(out.exists())
+        self.launch._publish(path, out, {})
+        self.assertEqual(out.read_bytes(), b'new')
 
     def test_relay_refuses_guest_links(self):
         path = self.root / 'frame.ppm'

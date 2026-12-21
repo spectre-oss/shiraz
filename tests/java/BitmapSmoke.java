@@ -61,6 +61,31 @@ public final class BitmapSmoke {
         int checked=0;for(int y=0;y<30;y++)for(int x=0;x<30;x++){double dx=x+.5-15,dy=y+.5-4,u=dx*Math.cos(Math.PI/6)+dy*.5,v=-dx*.5+dy*Math.cos(Math.PI/6);if(u>1&&u<11&&v>1&&v<7){int expected=ColorFilter.shirazApply(matrix,plain.getPixel(x,y));if(filtered.getPixel(x,y)!=expected)throw new AssertionError("Filter after sampled color");checked++;}}
         if(checked<20)throw new AssertionError("Insufficient transformed interior coverage");plain.recycle();filtered.recycle();source.recycle();
     }
+    private static void snapshots() {
+        int width = 131, height = 129;
+        int[] pixels = new int[width * height];
+        java.util.Random random = new java.util.Random(232);
+        for (int i = 0; i < pixels.length; i++) pixels[i] = random.nextInt();
+        for (Bitmap.Config config : new Bitmap.Config[]{
+                Bitmap.Config.ARGB_8888, Bitmap.Config.ALPHA_8, Bitmap.Config.RGB_565}) {
+            Bitmap bitmap = Bitmap.createBitmap(width, height, config);
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height);
+            int[] expected = new int[pixels.length];
+            bitmap.getPixels(expected, 0, width, 0, 0, width, height);
+            int generation = bitmap.getGenerationId();
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            try { bitmap.shirazWriteRgb(out); }
+            catch (java.io.IOException error) { throw new AssertionError(error); }
+            byte[] rgb = out.toByteArray();
+            if (rgb.length != 3 * expected.length || generation != bitmap.getGenerationId())
+                throw new AssertionError("RGB snapshot changed the bitmap or size");
+            for (int i = 0; i < expected.length; i++) {
+                int color = (rgb[i*3] & 255) << 16 | (rgb[i*3+1] & 255) << 8 | (rgb[i*3+2] & 255);
+                if (color != (expected[i] & 0x00ffffff)) throw new AssertionError("RGB at " + i);
+            }
+            bitmap.recycle();
+        }
+    }
     private static void presentation(){
         final Bitmap bitmap=Bitmap.createBitmap(3,2,Bitmap.Config.ARGB_8888);
         bitmap.setPixel(2,1,0x80402010);
@@ -164,6 +189,7 @@ public final class BitmapSmoke {
         clippedSampling();
         opaqueCopies();
         presentation();
+        snapshots();
         transformedCopies();
         matrixBitmap();
         affineFilters();

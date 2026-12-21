@@ -151,6 +151,15 @@ public class Activity extends ContextThemeWrapper
     }
 
     private shiraz.runtime.PermissionRequests permissionRequests;
+    private shiraz.runtime.ActivityLifecycle permissionLifecycle;
+
+    public final void shirazSetPermissionLifecycle(shiraz.runtime.ActivityLifecycle value) {
+        permissionLifecycle = value;
+    }
+
+    public final void shirazPermissionDialog(boolean visible) {
+        if (permissionLifecycle != null) permissionLifecycle.permissionDialog(this, visible);
+    }
 
     public final void requestPermissions(String[] permissions, int requestCode) {
         if (permissionRequests == null) permissionRequests = new shiraz.runtime.PermissionRequests(this);
@@ -629,6 +638,7 @@ public class Activity extends ContextThemeWrapper
 
     public final void shirazSetDestroyed() {
         destroyed = true;
+        permissionLifecycle = null;
         if (permissionRequests != null) {
             permissionRequests.close();
             permissionRequests = null;

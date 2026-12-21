@@ -14,7 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
-import shiraz.runtime.NativeCapture;
+import shiraz.runtime.CameraInput;
 
 public final class CameraManager {
     private static final int DEFAULT_WIDTH = 640;
@@ -34,7 +34,7 @@ public final class CameraManager {
 
     private static int hostCameraCount() {
         try {
-            int count = NativeCapture.cameraCount();
+            int count = CameraInput.count();
             return count > 0 ? count : 0;
         } catch (LinkageError | SecurityException ignored) {
             return 0;

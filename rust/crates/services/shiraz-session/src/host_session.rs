@@ -1272,7 +1272,13 @@ impl HostSessionInner {
                             let mut inherited = vec![broker_fd.as_raw_fd()];
                             let picker =
                                 shiraz_art::attach_file_picker(&mut prep.env, &mut inherited)?;
-                            (inherited, picker)
+                            let camera = shiraz_art::attach_camera(
+                                &mut prep.env,
+                                &mut inherited,
+                                package,
+                                &report.manifest.permissions,
+                            )?;
+                            (inherited, (picker, camera))
                         };
                         #[cfg(not(target_os = "linux"))]
                         let inherited = [broker_fd.as_raw_fd()];
