@@ -62,7 +62,13 @@ public class Typeface {
     String shirazVariationSettings(){return variations;}
     public boolean isBold() { return (style & BOLD) != 0; }
     public boolean isItalic() { return (style & ITALIC) != 0; }
-    public String shirazFamily() { return sansWeight(family) == 0 ? family : "Roboto"; }
+    public String shirazFamily() {
+        if (droidMono()) return "Droid Sans Mono";
+        return sansWeight(family) == 0 ? family : "Roboto";
+    }
+    boolean droidMono() {
+        return family.equals("monospace") || family.equalsIgnoreCase("Droid Sans Mono");
+    }
     int implicitWeight() {
         return sansWeight(family) != 0 && weight != (isBold() ? 700 : 400) ? weight : 0;
     }

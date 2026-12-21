@@ -95,6 +95,14 @@ public class Paint {
     }
     public void setTextSkewX(float value){if(!Float.isFinite(value)||Math.abs(value)>16)throw new IllegalArgumentException("Text skew must be in [-16,16]");textSkewX=value;}
     public float getTextSkewX(){return textSkewX;}
+    // Droid Sans Mono ships a single regular face. Apply the requested
+    // style to the outline, preserving the fixed advances and Paint flags.
+    boolean shirazGlyphBold() {
+        return fakeBold || (typeface != null && typeface.isBold() && typeface.droidMono());
+    }
+    float shirazGlyphSkew() {
+        return textSkewX - (typeface != null && typeface.isItalic() && typeface.droidMono() ? .25f : 0f);
+    }
     public float getLetterSpacing(){return letterSpacing;}
     public void setLetterSpacing(float value){if(!Float.isFinite(value)||Math.abs(value)>16)throw new IllegalArgumentException("Letter spacing must be finite and within 16 em");letterSpacing=value;}
     public float getTextSize() { return textSize; }
@@ -103,7 +111,7 @@ public class Paint {
     public void getTextBounds(String text,int start,int end,Rect bounds){
         if(text==null||bounds==null)throw new NullPointerException();
         if(start<0||end<start||end>text.length())throw new IndexOutOfBoundsException();
-        int[] box=shiraz.runtime.NativeText.boundsSubpixelResolved(text.substring(start,end),textSize,shirazTypeface().shirazFamily(),shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,featureSettings,fakeBold,textSkewX,shirazTextHinting(),textScaleX,bidiLevels==null?null:java.util.Arrays.copyOfRange(bidiLevels,start,end),subpixelText);
+        int[] box=shiraz.runtime.NativeText.boundsSubpixelResolved(text.substring(start,end),textSize,shirazTypeface().shirazFamily(),shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,featureSettings,shirazGlyphBold(),shirazGlyphSkew(),shirazTextHinting(),textScaleX,bidiLevels==null?null:java.util.Arrays.copyOfRange(bidiLevels,start,end),subpixelText);
         bounds.set(box[0],box[1],box[2],box[3]);
     }
     public void getTextBounds(char[] text,int index,int count,Rect bounds){

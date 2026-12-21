@@ -79,7 +79,7 @@ public final class FixtureActivity extends Activity {
         event("destroy"); super.onDestroy();
         if(dialogFixture!=null){if(dialogFixture.isShowing()||dialogFixture.clicks!=1||dialogFixture.draws<1||dialogFixture.view.isAttachedToWindow())throw new AssertionError("Live APK modal composition/input/dismissal");System.out.println("SHIRAZ_FIXTURE_DIALOG_APK_OK");}
         if (!events.equals("create,start,resume,pause,stop,destroy")) throw new AssertionError("Lifecycle: " + events);
-        if (System.getenv("SHIRAZ_FIXTURE_ASYNC_FAIL") == null && System.getenv("SHIRAZ_FIXTURE_CALLBACK_FAIL") == null && (!mainTaskRan || fixtureView.draws < 2 || !fixtureView.ready))
+        if (System.getenv("SHIRAZ_FIXTURE_ASYNC_FAIL") == null && System.getenv("SHIRAZ_FIXTURE_CALLBACK_FAIL") == null && (!mainTaskRan || fixtureView.draws < 2 || !fixtureView.paintedAfterCallback))
             throw new AssertionError("Queued callbacks did not redraw the live surface");
         if (InputFixture.ENABLED && System.getenv("SHIRAZ_FIXTURE_ASYNC_FAIL") == null && System.getenv("SHIRAZ_FIXTURE_CALLBACK_FAIL") == null && System.getenv("SHIRAZ_FIXTURE_POINTER_FAIL") == null) input.verify(fixtureView);
         if (InputFixture.ENABLED && System.getenv("SHIRAZ_FIXTURE_ASYNC_FAIL") == null && System.getenv("SHIRAZ_FIXTURE_CALLBACK_FAIL") == null && System.getenv("SHIRAZ_FIXTURE_POINTER_FAIL") == null && System.getenv("SHIRAZ_FIXTURE_KEY_FAIL") == null && System.getenv("SHIRAZ_FIXTURE_TEXT_FAIL") == null && System.getenv("SHIRAZ_FIXTURE_BAD_TEXT") == null) keyboard.verify();
@@ -93,7 +93,7 @@ public final class FixtureActivity extends Activity {
     }
     private final class FixtureView extends View {
         int draws;
-        boolean ready;
+        boolean ready, paintedAfterCallback;
         FixtureView(Context context) { super(context); }
         @Override protected void onDraw(Canvas canvas) {
             if (System.getenv("SHIRAZ_FIXTURE_CALLBACK_FAIL") != null) throw new AssertionError("SHIRAZ_FIXTURE_EXPECTED_CALLBACK_FAILURE");
@@ -107,7 +107,10 @@ public final class FixtureActivity extends Activity {
                 postDelayed(new Runnable() { @Override public void run() { ready = true; invalidate(); } }, 1);
                 canvas.drawColor(0xffaabbcc); return;
             }
-            if (!ready) throw new AssertionError("Unexpected redraw without callback");
+            // A title change or input can invalidate the window before the
+            // delayed callback. Still require an actual paint after it fires.
+            if (!ready) { canvas.drawColor(0xffaabbcc); return; }
+            paintedAfterCallback = true;
             if (getWidth() <= 0 || getHeight() <= 0 || canvas.getWidth() != getWidth() || canvas.getHeight() != getHeight())
                 throw new AssertionError("View/Canvas geometry");
             canvas.drawColor(InputFixture.ENABLED && input.clicks != 2 ? 0xff203040 : 0xff102030);

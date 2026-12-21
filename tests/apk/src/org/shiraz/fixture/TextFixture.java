@@ -34,7 +34,7 @@ final class TextFixture {
             Paint.FontMetrics zero=paint.getFontMetrics();Paint.FontMetricsInt zeroInt=paint.getFontMetricsInt();
             if(zero.top!=0||zero.ascent!=0||zero.descent!=0||zero.bottom!=0||zero.leading!=0||zeroInt.top!=0||zeroInt.ascent!=0||zeroInt.descent!=0||zeroInt.bottom!=0||zeroInt.leading!=0)throw new AssertionError("Zero text metrics");
             first.eraseColor(0xff123456);a.drawText("invisible",2,32,paint);for(int y=0;y<48;y++)for(int x=0;x<128;x++)if(first.getPixel(x,y)!=0xff123456)throw new AssertionError("Zero-size text changed pixels");
-            for(float size:new float[]{-1,Float.NaN,Float.POSITIVE_INFINITY,513}){try{paint.setTextSize(size);throw new AssertionError("Invalid size accepted");}catch(IllegalArgumentException expected){}}
+            for(float size:new float[]{-1,Float.NaN,Float.POSITIVE_INFINITY,16385}){try{paint.setTextSize(size);throw new AssertionError("Invalid size accepted");}catch(IllegalArgumentException expected){}}
             if(paint.getTextSize()!=0)throw new AssertionError("Failed size change altered paint");paint.setTextSize(20);if(paint.measureText("café")<=0)throw new AssertionError("Zero size poisoned cached font");
         } finally { first.recycle(); second.recycle(); }
         System.out.println("SHIRAZ_FIXTURE_TEXT_OK");

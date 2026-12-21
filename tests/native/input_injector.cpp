@@ -87,7 +87,7 @@ extern "C" JNIEXPORT void JNICALL Java_org_shiraz_fixture_InputFixture_inject(JN
     touch(SDL_FINGERUP, 121, .5f, .5f, SDL_MOUSE_TOUCHID);
     touch(SDL_FINGERDOWN, 55, .5f, .5f);
     touch(SDL_FINGERMOTION, 55, .2f, .2f, 2); // A different device must not hijack the stream.
-    touch(SDL_FINGERDOWN, 99, .4f, .4f);      // The current bridge supports one finger.
+    touch(SDL_FINGERDOWN, 99, .4f, .4f);      // A second contact with its own stable pointer ID.
     touch(SDL_FINGERUP, 99, .4f, .4f);
     touch(SDL_FINGERMOTION, 55, .7f, .6f);
     touch(SDL_FINGERUP, 55, .7f, .6f);

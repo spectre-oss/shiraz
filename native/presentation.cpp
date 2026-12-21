@@ -506,16 +506,30 @@ struct PresentationWindow {
 };
 thread_local std::unique_ptr<PresentationWindow> preparedWindow;
 thread_local double pixelScaleX = 1, pixelScaleY = 1;
-int64_t eventTime(Uint32 timestamp = 0) {
-    timespec now{};
-    if (clock_gettime(CLOCK_MONOTONIC, &now))
-        throw std::runtime_error("Cannot read input clock");
-    int64_t millis = int64_t(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
-    Uint32 elapsed = SDL_GetTicks() - timestamp;
-    // SDL timestamps wrap at 32 bits. Unknown/future timestamps use delivery time.
-    int64_t age = timestamp && elapsed <= Uint32(std::numeric_limits<int32_t>::max()) ? elapsed : 0;
-    return age <= millis ? millis - age : millis;
-}
+// Correlate SDL and Android once per window. Recomputing the difference
+// between two rounded clocks per event can make time go backwards when a
+// touch follows a mouse cancel during the same SDL tick.
+class InputClock {
+    int64_t epoch_;
+
+  public:
+    InputClock() {
+        timespec now{};
+        if (clock_gettime(CLOCK_MONOTONIC, &now))
+            throw std::runtime_error("Cannot read input clock");
+        epoch_ = int64_t(now.tv_sec) * 1000 + now.tv_nsec / 1000000 - int64_t(SDL_GetTicks64());
+    }
+    int64_t operator()(Uint32 timestamp = 0) const {
+        const auto ticks = SDL_GetTicks64();
+        const int64_t millis = epoch_ + int64_t(ticks);
+        const Uint32 elapsed = Uint32(ticks) - timestamp;
+        // Handle 32-bit wrap. Unknown or future timestamps use delivery time.
+        return timestamp && elapsed <= Uint32(std::numeric_limits<int32_t>::max()) &&
+                       elapsed <= millis
+                   ? millis - elapsed
+                   : millis;
+    }
+};
 void checked(int result) {
     if (result)
         throw std::runtime_error(SDL_GetError());
@@ -1095,6 +1109,7 @@ void present(const Surface& initial, const std::string& title, int frames,
         ++uploads;
         repaint = true;
     };
+    const InputClock eventTime;
     const bool mouseAsTouch = mouse_as_touch();
     bool mouseCaptured = false;
     PointerStream pointer([&](const PointerEvent& event) {
