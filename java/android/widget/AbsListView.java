@@ -83,6 +83,52 @@ public abstract class AbsListView extends AdapterView<ListAdapter> {
    int n=list.checked.size();if(n>4096)throw new IllegalStateException("Saved list choices limit");int selected=0;for(int i=0;i<n;i++)if(list.checked.valueAt(i))selected++;choices=new int[selected];choiceIds=new long[selected];
    for(int i=0,j=0;i<n;i++)if(list.checked.valueAt(i)){choices[j]=list.checked.keyAt(i);choiceIds[j]=list.getItemIdAtPosition(choices[j]);j++;}
   }
+
+     private SavedState(android.os.Parcel in, ClassLoader loader) {
+         super(in, loader);
+         first = in.readInt();
+         top = in.readInt();
+         selection = in.readInt();
+         firstId = in.readLong();
+         selectionId = in.readLong();
+         stable = in.readInt() != 0;
+         int count = in.readInt();
+         if (count < 0 || count > 4096 || count > in.dataAvail() / 12) {
+             throw new android.os.BadParcelableException("Invalid saved list choice count");
+         }
+         choices = new int[count];
+         choiceIds = new long[count];
+         for (int i = 0; i < count; i++) {
+             choices[i] = in.readInt();
+             choiceIds[i] = in.readLong();
+         }
+     }
+
+     @Override public void writeToParcel(android.os.Parcel out, int flags) {
+         super.writeToParcel(out, flags);
+         out.writeInt(first);
+         out.writeInt(top);
+         out.writeInt(selection);
+         out.writeLong(firstId);
+         out.writeLong(selectionId);
+         out.writeInt(stable ? 1 : 0);
+         out.writeInt(choices.length);
+         for (int i = 0; i < choices.length; i++) {
+             out.writeInt(choices[i]);
+             out.writeLong(choiceIds[i]);
+         }
+     }
+
+     public static final android.os.Parcelable.ClassLoaderCreator<SavedState> CREATOR =
+             new android.os.Parcelable.ClassLoaderCreator<SavedState>() {
+         @Override public SavedState createFromParcel(android.os.Parcel in, ClassLoader loader) {
+             return new SavedState(in, loader);
+         }
+         @Override public SavedState createFromParcel(android.os.Parcel in) {
+             return new SavedState(in, null);
+         }
+         @Override public SavedState[] newArray(int size) { return new SavedState[size]; }
+     };
  }
  @Override protected void dispatchSaveInstanceState(android.util.SparseArray<android.os.Parcelable> state){dispatchFreezeSelfOnly(state);}
  @Override protected void dispatchRestoreInstanceState(android.util.SparseArray<android.os.Parcelable> state){dispatchThawSelfOnly(state);}

@@ -188,9 +188,19 @@ public final class Parcel {
   if(parcelableDepth>=64)throw new BadParcelableException("Parcelable depth limit");
   parcelableDepth++;
   try{
-   Class<?> type=(loader==null?Class.forName(name):Class.forName(name,true,loader));
-   Parcelable.Creator<?> creator=(Parcelable.Creator<?>)type.getField("CREATOR").get(null);
-   @SuppressWarnings("unchecked") T value=(T)creator.createFromParcel(this);return value;
+   Class<?> type=Class.forName(name,false,loader!=null?loader:Parcel.class.getClassLoader());
+   if(!Parcelable.class.isAssignableFrom(type))throw new BadParcelableException("Not a Parcelable: "+name);
+   java.lang.reflect.Field field=type.getField("CREATOR");
+   int mods=field.getModifiers();
+   if(!java.lang.reflect.Modifier.isStatic(mods)||!Parcelable.Creator.class.isAssignableFrom(field.getType()))
+    throw new BadParcelableException("Invalid Parcelable creator: "+name);
+   // Framework widgets use private nested classes with public CREATOR fields.
+   if(!java.lang.reflect.Modifier.isPublic(field.getDeclaringClass().getModifiers()))field.setAccessible(true);
+   Parcelable.Creator<?> creator=(Parcelable.Creator<?>)field.get(null);
+   if(creator==null)throw new BadParcelableException("Missing Parcelable creator: "+name);
+   Object value=creator instanceof Parcelable.ClassLoaderCreator
+    ?((Parcelable.ClassLoaderCreator<?>)creator).createFromParcel(this,loader):creator.createFromParcel(this);
+   @SuppressWarnings("unchecked") T result=(T)value;return result;
   }catch(ReflectiveOperationException error){throw new RuntimeException("Cannot read Parcelable "+name,error);}
   finally{parcelableDepth--;}
  }
@@ -433,6 +443,48 @@ public final class Parcel {
  public final void writeStrongBinder(IBinder binder){if(binder==null)writeInt(0);else writeObject(binder,0x42494e44);}
  public final void writeStrongInterface(IInterface owner){writeStrongBinder(owner==null?null:owner.asBinder());}
  public final IBinder readStrongBinder(){return (IBinder)readObject(0x42494e44,IBinder.class);}
+ private int binderCount(){
+  int n=readInt();
+  if(n < -1 || n > 65536 || n > dataAvail()/4)throw new BadParcelableException("Invalid Binder collection size");
+  return n;
+ }
+ public final void writeBinderList(java.util.List<IBinder> list){
+  if(list==null){writeInt(-1);return;}
+  int size=list.size();
+  if(size>65536)throw new IllegalArgumentException("Binder list limit");
+  writeInt(size);
+  for(int i=0;i<size;i++)writeStrongBinder(list.get(i));
+ }
+ public final ArrayList<IBinder> createBinderArrayList(){
+  int count=binderCount();
+  if(count<0)return null;
+  ArrayList<IBinder> items=new ArrayList<IBinder>(count);
+  for(int i=0;i<count;i++)items.add(readStrongBinder());
+  return items;
+ }
+ public final void readBinderList(java.util.List<IBinder> out){
+  ArrayList<IBinder> items=createBinderArrayList();
+  out.clear();
+  if(items!=null)out.addAll(items);
+ }
+ public final void writeBinderArray(IBinder[] array){
+  if(array==null){writeInt(-1);return;}
+  if(array.length>65536)throw new IllegalArgumentException("Binder array limit");
+  writeInt(array.length);
+  for(IBinder item:array)writeStrongBinder(item);
+ }
+ public final IBinder[] createBinderArray(){
+  int n=binderCount();
+  if(n<0)return null;
+  IBinder[] result=new IBinder[n];
+  for(int i=0;i<n;i++)result[i]=readStrongBinder();
+  return result;
+ }
+ public final void readBinderArray(IBinder[] out){
+  int n=binderCount();
+  if(out.length!=n)throw new BadParcelableException("Binder array length mismatch");
+  for(int i=0;i<n;i++)out[i]=readStrongBinder();
+ }
  public final boolean hasBinders(){live();for(Object value:objects.values())if(value instanceof IBinder)return true;return false;}
  public final boolean hasFileDescriptors(){live();for(Object value:objects.values())if(value instanceof ParcelFileDescriptor)return true;return false;}
  public final void writeFileDescriptor(java.io.FileDescriptor descriptor){

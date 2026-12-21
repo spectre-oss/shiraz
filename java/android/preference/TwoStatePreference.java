@@ -159,6 +159,19 @@ public abstract class TwoStatePreference extends Preference {
         SavedState(Parcelable superState) {
             super(superState);
         }
+
+        @Override public void writeToParcel(Parcel out, int flags) {
+            super.writeToParcel(out, flags);
+            out.writeInt(checked ? 1 : 0);
+        }
+
+        public static final Parcelable.Creator<SavedState> CREATOR =
+                new Parcelable.Creator<SavedState>() {
+            @Override public SavedState createFromParcel(Parcel in) {
+                return new SavedState(in);
+            }
+            @Override public SavedState[] newArray(int size) { return new SavedState[size]; }
+        };
     }
 
     @Override

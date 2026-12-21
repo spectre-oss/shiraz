@@ -36,6 +36,33 @@ import com.google.android.gms.auth.blockstore.internal.IStoreBytesCallback;
 import com.google.android.gms.common.Feature;
 import com.google.android.gms.dynamic.IObjectWrapper;
 import com.google.android.gms.dynamic.ObjectWrapper;
+import com.google.android.gms.maps.GoogleMapOptions;
+import com.google.android.gms.maps.internal.ICameraUpdateFactoryDelegate;
+import com.google.android.gms.maps.internal.ICreator;
+import com.google.android.gms.maps.internal.IGoogleMapDelegate;
+import com.google.android.gms.maps.internal.IMapViewDelegate;
+import com.google.android.gms.maps.internal.IOnMapReadyCallback;
+import com.google.android.gms.maps.internal.IProjectionDelegate;
+import com.google.android.gms.maps.internal.IUiSettingsDelegate;
+import com.google.android.gms.maps.model.BitmapDescriptor;
+import com.google.android.gms.maps.model.CameraPosition;
+import com.google.android.gms.maps.model.CircleOptions;
+import com.google.android.gms.maps.model.GroundOverlayOptions;
+import com.google.android.gms.maps.model.LatLng;
+import com.google.android.gms.maps.model.LatLngBounds;
+import com.google.android.gms.maps.model.MarkerOptions;
+import com.google.android.gms.maps.model.PolygonOptions;
+import com.google.android.gms.maps.model.PolylineOptions;
+import com.google.android.gms.maps.model.Tile;
+import com.google.android.gms.maps.model.TileOverlayOptions;
+import com.google.android.gms.maps.model.TileProvider;
+import com.google.android.gms.maps.model.internal.IBitmapDescriptorFactoryDelegate;
+import com.google.android.gms.maps.model.internal.ICircleDelegate;
+import com.google.android.gms.maps.model.internal.IGroundOverlayDelegate;
+import com.google.android.gms.maps.model.internal.IMarkerDelegate;
+import com.google.android.gms.maps.model.internal.IPolygonDelegate;
+import com.google.android.gms.maps.model.internal.IPolylineDelegate;
+import com.google.android.gms.maps.model.internal.ITileOverlayDelegate;
 import com.google.android.gms.dynamite.IDynamiteLoader;
 import com.google.android.gms.measurement.api.internal.*;
 import com.google.android.gms.vision.barcode.Barcode;
@@ -411,6 +438,116 @@ public final class PlayMicrogSmoke {
         check(methods == 58, "measurement method count " + methods);
     }
 
+    private static void maps(Client app) throws Exception {
+        Context remote = app.createPackageContext(GMS, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
+        Class<?> entry = remote.getClassLoader().loadClass(GMS + ".chimera.container.DynamiteLoaderImpl");
+        IDynamiteLoader loader = IDynamiteLoader.Stub.asInterface((IBinder) entry.newInstance());
+        String name = GMS + ".maps_dynamite";
+        IObjectWrapper context = ObjectWrapper.wrap(app);
+        check(loader.getModuleVersion(context, name) == 1, "map module version");
+        Context module = (Context) ObjectWrapper.unwrap(loader.createModuleContextV2(context, name, 1));
+        String creator = GMS + ".maps.internal.CreatorImpl";
+        Class<?> factory = module.getClassLoader().loadClass(creator);
+        check(remote.getClassLoader().loadClass(creator) == factory, "legacy map loading");
+        ICreator api = ICreator.Stub.asInterface((IBinder) factory.newInstance());
+        api.initV2(ObjectWrapper.wrap(app.getResources()), 1);
+        api.logInitialization(context, 1);
+        check(api.getRendererType() == 1, "2D renderer");
+        final LatLng center = new LatLng(47.7, 11.5);
+        LatLng other = new LatLng(46, 14);
+        LatLng third = new LatLng(48, 16);
+        GoogleMapOptions options = new GoogleMapOptions().mapType(1).minZoomPreference(1)
+                .maxZoomPreference(18).camera(new CameraPosition(center, 5, 0, 0)).zoomControlsEnabled(true);
+        IMapViewDelegate view = api.newMapViewDelegate(context, options);
+        final IGoogleMapDelegate[] result = {null};
+        view.getMapAsync(new IOnMapReadyCallback.Stub() {
+            @Override public void onMapReady(IGoogleMapDelegate delegate) { result[0] = delegate; }
+        });
+        check(result[0] == null, "asynchronous map callback");
+        view.onCreate(null);
+        view.onStart();
+        view.onResume();
+        Looper.myLooper().shirazDispatchDue(100);
+        IGoogleMapDelegate map = result[0];
+        check(map != null && map.asBinder() == view.getMap().asBinder(), "map instance");
+        android.view.View v = (android.view.View) ObjectWrapper.unwrap(view.getView());
+        v.layout(0, 0, 480, 320);
+        IUiSettingsDelegate ui = map.getUiSettings();
+        check(ui.isZoomControlsEnabled() && ui.isScrollGesturesEnabled(), "map options");
+        ui.setAllGesturesEnabled(false);
+        check(!ui.isRotateGesturesEnabled() && !ui.isZoomGesturesEnabled(), "map gesture flags");
+        ui.setAllGesturesEnabled(true);
+        CameraPosition initial = map.getCameraPosition();
+        check(initial.target.equals(center) && initial.zoom == 5 && map.getMaxZoomLevel() == 18, "camera options");
+        ICameraUpdateFactoryDelegate changes = api.newCameraUpdateFactoryDelegate();
+        map.moveCamera(changes.newLatLngZoom(other, 6));
+        map.moveCamera(changes.zoomIn());
+        check(map.getCameraPosition().target.equals(other) && map.getCameraPosition().zoom == 7, "zoom");
+        map.moveCamera(changes.newLatLngBounds(new LatLngBounds(new LatLng(45, 10), new LatLng(49, 17)), 8));
+        map.moveCamera(changes.newCameraPosition(initial));
+        IProjectionDelegate projection = map.getProjection();
+        IObjectWrapper screen = projection.toScreenLocation(center);
+        android.graphics.Point point = (android.graphics.Point) ObjectWrapper.unwrap(screen);
+        LatLng roundTrip = projection.fromScreenLocation(screen);
+        check(point.x == 240 && point.y == 160 && Math.abs(roundTrip.latitude - center.latitude) < 1e-6
+                && projection.getVisibleRegion() != null, "visible projection");
+        IBitmapDescriptorFactoryDelegate images = api.newBitmapDescriptorFactoryDelegate();
+        check(images.fromPath("/etc/hosts") == null && images.fromFile("../index") == null, "private marker file");
+        IMarkerDelegate marker = map.addMarker(new MarkerOptions().position(center).title("Local marker")
+                .snippet("In memory").visible(true).draggable(true));
+        check(marker.getTitle().equals("Local marker") && marker.isDraggable()
+                && marker.getPosition().equals(center), "marker creation");
+        marker.setIcon(images.defaultMarkerWithHue(129));
+        marker.setTag(ObjectWrapper.wrap("local tag"));
+        check("local tag".equals(ObjectWrapper.unwrap(marker.getTag())), "local marker tag");
+        marker.showInfoWindow();
+        check(marker.isInfoWindowShown(), "info window");
+        // The reference writer calls getDeclaredField("CREATOR") on ButtCap,
+        // whose creator lives on Cap. Omit those fields and check default caps on read.
+        IPolylineDelegate line = map.addPolyline(new PolylineOptions().startCap(null).endCap(null)
+                .add(center, other, third)
+                .visible(true).geodesic(true).width(6).color(0xff2158d4));
+        check(line.getPoints().size() == 3 && line.getWidth() == 6 && line.isGeodesic(), "polyline");
+        check(line.getStartCap() instanceof com.google.android.gms.maps.model.ButtCap, "default stroke cap");
+        line.setPoints(java.util.Arrays.asList(center, other));
+        check(line.getPoints().size() == 2, "line update");
+        IPolygonDelegate polygon = map.addPolygon(new PolygonOptions().add(center, other, third)
+                .fillColor(0x447bc067).visible(true));
+        check(polygon.getPoints().size() == 3 && polygon.getFillColor() == 0x447bc067, "polygon");
+        polygon.setHoles(java.util.Collections.singletonList(java.util.Arrays.asList(center, other, third)));
+        check(polygon.getHoles().size() == 1, "polygon holes");
+        ICircleDelegate circle = map.addCircle(new CircleOptions().center(center).radius(9000).visible(true));
+        check(circle.getRadius() == 9000 && circle.getCenter().equals(center), "circle");
+        android.graphics.Bitmap image = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888);
+        image.eraseColor(0xff1266cc);
+        BitmapDescriptor icon = new BitmapDescriptor(images.fromBitmap(image));
+        IGroundOverlayDelegate ground = map.addGroundOverlay(new GroundOverlayOptions().image(icon)
+                .position(center, 80000, 30000).visible(true));
+        check(ground.getWidth() == 80000 && ground.getBounds().contains(center), "ground overlay");
+        ITileOverlayDelegate tiles = map.addTileOverlay(new TileOverlayOptions().tileProvider(new TileProvider() {
+            public Tile getTile(int x, int y, int zoom) { return NO_TILE; }
+        }).fadeIn(false).visible(false));
+        check(!tiles.getFadeIn() && !tiles.isVisible(), "tile overlay");
+        android.graphics.Bitmap output = android.graphics.Bitmap.createBitmap(480, 320,
+                android.graphics.Bitmap.Config.ARGB_8888);
+        v.draw(new android.graphics.Canvas(output));
+        check(output.getPixel(240, 160) != 0, "rendered map");
+        image.recycle();
+        output.recycle();
+        map.clear();
+        check(!marker.asBinder().isBinderAlive() && !ground.asBinder().isBinderAlive(), "clear overlays");
+        view.onPause();
+        Bundle saved = new Bundle();
+        view.onSaveInstanceState(saved);
+        view.onStop();
+        view.onDestroy();
+        check(!map.asBinder().isBinderAlive(), "map destroyed");
+        IMapViewDelegate restored = api.newMapViewDelegate(context, null);
+        restored.onCreate(saved);
+        check(restored.getMap().getCameraPosition().target.equals(center), "map restoration");
+        restored.onDestroy();
+    }
+
     private static void privacy(Client app) throws Exception {
         try (Link link = new Link(app, GMS + ".location.reporting.service.START")) {
             IReportingService api = IReportingService.Stub.asInterface(connectOriginal(link.await(), 22));
@@ -611,6 +748,7 @@ public final class PlayMicrogSmoke {
             broker(app);
             legacy(app);
             modules(app);
+            maps(app);
             codes(app);
             privacy(app);
             clients(app);

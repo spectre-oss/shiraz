@@ -64,7 +64,31 @@ public class HorizontalScrollView extends FrameLayout {
 
  protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect){int left=getScrollX()+getPaddingLeft(),right=getScrollX()+getWidth()-getPaddingRight();int delta=rect.right>right?(rect.width()>viewport()?rect.left-left:rect.right-right):rect.left<left?(rect.width()>viewport()?rect.right-right:rect.left-left):0;return Math.max(-getScrollX(),Math.min(range()-getScrollX(),delta));}
  public boolean requestChildRectangleOnScreen(View child,Rect rectangle,boolean immediate){Rect rect=new Rect(rectangle);View cursor=child;while(cursor!=this){rect.offset(cursor.getLeft()-cursor.getScrollX(),cursor.getTop()-cursor.getScrollY());if(!(cursor.getParent() instanceof View))return false;cursor=(View)cursor.getParent();}int delta=computeScrollDeltaToGetChildRectOnScreen(rect);if(delta==0)return false;if(immediate)scrollBy(delta,0);else smoothScrollBy(delta,0);return true;}
- private static final class SavedState extends BaseSavedState {final int start;SavedState(Parcelable parent,int value){super(parent);start=value;}}
+ private static final class SavedState extends BaseSavedState {
+     final int start;
+     SavedState(Parcelable parent,int value){super(parent);start=value;}
+
+     private SavedState(android.os.Parcel in, ClassLoader loader) {
+         super(in, loader);
+         start = in.readInt();
+     }
+
+     @Override public void writeToParcel(android.os.Parcel out, int flags) {
+         super.writeToParcel(out, flags);
+         out.writeInt(start);
+     }
+
+     public static final android.os.Parcelable.ClassLoaderCreator<SavedState> CREATOR =
+             new android.os.Parcelable.ClassLoaderCreator<SavedState>() {
+         @Override public SavedState createFromParcel(android.os.Parcel in, ClassLoader loader) {
+             return new SavedState(in, loader);
+         }
+         @Override public SavedState createFromParcel(android.os.Parcel in) {
+             return new SavedState(in, null);
+         }
+         @Override public SavedState[] newArray(int size) { return new SavedState[size]; }
+     };
+ }
  @Override protected Parcelable onSaveInstanceState(){return new SavedState(super.onSaveInstanceState(),getLayoutDirection()==LAYOUT_DIRECTION_RTL?range()-getScrollX():getScrollX());}
  @Override protected void onRestoreInstanceState(Parcelable state){if(!(state instanceof SavedState)){super.onRestoreInstanceState(state);return;}SavedState saved=(SavedState)state;super.onRestoreInstanceState(saved.getSuperState());restoredStart=saved.start;requestLayout();}
 }

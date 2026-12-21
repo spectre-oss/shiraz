@@ -22,6 +22,8 @@ final class PlayPackageContext extends Context {
                 if (includeCode) {
                     if (module != null) return module.entry(name);
                     if (DynamiteLoader.ENTRY.equals(name)) return DynamiteLoader.class;
+                    // Older Maps clients predate the embedded module loader.
+                    if (MapsCreator.ENTRY.equals(name)) return MapsCreator.class;
                 }
                 throw new ClassNotFoundException(name);
             }

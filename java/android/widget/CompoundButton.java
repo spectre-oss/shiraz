@@ -50,7 +50,31 @@ public abstract class CompoundButton extends Button implements Checkable {
  @Override public CharSequence getAccessibilityClassName(){return CompoundButton.class.getName();}
  @Override protected void shirazInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info){super.shirazInitializeAccessibilityNodeInfo(info);info.setCheckable(true);info.setChecked(checked);}
  @Override protected void shirazInitializeAccessibilityEvent(android.view.accessibility.AccessibilityEvent event){super.shirazInitializeAccessibilityEvent(event);event.setChecked(checked);}
- private static final class SavedState extends View.BaseSavedState {final boolean checked;SavedState(Parcelable state,boolean value){super(state);checked=value;}}
+ private static final class SavedState extends View.BaseSavedState {
+     final boolean checked;
+     SavedState(Parcelable state,boolean value){super(state);checked=value;}
+
+     private SavedState(android.os.Parcel in, ClassLoader loader) {
+         super(in, loader);
+         checked = in.readInt() != 0;
+     }
+
+     @Override public void writeToParcel(android.os.Parcel out, int flags) {
+         super.writeToParcel(out, flags);
+         out.writeInt(checked ? 1 : 0);
+     }
+
+     public static final android.os.Parcelable.ClassLoaderCreator<SavedState> CREATOR =
+             new android.os.Parcelable.ClassLoaderCreator<SavedState>() {
+         @Override public SavedState createFromParcel(android.os.Parcel in, ClassLoader loader) {
+             return new SavedState(in, loader);
+         }
+         @Override public SavedState createFromParcel(android.os.Parcel in) {
+             return new SavedState(in, null);
+         }
+         @Override public SavedState[] newArray(int size) { return new SavedState[size]; }
+     };
+ }
  @Override public Parcelable onSaveInstanceState(){return new SavedState(super.onSaveInstanceState(),checked);}
  @Override public void onRestoreInstanceState(Parcelable state){if(!(state instanceof SavedState)){super.onRestoreInstanceState(state);return;}SavedState saved=(SavedState)state;super.onRestoreInstanceState(saved.getSuperState());setChecked(saved.checked);requestLayout();}
 }

@@ -210,6 +210,29 @@ public abstract class AbsSpinner extends AdapterView<SpinnerAdapter> {
             this.selectedId = selectedId;
             this.position = position;
         }
+
+        private SavedState(android.os.Parcel in, ClassLoader loader) {
+            super(in, loader);
+            selectedId = in.readLong();
+            position = in.readInt();
+        }
+
+        @Override public void writeToParcel(android.os.Parcel out, int flags) {
+            super.writeToParcel(out, flags);
+            out.writeLong(selectedId);
+            out.writeInt(position);
+        }
+
+        public static final android.os.Parcelable.ClassLoaderCreator<SavedState> CREATOR =
+                new android.os.Parcelable.ClassLoaderCreator<SavedState>() {
+            @Override public SavedState createFromParcel(android.os.Parcel in, ClassLoader loader) {
+                return new SavedState(in, loader);
+            }
+            @Override public SavedState createFromParcel(android.os.Parcel in) {
+                return new SavedState(in, null);
+            }
+            @Override public SavedState[] newArray(int size) { return new SavedState[size]; }
+        };
     }
 
     @Override

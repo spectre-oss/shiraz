@@ -8,6 +8,13 @@
     "com.google.android.gms.fonts": "Bundled Roboto, Noto and Droid fonts. No font downloads."
   },
   "modules": {
+    "com.google.android.gms.maps_dynamite": {
+      "version": 1,
+      "classes": {
+        "com.google.android.gms.maps.internal.CreatorImpl": "MapsCreator"
+      },
+      "description": "Offline 2D maps with Natural Earth, camera controls and app overlays. No Google tiles, traffic, Street View or Places."
+    },
     "com.google.android.gms.vision.dynamite": {
       "version": 1,
       "classes": {

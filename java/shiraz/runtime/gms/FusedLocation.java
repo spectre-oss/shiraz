@@ -57,11 +57,13 @@ final class FusedLocation extends Endpoint {
         return !precise || granularity == 1;
     }
 
-    String provider(boolean coarse) {
+    String provider(boolean coarse) { return provider(manager, fine(), coarse); }
+
+    static String provider(LocationManager manager, boolean fine, boolean coarse) {
         if (manager == null || !manager.isLocationEnabled()) return null;
         if (coarse && manager.isProviderEnabled(NETWORK)) return NETWORK;
         if (manager.isProviderEnabled(FUSED)) return FUSED;
-        if (fine() && manager.isProviderEnabled(GPS)) return GPS;
+        if (fine && manager.isProviderEnabled(GPS)) return GPS;
         return manager.isProviderEnabled(NETWORK) ? NETWORK : null;
     }
 
@@ -84,7 +86,7 @@ final class FusedLocation extends Endpoint {
     }
 
     // Do not leak an exact fix in secondary fields when coarse output was requested.
-    private static Location result(Location source, boolean coarse) {
+    static Location result(Location source, boolean coarse) {
         if (source == null) return null;
         if (!coarse) {
             Location copy = new Location(source);

@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 try:
     import bootstrap_zxing as zxing
+    import pinned_source
 finally:
     sys.path.remove(str(Path(__file__).resolve().parents[1] / 'scripts'))
 
@@ -35,7 +36,7 @@ class DecoderSourceTest(unittest.TestCase):
             attr = patch.object(zxing, key, value)
             attr.start()
             self.addCleanup(attr.stop)
-        opener = patch.object(zxing.urllib.request, 'build_opener')
+        opener = patch.object(pinned_source.urllib.request, 'build_opener')
         self.http = opener.start()
         self.addCleanup(opener.stop)
 
@@ -70,7 +71,9 @@ class DecoderSourceTest(unittest.TestCase):
 
     def test_redirect_link_and_traversal_rejected(self):
         self.assertIsNone(
-            zxing.DirectOnly().redirect_request(None, None, 301, '', {}, 'http://example.invalid/')
+            pinned_source.DirectOnly().redirect_request(
+                None, None, 301, '', {}, 'http://example.invalid/'
+            )
         )
         self.cache.parent.mkdir(parents=True)
         self.cache.symlink_to(self.root / 'absent')

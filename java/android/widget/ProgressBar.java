@@ -70,7 +70,33 @@ public class ProgressBar extends View {
  public void setSecondaryProgressTintList(ColorStateList value){tint(1,value);}public ColorStateList getSecondaryProgressTintList(){return tints[1];}public void setSecondaryProgressTintMode(PorterDuff.Mode value){mode(1,value);}public PorterDuff.Mode getSecondaryProgressTintMode(){return modes[1];}
  public void setProgressBackgroundTintList(ColorStateList value){tint(2,value);}public ColorStateList getProgressBackgroundTintList(){return tints[2];}public void setProgressBackgroundTintMode(PorterDuff.Mode value){mode(2,value);}public PorterDuff.Mode getProgressBackgroundTintMode(){return modes[2];}
  public void setIndeterminateTintList(ColorStateList value){tint(3,value);}public ColorStateList getIndeterminateTintList(){return tints[3];}public void setIndeterminateTintMode(PorterDuff.Mode value){mode(3,value);}public PorterDuff.Mode getIndeterminateTintMode(){return modes[3];}
- private static final class Saved extends BaseSavedState {final int primary,secondary;Saved(android.os.Parcelable parent,int p,int s){super(parent);primary=p;secondary=s;}}
+ private static final class Saved extends BaseSavedState {
+     final int primary,secondary;
+     Saved(android.os.Parcelable parent,int p,int s){super(parent);primary=p;secondary=s;}
+
+     private Saved(android.os.Parcel in, ClassLoader loader) {
+         super(in, loader);
+         primary = in.readInt();
+         secondary = in.readInt();
+     }
+
+     @Override public void writeToParcel(android.os.Parcel out, int flags) {
+         super.writeToParcel(out, flags);
+         out.writeInt(primary);
+         out.writeInt(secondary);
+     }
+
+     public static final android.os.Parcelable.ClassLoaderCreator<Saved> CREATOR =
+             new android.os.Parcelable.ClassLoaderCreator<Saved>() {
+         @Override public Saved createFromParcel(android.os.Parcel in, ClassLoader loader) {
+             return new Saved(in, loader);
+         }
+         @Override public Saved createFromParcel(android.os.Parcel in) {
+             return new Saved(in, null);
+         }
+         @Override public Saved[] newArray(int size) { return new Saved[size]; }
+     };
+ }
  @Override public android.os.Parcelable onSaveInstanceState(){return new Saved(super.onSaveInstanceState(),progress,secondary);}
  @Override public void onRestoreInstanceState(android.os.Parcelable value){if(!(value instanceof Saved)){super.onRestoreInstanceState(value);return;}Saved saved=(Saved)value;super.onRestoreInstanceState(saved.getSuperState());progress=saved.primary;secondary=saved.secondary;clamp();}
 }

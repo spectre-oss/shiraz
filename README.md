@@ -287,6 +287,16 @@ Central and relocates its classes to keep app SDKs isolated. Run
 `make zxing-deps` to populate the build cache in advance. The standalone
 executable includes the decoder and runs without that cache.
 
+The embedded Maps module draws a 2D offline overview using
+[Natural Earth](https://www.naturalearthdata.com/). It supports map views
+and fragments, camera gestures and updates, markers, text labels, shapes,
+app-provided tiles, location callbacks and snapshots. The bundled 1:50m
+data shows generalized geography and selected cities. It lacks street-level
+detail, routing, satellite imagery, traffic, Street View and Places. Shiraz
+doesn't request map tiles from Google. An app may fetch its own tiles when
+you allow it network access. Building the framework verifies the sources
+against pinned SHA-256 digests. Run `make map-deps` to cache them in advance.
+
 To check Binder interoperability offline, provide a local microG Git checkout
 containing the [pinned revision](https://github.com/microg/GmsCore/tree/998388eba3cc2e09deae4a5387c962e3fc6770e4),
 Android's AIDL compiler and Kotlin's JVM compiler. Run
@@ -294,6 +304,15 @@ Android's AIDL compiler and Kotlin's JVM compiler. Run
 This optional test builds microG's original broker, SafeParcel processor and
 selected client interfaces in a temporary directory, then calls the Shiraz
 services on OpenJDK and ART. These tools and clients stay out of the runtime.
+
+For an interactive Maps test with the same client code, build the test SDK
+with `make apk-fixture`, then run
+
+```sh
+python3 scripts/play_services_interop.py --maps-apk --gmscore /path/to/GmsCore \
+    --aidl /path/to/aidl --kotlinc /path/to/kotlinc
+shiraz run build/play-maps/fixture.apk --enable-google-services --no-network
+```
 
 ### F-Droid
 
@@ -409,6 +428,7 @@ Shiraz's original code is licensed under [GPL-3.0-only](LICENSE). Third-party co
 | [Komi Store](https://github.com/komi-store/komi-store) Android discovery and release selection reference | [Apache-2.0](LICENSES/Apache-2.0.txt) · [Komi Store notice](LICENSES/KOMI-STORE-NOTICE.txt) |
 | [microG GmsCore](https://github.com/microg/GmsCore) Android service protocol reference | [Apache-2.0](LICENSES/Apache-2.0.txt) · [microG notice](LICENSES/MICROG-GMSCORE-NOTICE.txt) |
 | [ZXing Core](https://github.com/zxing/zxing/tree/zxing-3.6.0/core) local barcode decoder | [Apache-2.0](LICENSES/Apache-2.0.txt) · [ZXing notice](LICENSES/ZXING-NOTICE.txt) |
+| [Natural Earth](https://www.naturalearthdata.com/) offline geography | [Public domain](https://www.naturalearthdata.com/about/terms-of-use/) · [Data and attribution](LICENSES/NATURAL-EARTH-NOTICE.txt) |
 | macOS text, path, and image libraries | FreeType (FTL), HarfBuzz / fontconfig / pixman (MIT-style), cairo (LGPL-2.1), libwebp (BSD-3-Clause + patent grant), libjpeg-turbo (IJG, BSD-3-Clause, zlib) · [macOS graphics notice](LICENSES/MACOS-GRAPHICS-NOTICE.txt). *This software is based in part on the work of the Independent JPEG Group.* |
 | [unkernel](https://github.com/pithings/unkernel) (`Linux 7.3` + `kwemu` on WebAssembly, by Pooya Parsa) | MIT (JS SDK) & GPL-2.0 (kernel bundle) · [unkernel notice](LICENSES/UNKERNEL-NOTICE.txt) |
 | macOS OpenGL ES & GPU canvas libraries | ANGLE (BSD-3-Clause), Abseil (Apache-2.0), Chromium zlib (Zlib), Chromium zlib/google & anglebase (BSD-3-Clause), xxHash (BSD-2-Clause), Skia with skcms (BSD-3-Clause) · [macOS GPU notice](LICENSES/MACOS-GPU-NOTICE.txt) |

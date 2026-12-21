@@ -61,6 +61,9 @@ public final class PlayServicesSmoke {
             manager = new HostPackageManager(p, this);
             services = new HostServices(this, new Application(), p);
         }
+        @Override public android.content.res.Resources getResources() { return android.content.res.Resources.getSystem(); }
+        @Override public android.content.res.Resources.Theme getTheme() { return getResources().newTheme(); }
+        @Override public File getFilesDir() { return dir; }
         @Override public String getPackageName() { return APP; }
         @Override public Context getApplicationContext() { return this; }
         @Override public PackageManager getPackageManager() { return manager; }

@@ -243,6 +243,20 @@ public abstract class DialogPreference extends Preference
         SavedState(Parcelable superState) {
             super(superState);
         }
+
+        @Override public void writeToParcel(Parcel out, int flags) {
+            super.writeToParcel(out, flags);
+            out.writeInt(isDialogShowing ? 1 : 0);
+            out.writeBundle(dialogBundle);
+        }
+
+        public static final Parcelable.Creator<SavedState> CREATOR =
+                new Parcelable.Creator<SavedState>() {
+            @Override public SavedState createFromParcel(Parcel in) {
+                return new SavedState(in);
+            }
+            @Override public SavedState[] newArray(int size) { return new SavedState[size]; }
+        };
     }
 
     @Override

@@ -61,6 +61,31 @@ public class TextView extends View {
     public static class SavedState extends View.BaseSavedState {
         private final CharSequence text;private final int start,end;
         private SavedState(android.os.Parcelable parent,CharSequence text,int start,int end){super(parent);this.text=text;this.start=start;this.end=end;}
+
+        private SavedState(android.os.Parcel in, ClassLoader loader) {
+            super(in, loader);
+            text = android.text.TextUtils.CHAR_SEQUENCE_CREATOR.createFromParcel(in);
+            start = in.readInt();
+            end = in.readInt();
+        }
+
+        @Override public void writeToParcel(android.os.Parcel out, int flags) {
+            super.writeToParcel(out, flags);
+            android.text.TextUtils.writeToParcel(text, out, flags);
+            out.writeInt(start);
+            out.writeInt(end);
+        }
+
+        public static final android.os.Parcelable.ClassLoaderCreator<SavedState> CREATOR =
+                new android.os.Parcelable.ClassLoaderCreator<SavedState>() {
+            @Override public SavedState createFromParcel(android.os.Parcel in, ClassLoader loader) {
+                return new SavedState(in, loader);
+            }
+            @Override public SavedState createFromParcel(android.os.Parcel in) {
+                return new SavedState(in, null);
+            }
+            @Override public SavedState[] newArray(int size) { return new SavedState[size]; }
+        };
     }
     @Override public android.os.Parcelable onSaveInstanceState(){
         android.os.Parcelable parent=super.onSaveInstanceState();int start=getSelectionStart(),end=getSelectionEnd();

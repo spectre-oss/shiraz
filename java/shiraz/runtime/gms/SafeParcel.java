@@ -41,7 +41,7 @@ final class SafeParcel {
         return data.dataPosition() + length;
     }
 
-    private SafeParcel(Parcel data, int limit) {
+    SafeParcel(Parcel data, int limit) {
         this.data = data;
         int header = word(data, limit);
         if ((header & 0xffff) != OBJECT) throw invalid();
@@ -71,11 +71,11 @@ final class SafeParcel {
         return s == null || s.start == s.end ? null : s;
     }
 
-    private interface Decoder<T> {
+    interface Decoder<T> {
         T decode(Parcel source, int end);
     }
 
-    private <T> T read(int id, T missing, Decoder<T> decoder) {
+    <T> T read(int id, T missing, Decoder<T> decoder) {
         Span s = span(id);
         if (s == null) return missing;
         int previous = data.dataPosition();

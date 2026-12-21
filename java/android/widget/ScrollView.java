@@ -59,7 +59,31 @@ public class ScrollView extends FrameLayout {
  @Override protected void onDetachedFromWindow(){if(scroller!=null)scroller.abortAnimation();finish();super.onDetachedFromWindow();}
  protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect){int top=getScrollY()+getPaddingTop(),bottom=getScrollY()+getHeight()-getPaddingBottom();int delta=rect.bottom>bottom?(rect.height()>viewport()?rect.top-top:rect.bottom-bottom):rect.top<top?(rect.height()>viewport()?rect.bottom-bottom:rect.top-top):0;return Math.max(-getScrollY(),Math.min(range()-getScrollY(),delta));}
  public boolean requestChildRectangleOnScreen(View child,Rect rectangle,boolean immediate){Rect rect=new Rect(rectangle);View cursor=child;while(cursor!=this){rect.offset(cursor.getLeft()-cursor.getScrollX(),cursor.getTop()-cursor.getScrollY());if(!(cursor.getParent() instanceof View))return false;cursor=(View)cursor.getParent();}int delta=computeScrollDeltaToGetChildRectOnScreen(rect);if(delta==0)return false;if(immediate)scrollBy(0,delta);else smoothScrollBy(0,delta);return true;}
- private static final class SavedState extends BaseSavedState {final int y;SavedState(Parcelable parent,int value){super(parent);y=value;}}
+ private static final class SavedState extends BaseSavedState {
+     final int y;
+     SavedState(Parcelable parent,int value){super(parent);y=value;}
+
+     private SavedState(android.os.Parcel in, ClassLoader loader) {
+         super(in, loader);
+         y = in.readInt();
+     }
+
+     @Override public void writeToParcel(android.os.Parcel out, int flags) {
+         super.writeToParcel(out, flags);
+         out.writeInt(y);
+     }
+
+     public static final android.os.Parcelable.ClassLoaderCreator<SavedState> CREATOR =
+             new android.os.Parcelable.ClassLoaderCreator<SavedState>() {
+         @Override public SavedState createFromParcel(android.os.Parcel in, ClassLoader loader) {
+             return new SavedState(in, loader);
+         }
+         @Override public SavedState createFromParcel(android.os.Parcel in) {
+             return new SavedState(in, null);
+         }
+         @Override public SavedState[] newArray(int size) { return new SavedState[size]; }
+     };
+ }
  @Override protected Parcelable onSaveInstanceState(){return new SavedState(super.onSaveInstanceState(),getScrollY());}
  @Override protected void onRestoreInstanceState(Parcelable state){if(!(state instanceof SavedState)){super.onRestoreInstanceState(state);return;}SavedState saved=(SavedState)state;super.onRestoreInstanceState(saved.getSuperState());restoredY=saved.y;requestLayout();}
 }

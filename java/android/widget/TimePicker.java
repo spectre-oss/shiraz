@@ -192,6 +192,31 @@ public class TimePicker extends FrameLayout {
             this.minute = minute;
             this.is24Hour = is24Hour;
         }
+
+        private SavedState(android.os.Parcel in, ClassLoader loader) {
+            super(in, loader);
+            hour = in.readInt();
+            minute = in.readInt();
+            is24Hour = in.readInt() != 0;
+        }
+
+        @Override public void writeToParcel(android.os.Parcel out, int flags) {
+            super.writeToParcel(out, flags);
+            out.writeInt(hour);
+            out.writeInt(minute);
+            out.writeInt(is24Hour ? 1 : 0);
+        }
+
+        public static final android.os.Parcelable.ClassLoaderCreator<SavedState> CREATOR =
+                new android.os.Parcelable.ClassLoaderCreator<SavedState>() {
+            @Override public SavedState createFromParcel(android.os.Parcel in, ClassLoader loader) {
+                return new SavedState(in, loader);
+            }
+            @Override public SavedState createFromParcel(android.os.Parcel in) {
+                return new SavedState(in, null);
+            }
+            @Override public SavedState[] newArray(int size) { return new SavedState[size]; }
+        };
     }
 
     @Override

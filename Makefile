@@ -168,10 +168,13 @@ runtime-aot-smoke: framework build/libshiraz-jni.so build/libshiraz-test-input.s
 	python3 scripts/art_smoke.py --program surface --aot
 
 framework: build/shiraz-framework.jar
-build/shiraz-framework.jar: $(shell rg --files java optional-java/icu-inner-overlay -g '*.java') src/shiraz/android_attributes.py scripts/build_framework.py scripts/bootstrap_zxing.py rust/crates/services/shiraz-play-services/services.json VERSION
+build/shiraz-framework.jar: $(shell rg --files java optional-java/icu-inner-overlay -g '*.java') src/shiraz/android_attributes.py scripts/build_framework.py scripts/bootstrap_maps.py scripts/bootstrap_zxing.py scripts/pinned_source.py rust/crates/services/shiraz-play-services/services.json VERSION
 	python3 scripts/build_framework.py
 
-.PHONY: zxing-deps
+.PHONY: map-deps zxing-deps
+map-deps:
+	python3 scripts/bootstrap_maps.py
+
 zxing-deps:
 	python3 scripts/bootstrap_zxing.py
 apk-fixture: build/apk-fixture/fixture.apk
@@ -1655,6 +1658,11 @@ play-location-smoke: framework build/libshiraz-host.so
 	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.LocationServicesSmoke --support PlayServicesSmoke --marker PLAY_LOCATION_OK
 check: play-location-smoke
 
+.PHONY: play-maps-smoke
+play-maps-smoke: framework framework-resources build/libshiraz-host.so build/libshiraz-text.so build/libshiraz-path.so build/libshiraz-bitmap.so build/libshiraz-resources.so build/libshiraz-image.so
+	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayMapsSmoke --support PlayServicesSmoke --marker PLAY_MAPS_OK --framework-res build/framework-res/framework-res.apk
+check: play-maps-smoke
+
 .PHONY: play-privacy-smoke
 play-privacy-smoke: framework build/libshiraz-host.so
 	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayPrivacySmoke --support PlayServicesSmoke --marker PLAY_PRIVACY_OK
@@ -1710,7 +1718,7 @@ AIDL ?= aidl
 KOTLINC ?= kotlinc
 GMSCORE ?= context/GmsCore
 .PHONY: play-interop-smoke
-play-interop-smoke: framework build/libshiraz-host.so
+play-interop-smoke: framework framework-resources build/libshiraz-host.so build/libshiraz-text.so build/libshiraz-path.so build/libshiraz-bitmap.so build/libshiraz-resources.so build/libshiraz-image.so
 	python3 scripts/play_services_interop.py --gmscore "$(GMSCORE)" --aidl "$(AIDL)" --kotlinc "$(KOTLINC)"
 
 .PHONY: archive-package-smoke

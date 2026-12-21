@@ -13,6 +13,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from bootstrap_maps import RESOURCE, compile_map, sources as geography
 from bootstrap_zxing import prepare_sources
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -212,6 +213,12 @@ def main():
     if not dex_files:
         raise SystemExit('dx produced no framework DEX files')
     shutil.copyfile(dex_files[0], build / 'classes.dex')
+    # Keep the map out of DEX and load it only on first map display. Both host
+    # class files and ART use the same resource path and byte representation.
+    earth = compile_map(geography())
+    asset = classes / RESOURCE
+    asset.parent.mkdir(parents=True, exist_ok=True)
+    asset.write_bytes(earth)
     output = ROOT / 'build/shiraz-framework.jar'
     temporary = output.with_suffix('.jar.tmp')
     with zipfile.ZipFile(temporary, 'w') as archive:
@@ -224,6 +231,7 @@ def main():
             padding = (-(offset + 30 + len(entry.filename) + 4)) % 4
             entry.extra = struct.pack('<HH', 0xFFFF, padding) + b'\0' * padding
             archive.writestr(entry, dex.read_bytes())
+        archive.writestr(zipfile.ZipInfo(RESOURCE), earth, compress_type=zipfile.ZIP_DEFLATED)
     temporary.replace(output)
 
 

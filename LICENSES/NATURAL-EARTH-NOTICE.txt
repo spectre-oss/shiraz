@@ -1,0 +1,13 @@
+Made with Natural Earth, version 5.1.2
+https://www.naturalearthdata.com/
+Public domain. Terms at https://www.naturalearthdata.com/about/terms-of-use/
+
+Source revision
+https://github.com/nvkelso/natural-earth-vector/tree/f1890d9f152c896d250a77557a5751a93d494776/geojson
+
+Shiraz projects and tiles the 1:50m land, lakes, rivers and country boundaries.
+It includes a selection of city names and points from the same release. The
+framework packs these layers into an offline overview. They are generalized
+geography and do not provide street-level accuracy or navigation guidance.
+
+The source filenames and SHA-256 digests are recorded in scripts/bootstrap_maps.py.

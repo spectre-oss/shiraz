@@ -19,11 +19,15 @@ final class Callback implements AutoCloseable {
         out.writeInterfaceToken(descriptor);
     }
 
+    void call(Parcel response) throws RemoteException {
+        if (!remote.transact(code, out, response, 0)) throw new RemoteException("Unsupported services callback");
+        response.readException();
+    }
+
     void send() throws RemoteException {
         Parcel response = Parcel.obtain();
         try {
-            if (!remote.transact(code, out, response, 0)) throw new RemoteException("Unsupported services callback");
-            response.readException();
+            call(response);
         } finally {
             response.recycle();
         }
