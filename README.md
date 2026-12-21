@@ -236,6 +236,11 @@ fail explicitly. Cloud messaging registration returns `SERVICE_NOT_AVAILABLE`.
 There's no Google account enrollment, cloud backup, remote push delivery, device attestation
 or Google signing certificate. Clients that require Google's signature
 can reject this implementation. See `play-services status` for current coverage.
+The host catalog lists local adapters separately from the service IDs that
+return `API_DISABLED`. With Play services enabled, Shiraz recognizes every
+named broker action from the pinned microG registry. A disabled action
+returns an error and no service handle. The JSON status includes those
+actions under `catalog.disabled`.
 
 To check Binder interoperability offline, provide a local microG Git checkout
 containing the [pinned revision](https://github.com/microg/GmsCore/tree/998388eba3cc2e09deae4a5387c962e3fc6770e4),

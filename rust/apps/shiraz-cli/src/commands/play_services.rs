@@ -90,6 +90,7 @@ pub fn cmd_play_services(args: PlayServicesArgs) -> CliResult<i32> {
                     "Shiraz sends no automatic Google requests. Apps control their own connections unless launched with --no-network."
                 );
                 println!("Protocol reference · microG GmsCore · {REFERENCE}");
+                println!("Local service adapters · {}", info.services.len());
                 for service in &info.services {
                     println!("  {} · {}", service.name, service.description);
                 }
@@ -98,6 +99,10 @@ pub fn cmd_play_services(args: PlayServicesArgs) -> CliResult<i32> {
                     println!("  {authority} · {description}");
                 }
                 println!("Unavailable");
+                println!(
+                    "  {} broker IDs explicitly return API_DISABLED. See --json for the action names.",
+                    info.disabled.len()
+                );
                 for subject in &info.unavailable {
                     println!("  {subject}");
                 }

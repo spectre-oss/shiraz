@@ -49,6 +49,13 @@ fn only_host_config_affects_status() {
         assert_eq!(info["automatic_google_requests"], false);
         assert_eq!(info["config"], config.to_string_lossy().as_ref());
         assert_eq!(info["catalog"]["package"], "com.google.android.gms");
+        let services = info["catalog"]["services"].as_array().unwrap();
+        let blocked = info["catalog"]["disabled"].as_object().unwrap();
+        let supported = services.iter().filter_map(|s| s["id"].as_u64());
+        assert_eq!(blocked.len() + supported.clone().count(), 163);
+        for id in supported {
+            assert!(!blocked.contains_key(&id.to_string()));
+        }
         assert!(
             info["reference"]
                 .as_str()

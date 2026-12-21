@@ -71,6 +71,28 @@ public final class PlayConfigurationSmoke {
     }
 
     static void diagnostics(Client client) throws Exception {
+        try (Link link = new Link(client, GMS + ".playlog.service.START")) {
+            IBinder service = connect(link.await(), 24, APP, 0, null);
+            for (int code : new int[]{2, 3}) try (Call c = new Call(service)) {
+                c.data.writeString(APP);
+                int context = object(c.data);
+                string(c.data, 2, APP);
+                end(c.data, context);
+                if (code == 3) c.data.writeInt(2);
+                int event = object(c.data);
+                string(c.data, 19, "never logged");
+                end(c.data, event);
+                if (code == 3) end(c.data, object(c.data));
+                send(c, code);
+            }
+            try (Call c = new Call(service)) {
+                c.data.writeString("another.app");
+                c.data.writeInt(0);
+                c.data.writeInt(0);
+                send(c, 2);
+                throw new AssertionError("foreign Play Log caller");
+            } catch (SecurityException expected) { }
+        }
         try (Link link = new Link(client, GMS + ".usagereporting.service.START")) {
             IBinder service = connect(link.await(), 41, APP, 0, "usage_and_diagnostics_consents");
             Sink options = new Sink(USAGE) {

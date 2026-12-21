@@ -14,11 +14,17 @@ final class ServiceSpec {
     final String[] actions;
     final String[] features;
     final long[] versions;
+    final boolean disabled;
+
+    static ServiceSpec disabled(int id, String[] actions) {
+        return new ServiceSpec("Disabled" + id, id, Broker.BROKER, actions, new String[0], new long[0]);
+    }
 
     ServiceSpec(String name, int id, String descriptor, String[] actions, String[] features, long[] versions) {
         this.name = name;
         this.id = id;
         this.descriptor = descriptor;
+        this.disabled = Broker.BROKER.equals(descriptor);
         this.actions = actions;
         this.features = features;
         this.versions = versions;

@@ -52,8 +52,13 @@ import java.util.List;
 /** Only compiled by play-interop-smoke, with generated proxies from the pinned microG checkout. */
 public final class PlayMicrogSmoke {
     private static IBinder connectOriginal(IBinder broker, int id) throws Exception {
+        return connectOriginal(broker, id, false);
+    }
+
+    private static IBinder connectOriginal(IBinder broker, int id, final boolean disabled) throws Exception {
         IGmsServiceBroker remote = IGmsServiceBroker.Stub.asInterface(broker);
         final IBinder[] target = new IBinder[1];
+        final int[] failures = {0};
         GetServiceRequest request = new GetServiceRequest(id);
         request.packageName = APP;
         request.extras = new Bundle();
@@ -63,7 +68,8 @@ public final class PlayMicrogSmoke {
         request.supportsConnectionInfo = true;
         remote.getService(new IGmsCallbacks.Stub() {
             @Override public void onPostInitComplete(int status, IBinder service, Bundle params) {
-                throw new AssertionError("Missing connection info, status " + status);
+                check(disabled && status == 23 && service == null && params == null, "unexpected status " + status);
+                failures[0]++;
             }
             @Override public void onAccountValidationComplete(int status, Bundle params) {
                 throw new AssertionError("Unexpected account validation");
@@ -81,11 +87,13 @@ public final class PlayMicrogSmoke {
                 }
             }
         }, request);
-        check(target[0] != null, "no service callback");
+        check(disabled ? target[0] == null && failures[0] == 1
+                : target[0] != null && failures[0] == 0, "missing or duplicated service callback");
         return target[0];
     }
 
     private static void broker(Client app) throws Exception {
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
         for (ServiceSpec spec : ServiceCatalog.SERVICES) {
             for (String action : spec.actions) {
                 try (Link link = new Link(app, action)) {
@@ -93,12 +101,20 @@ public final class PlayMicrogSmoke {
                     if (spec.id != 0) {
                         GmsService expected = GmsService.byAction(action);
                         check(expected != GmsService.UNKNOWN && expected.SERVICE_ID == spec.id, spec.name + " protocol ID");
-                        endpoint = connectOriginal(endpoint, expected.SERVICE_ID);
+                        check(seen.add(action), "duplicate action");
+                        endpoint = connectOriginal(endpoint, expected.SERVICE_ID, spec.disabled);
+                        if (spec.disabled) continue;
                     }
                     check(spec.descriptor.equals(endpoint.getInterfaceDescriptor()), spec.name + " interface");
                 }
             }
         }
+        for (GmsService service : GmsService.values()) {
+            for (String action : service.SECONDARY_ACTIONS) {
+                check(seen.remove(action), "missing upstream action " + action);
+            }
+        }
+        check(seen.isEmpty(), "unknown broker actions");
     }
 
     private static void identifiersAndStorage(Client app) throws Exception {
@@ -228,6 +244,77 @@ public final class PlayMicrogSmoke {
         }
     }
 
+    private static void legacy(Client app) throws Exception {
+        final class Listener extends IGmsCallbacks.Stub {
+            int calls, status;
+            IBinder service;
+            @Override public void onPostInitComplete(int code, IBinder endpoint, Bundle params) {
+                status = code;
+                service = endpoint;
+                calls++;
+            }
+            @Override public void onAccountValidationComplete(int code, Bundle params) {
+                throw new AssertionError("unexpected validation");
+            }
+            @Override public void onPostInitCompleteWithConnectionInfo(int code, IBinder endpoint, ConnectionInfo info) {
+                throw new AssertionError("legacy call used new connection info");
+            }
+        }
+        try (Link link = new Link(app, GMS + ".playlog.service.START")) {
+            IGmsServiceBroker remote = IGmsServiceBroker.Stub.asInterface(link.await());
+            Listener listener = new Listener();
+            remote.getPlayLogService(listener, 1, APP, new Bundle());
+            check(listener.calls == 1 && listener.status == 0 && listener.service != null, "legacy Play Log");
+            try (Call call = new Call(listener.service)) {
+                call.data.writeString(APP);
+                call.data.writeInt(0);
+                call.data.writeInt(0);
+                call.send(2).enforceNoDataAvail();
+            }
+            remote.getGamesService(listener, 1, APP, null, new String[]{"test"}, APP, null, "en", new Bundle());
+            check(listener.calls == 2 && listener.status == 16 && listener.service == null, "legacy ID mismatch");
+            // Exercise the parameter layout of every legacy AIDL method against
+            // one named broker. Only its own service ID may return a binder.
+            int methods = 0;
+            for (java.lang.reflect.Method method : IGmsServiceBroker.class.getDeclaredMethods()) {
+                Class<?>[] params = method.getParameterTypes();
+                if (params.length < 2 || params[1] != int.class) continue;
+                Object[] values = new Object[params.length];
+                values[0] = listener;
+                values[1] = 1;
+                for (int i = 2; i < params.length; i++) {
+                    if (params[i] == String.class) values[i] = APP;
+                    else if (params[i] == String[].class) values[i] = new String[]{"test"};
+                    else if (params[i] == Bundle.class) values[i] = new Bundle();
+                    else if (params[i] == IBinder.class) values[i] = listener.asBinder();
+                    else throw new AssertionError(method.getName());
+                }
+                boolean valid = method.getName().equals("getPlayLogService");
+                method.invoke(remote, values);
+                methods++;
+                check(listener.calls == 2 + methods && listener.status == (valid ? 0 : 16)
+                        && valid == (listener.service != null), "legacy " + method.getName());
+            }
+            check(methods == 25, "missing legacy calls");
+        }
+        try (Link link = new Link(app, GMS + ".plus.service.internal.START")) {
+            IGmsServiceBroker remote = IGmsServiceBroker.Stub.asInterface(link.await());
+            Listener listener = new Listener();
+            remote.getPlusService(listener, 1, APP, APP, new String[]{"one"}, "unused", new Bundle());
+            check(listener.calls == 1 && listener.status == 23 && listener.service == null, "disabled Plus legacy");
+            try {
+                remote.getPlusService(listener, 1, "wrong.client", APP, null, null, null);
+                throw new AssertionError("caller mismatch on disabled endpoint");
+            } catch (SecurityException expected) { }
+        }
+        try (Link link = new Link(app, GMS + ".wallet.service.BIND")) {
+            IGmsServiceBroker remote = IGmsServiceBroker.Stub.asInterface(link.await());
+            Listener listener = new Listener();
+            remote.getWalletService(listener, 1);
+            check(listener.calls == 1 && listener.status == 23 && listener.service == null, "anonymous wallet call");
+        }
+    }
+
     private static void wear(Client app) throws Exception {
         try (Link link = new Link(app, GMS + ".wearable.BIND")) {
             IWearableService remote = IWearableService.Stub.asInterface(connectOriginal(link.await(), 14));
@@ -331,6 +418,7 @@ public final class PlayMicrogSmoke {
         File dir = Files.createTempDirectory(new File("build").toPath(), "play-interop-").toFile();
         try (Client app = new LocationServicesSmoke.App(dir, false)) {
             broker(app);
+            legacy(app);
             clients(app);
             identifiersAndStorage(app);
             wear(app);

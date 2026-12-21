@@ -294,6 +294,21 @@ public final class PlayServicesSmoke {
         } catch (PackageManager.NameNotFoundException missing) {
             if (enabled) throw missing;
         }
+        for (ServiceSpec spec : ServiceCatalog.SERVICES) {
+            if (!spec.disabled) continue;
+            for (String action : spec.actions) {
+                Intent intent = new Intent(action).setPackage(GMS);
+                ResolveInfo item = manager.resolveService(intent, PackageManager.GET_META_DATA);
+                check((item != null) == enabled, "disabled broker discovery gate");
+                if (enabled) {
+                    check(!item.serviceInfo.metaData.getBoolean("shiraz.services.available", true), "false advertisement");
+                    try (Link link = new Link(client, intent)) {
+                        connect(link.await(), spec.id, APP, 23, null);
+                        connect(link.await(), 999999, APP, 16, null);
+                    }
+                }
+            }
+        }
         Link cancelled = new Link(client, ADS);
         check(cancelled.bound == enabled, "bind gate");
         cancelled.close();

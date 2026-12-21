@@ -18,6 +18,14 @@ final class Diagnostics extends Endpoint {
 
     @Override boolean dispatch(int code, Parcel data, Parcel response) throws RemoteException {
         switch (spec.name) {
+            case "PlayLog":
+                if (code != 2 && code != 3) return false;
+                checkPackage(data.readString());
+                SafeParcel.typed(data);
+                if (code == 2) SafeParcel.typed(data);
+                else SafeParcel.readObjects(data, data.dataSize());
+                data.enforceNoDataAvail();
+                return true;
             case "Measurement": return measurement(code, data, response);
             case "Feedback": return feedback(code, data, response);
             case "BootCount": return bootCount(code, data);

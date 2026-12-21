@@ -6,6 +6,12 @@ https://github.com/microg/GmsCore/tree/998388eba3cc2e09deae4a5387c962e3fc6770e4
 https://github.com/microg/GmsCore/blob/998388eba3cc2e09deae4a5387c962e3fc6770e4/LICENSE
 Apache License, Version 2.0
 
+The table of broker IDs and action aliases in services.json is adapted
+from play-services-basement/src/main/java/org/microg/gms/common/GmsService.java.
+Copyright (C) 2013-2017 microG Project Team
+Shiraz groups the named actions by service ID and local availability and
+adds its own adapter metadata, providers, features, and direct bindings.
+
 Shiraz implements its own host policy and local Android service endpoints.
 Reference material includes microG's GmsService service identifiers, manifests,
 AbstractGmsServiceBroker, service AIDL declarations, SafeParcelable field

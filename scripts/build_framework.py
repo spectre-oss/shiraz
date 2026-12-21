@@ -25,7 +25,10 @@ def service_catalog(path):
     )
     rows = []
     providers = ','.join(map(json.dumps, catalog['providers']))
+    seen = set()
     for service in catalog['services']:
+        if 'id' in service:
+            seen.add(service['id'])
         features = service.get('features', {})
         names = ','.join(map(json.dumps, features))
         versions = ','.join(f'{int(v)}L' for v in features.values())
@@ -37,6 +40,11 @@ def service_catalog(path):
             + json.dumps(service['descriptor'])
             + f',new String[]{{{actions}}},new String[]{{{names}}},new long[]{{{versions}}})'
         )
+    for service_id, aliases in catalog['disabled'].items():
+        if int(service_id) in seen or not aliases:
+            raise ValueError(f'Invalid disabled service ID {service_id}')
+        actions = ','.join(map(json.dumps, aliases))
+        rows.append(f'ServiceSpec.disabled({int(service_id)},new String[]{{{actions}}})')
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         '// Generated from shiraz-play-services/services.json.\n'

@@ -38,6 +38,9 @@ pub struct Catalog {
     pub protocol_version: u32,
     pub providers: BTreeMap<String, String>,
     pub services: Vec<Service>,
+    /// Recognized microG broker actions with no local endpoint. The guest
+    /// receives ConnectionResult.API_DISABLED and no binder for these IDs.
+    pub disabled: BTreeMap<u32, Vec<String>>,
     pub unavailable: Vec<String>,
 }
 
@@ -246,6 +249,27 @@ mod tests {
                 );
             }
         }
+        for (&id, disabled) in &c.disabled {
+            assert_ne!(id, 0);
+            assert!(ids.insert(id));
+            assert!(!disabled.is_empty());
+            for action in disabled {
+                assert!(actions.insert(action));
+                assert!(Policy::Local.resolve_service(&c.package, action).is_none());
+            }
+        }
+        // All broker IDs with at least one action in the pinned reference.
+        // Advertising ID and other direct binders have no broker ID.
+        assert_eq!(ids.len(), 163);
+        assert_eq!(
+            actions.len()
+                - c.services
+                    .iter()
+                    .filter(|s| s.id.is_none())
+                    .map(|s| s.actions.len())
+                    .sum::<usize>(),
+            169
+        );
         assert!(
             Policy::Local
                 .resolve_service(&c.package, "unknown")

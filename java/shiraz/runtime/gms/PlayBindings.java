@@ -31,7 +31,7 @@ public final class PlayBindings implements AutoCloseable {
         Link(ServiceConnection connection, ServiceSpec spec, Executor executor) {
             this.connection = connection;
             this.executor = executor;
-            Endpoint endpoint = create(spec);
+            Endpoint endpoint = spec.disabled ? null : create(spec);
             this.root = spec.id == 0 ? endpoint : new Broker(context, spec, endpoint);
         }
 
@@ -61,7 +61,7 @@ public final class PlayBindings implements AutoCloseable {
             case "Phenotype": return new Phenotype(context, spec);
             case "OssLicenses": return new Licenses(context, spec);
             case "DynamicLinks": case "AppInvite": return new Links(context, spec);
-            case "Measurement": case "Feedback": case "BootCount":
+            case "Measurement": case "Feedback": case "BootCount": case "PlayLog":
             case "UsageReporting": case "ClientTelemetry": case "Clearcut":
                 return new Diagnostics(context, spec);
             case "ModuleInstall": return new ModuleInstall(context, spec);

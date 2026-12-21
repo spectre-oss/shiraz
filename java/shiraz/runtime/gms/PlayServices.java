@@ -103,6 +103,7 @@ public final class PlayServices {
         if ((flags & PackageManager.GET_META_DATA) != 0) {
             info.metaData = new Bundle();
             info.metaData.putInt("shiraz.services.id", spec.id);
+            info.metaData.putBoolean("shiraz.services.available", !spec.disabled);
             info.metaData.putString("shiraz.services.interface", spec.descriptor);
         }
         return info;
