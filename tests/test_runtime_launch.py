@@ -2,6 +2,7 @@
 """Host-specific ART launch commands built by run_activity (Linux and macOS)."""
 
 import contextlib
+import hashlib
 import io
 import os
 import tempfile
@@ -192,8 +193,21 @@ class LaunchCommandTests(unittest.TestCase):
 
     def test_sandbox_launch_wraps_command_for_linux_and_darwin(self):
         linux_host = self.tree('Linux')
-        command, env, out = self.launch('Linux', linux_host, {}, sandbox=True, allow_network=False)
-        self.assertIn('sandbox_exec.py', command[1])
+        (self.root / 'build/shiraz-sandbox-exec').touch()
+        (self.root / 'app.apk').write_bytes(b'test')
+        self.report['apk_sha256'] = hashlib.sha256(b'test').hexdigest()
+        with patch('shiraz.linux_app.verify_signatures', side_effect=FormatError('unsigned')):
+            command, env, out = self.launch(
+                'Linux',
+                linux_host,
+                {'DBUS_SESSION_BUS_ADDRESS': 'private'},
+                sandbox=True,
+                allow_network=False,
+            )
+        self.assertIn('shiraz-sandbox-exec', command[0])
+        self.assertEqual(command[2], '--private-root')
+        self.assertNotIn('DBUS_SESSION_BUS_ADDRESS', env)
+        self.assertNotIn(str(self.root / 'app.apk'), ' '.join(map(str, command)))
         self.assertEqual(env['SHIRAZ_SANDBOX_BACKEND'], 'landlock-seccomp')
         self.assertEqual(env['SHIRAZ_SANDBOX_NETWORK'], '0')
         self.assertIn('SHIRAZ_SANDBOX backend=landlock-seccomp network=0', out)

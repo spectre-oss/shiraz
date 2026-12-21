@@ -41,7 +41,7 @@ pub fn probe_user_namespaces() -> bool {
 pub fn apply_linux_namespaces(cfg: &LinuxNamespaceConfig) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
-        linux_impl::apply(cfg)
+        linux_impl::apply(cfg, false)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -51,6 +51,21 @@ pub fn apply_linux_namespaces(cfg: &LinuxNamespaceConfig) -> Result<()> {
             message: "Linux namespaces are only supported on Linux".to_owned(),
         })
     }
+}
+
+/// Enter the app's own user and mount namespaces together. This must run in
+/// the child helper before any other threads or mounts have been created.
+#[cfg(target_os = "linux")]
+pub fn enter_app_namespaces(offline: bool) -> Result<()> {
+    linux_impl::apply(
+        &LinuxNamespaceConfig {
+            user: true,
+            uts: true,
+            ipc: true,
+            net: offline,
+        },
+        true,
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -223,8 +238,8 @@ mod linux_impl {
         Ok(())
     }
 
-    pub(super) fn apply(cfg: &LinuxNamespaceConfig) -> Result<()> {
-        let mut flags: libc::c_int = 0;
+    pub(super) fn apply(cfg: &LinuxNamespaceConfig, private_root: bool) -> Result<()> {
+        let mut flags: libc::c_int = if private_root { libc::CLONE_NEWNS } else { 0 };
         if cfg.user {
             flags |= libc::CLONE_NEWUSER;
         }
@@ -257,8 +272,12 @@ mod linux_impl {
 
         if cfg.user {
             write_proc_file(Path::new("/proc/self/setgroups"), b"deny", true)?;
-            let uid_map = format!("0 {euid} 1\n");
-            let gid_map = format!("0 {egid} 1\n");
+            // Avoid giving the guest uid 0 inside its namespace, even if a
+            // launcher happens to be running with elevated privileges.
+            let uid = if private_root { euid.max(1) } else { 0 };
+            let gid = if private_root { egid.max(1) } else { 0 };
+            let uid_map = format!("{uid} {euid} 1\n");
+            let gid_map = format!("{gid} {egid} 1\n");
             write_proc_file(Path::new("/proc/self/uid_map"), uid_map.as_bytes(), false)?;
             write_proc_file(Path::new("/proc/self/gid_map"), gid_map.as_bytes(), false)?;
         }

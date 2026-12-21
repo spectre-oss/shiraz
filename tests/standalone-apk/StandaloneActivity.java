@@ -23,11 +23,19 @@ public final class StandaloneActivity extends Activity {
             throw new AssertionError("Guest inherited desktop picker settings");
         File parent = new File(getPackageCodePath()).getParentFile();
         if (parent.list() != null) throw new AssertionError("APK directory is listable");
+        String downloads = System.getenv("SHIRAZ_FIXTURE_DOWNLOADS");
+        if (downloads != null) {
+            if (getPackageCodePath().contains(downloads))
+                throw new AssertionError("Host APK path is exposed");
+            parent = new File(downloads);
+            if (parent.list() != null) throw new AssertionError("Host downloads are listable");
+        }
         for (String name : new String[]{"Private.txt", "Selected test.txt"}) {
+            if (new File(parent, name).exists()) throw new AssertionError("Host metadata exposed");
             try (InputStream ignored = new FileInputStream(new File(parent, name))) {
                 throw new AssertionError("Host file opened directly");
             } catch (IOException expected) {
-                // Only the APK itself is readable in this directory.
+                // The runtime imports a selected file through a private channel.
             }
         }
     }

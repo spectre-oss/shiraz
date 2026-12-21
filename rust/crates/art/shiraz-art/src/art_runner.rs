@@ -336,17 +336,43 @@ pub fn run_with_live_logs(
     {
         use std::os::unix::process::CommandExt;
         let fds: Vec<RawFd> = pass_fds.to_vec();
-        if !fds.is_empty() {
-            // SAFETY: Runs post-fork, pre-exec; only calls async-signal-safe `libc::fcntl`
-            // (`F_GETFD`/`F_SETFD`) on the pre-collected `fds` list to clear `FD_CLOEXEC`.
+        // Also mark stray inheritable descriptors close-on-exec. The
+        // private helper audits the result again after the exec boundary.
+        #[cfg(target_os = "linux")]
+        let close_on_exec: Vec<RawFd> = if command.get(2).is_some_and(|s| s == "--private-root") {
+            std::fs::read_dir("/proc/self/fd")?
+                .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+                .filter(|fd| *fd > 2 && !fds.contains(fd))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        #[cfg(not(target_os = "linux"))]
+        let close_on_exec: Vec<RawFd> = Vec::new();
+        let descriptors: Vec<_> = fds
+            .into_iter()
+            .map(|fd| (fd, true))
+            .chain(close_on_exec.into_iter().map(|fd| (fd, false)))
+            .collect();
+        if !descriptors.is_empty() {
+            // SAFETY: Runs post-fork, pre-exec. Only async-signal-safe fcntl
+            // operations on an already collected list of descriptor numbers.
             unsafe {
                 cmd.pre_exec(move || {
-                    for &fd in &fds {
+                    for &(fd, pass) in &descriptors {
                         let flags = libc::fcntl(fd, libc::F_GETFD);
                         if flags == -1 {
+                            if !pass {
+                                continue;
+                            } // Already closed before fork.
                             return Err(std::io::Error::last_os_error());
                         }
-                        if libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) == -1 {
+                        let wanted = if pass {
+                            flags & !libc::FD_CLOEXEC
+                        } else {
+                            flags | libc::FD_CLOEXEC
+                        };
+                        if flags != wanted && libc::fcntl(fd, libc::F_SETFD, wanted) == -1 {
                             return Err(std::io::Error::last_os_error());
                         }
                     }
@@ -809,7 +835,30 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
 
     let inputs = runtime_inputs(system, &opts.root, &opts.host, execution_mode)?;
     let legacy_http = opts.root.join("build/shiraz-legacy-http.jar");
-    let apk = std::fs::canonicalize(&opts.apk)?;
+    let input_apk = std::fs::canonicalize(&opts.apk)?;
+    #[cfg(target_os = "linux")]
+    let mut private = if opts.sandbox && system == HostOs::Linux {
+        Some(crate::private_files::PrivateFiles::new()?)
+    } else {
+        None
+    };
+    #[cfg(target_os = "linux")]
+    let apk = if let Some(files) = &private {
+        let (staged, actual) = files.apk(&input_apk, false)?;
+        if actual != opts.report.apk_sha256 {
+            return Err(ArtError::Permission("APK changed after inspection".into()));
+        }
+        staged
+    } else {
+        input_apk.clone()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let apk = input_apk.clone();
+    #[cfg(target_os = "linux")]
+    let split_copy = match (&private, &opts.native_split) {
+        (Some(files), Some(split)) => Some(files.apk(&split.canonicalize()?, true)?),
+        _ => None,
+    };
 
     let mut cp_framework = inputs.framework.clone();
     let mut cp_apk = apk.clone();
@@ -940,6 +989,31 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         "build",
     )?;
     let data = app_data_path(&opts.root, &package, &opts.environ)?;
+    #[cfg(target_os = "linux")]
+    let data = if private.is_some() {
+        crate::app_identity::profile(
+            &data,
+            &apk,
+            &opts.report.apk_sha256,
+            split_copy.as_ref().map(|(p, s)| (p.as_path(), s.as_str())),
+            opts.registry.is_some(),
+        )?
+    } else {
+        data
+    };
+    if opts
+        .environ
+        .get("SHIRAZ_STORE_PROFILE")
+        .is_some_and(|s| s == "1")
+    {
+        work = work
+            .join("store")
+            .join(format_sha256_str(&data.to_string_lossy()));
+    } else if opts.sandbox && system == HostOs::Linux {
+        work = work
+            .join("profiles")
+            .join(format_sha256_str(&data.to_string_lossy()));
+    }
     let mut process_identity: Option<String> = None;
     if opts.registry.is_some() {
         let raw_id = service_process
@@ -953,6 +1027,10 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         };
         work = work.join("processes").join(format_sha256_str(&norm_id));
         process_identity = Some(norm_id);
+    }
+    #[cfg(target_os = "linux")]
+    if opts.sandbox && system == HostOs::Linux {
+        crate::private_files::check_work(&opts.root, &work, &opts.report.apk_sha256)?;
     }
     std::fs::create_dir_all(&work)?;
     create_app_data(&data)?;
@@ -975,6 +1053,8 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             ));
         }
         let split_canon = std::fs::canonicalize(split_path)?;
+        #[cfg(target_os = "linux")]
+        let split_canon = split_copy.map_or(split_canon, |(p, _)| p);
         let split_file = File::open(&split_canon)?;
         let mut archive = zip::ZipArchive::new(std::io::BufReader::new(split_file))
             .map_err(|err| ArtError::Format(format!("Invalid native split APK: {err}")))?;
@@ -1062,7 +1142,12 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                 .map(String::as_str)
                 == Some("1")
             {
-                std::fs::write(&cache_marker, format!("{expected_stamp}\n"))?;
+                atomic_write_file(
+                    &cache_marker,
+                    format!("{expected_stamp}\n").as_bytes(),
+                    0o600,
+                    false,
+                )?;
             }
         }
     }
@@ -1096,6 +1181,11 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     };
     let version = read_version(&opts.root)?;
 
+    #[cfg(target_os = "linux")]
+    let snapshot = match (&snapshot, &mut private) {
+        (Some(path), Some(files)) => Some(files.capture(path)),
+        _ => snapshot,
+    };
     let (mut command, mut env) = launch_command(&LaunchCommandSpec {
         system,
         root: opts.root.clone(),
@@ -1178,13 +1268,20 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     let mut run_cwd = data.clone();
     let mut sandbox_backend: Option<String> = None;
     if opts.sandbox {
-        let mut ro_paths = vec![
-            std::fs::canonicalize(&opts.root)?
-                .to_string_lossy()
-                .into_owned(),
-            // Opening an APK must not grant access to its entire Downloads folder.
-            apk.to_string_lossy().into_owned(),
-        ];
+        let mut ro_paths = vec![apk.to_string_lossy().into_owned()];
+        #[cfg(target_os = "linux")]
+        if private.is_some() {
+            ro_paths = crate::private_files::runtime_files(&opts.root, &opts.host, &apk)?;
+        }
+        if system != HostOs::Linux {
+            ro_paths.push(std::fs::canonicalize(&opts.root)?.display().to_string());
+            extend_external_symlink_ro_paths(
+                &mut ro_paths,
+                &opts.root,
+                &inputs.required,
+                &legacy_http,
+            );
+        }
         for key in ["SHIRAZ_LIVE_INPUT", "SHIRAZ_INPUT_SCRIPT"] {
             if let Some(input) = env.get(key).filter(|s| !s.is_empty())
                 && let Ok(canon) = std::fs::canonicalize(input)
@@ -1193,7 +1290,6 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                 ro_paths.push(canon.to_string_lossy().into_owned());
             }
         }
-        extend_external_symlink_ro_paths(&mut ro_paths, &opts.root, &inputs.required, &legacy_http);
         if !aot_dir_raw.is_empty() {
             push_canon_if_uncovered(&mut ro_paths, Path::new(aot_dir_raw));
         }
@@ -1201,8 +1297,12 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             push_canon_if_uncovered(&mut ro_paths, dp);
         }
 
-        let mut extra_rw = vec![std::fs::canonicalize(&work)?.to_string_lossy().into_owned()];
-        if let Some(ref snap) = snapshot
+        let mut extra_rw = Vec::new();
+        if system != HostOs::Linux {
+            extra_rw.push(std::fs::canonicalize(&work)?.display().to_string());
+        }
+        if system != HostOs::Linux
+            && let Some(ref snap) = snapshot
             && let Some(p) = snap.parent()
         {
             extra_rw.push(
@@ -1212,7 +1312,8 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                     .into_owned(),
             );
         }
-        if let Some(pres) = env.get("SHIRAZ_PRESENT_SNAPSHOT").filter(|s| !s.is_empty())
+        if system != HostOs::Linux
+            && let Some(pres) = env.get("SHIRAZ_PRESENT_SNAPSHOT").filter(|s| !s.is_empty())
             && let Some(p) = Path::new(pres).parent()
         {
             extra_rw.push(
@@ -1222,7 +1323,9 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                     .into_owned(),
             );
         }
-        if let Some(samples) = env.get("SHIRAZ_PRESENT_SAMPLES").filter(|s| !s.is_empty()) {
+        if system != HostOs::Linux
+            && let Some(samples) = env.get("SHIRAZ_PRESENT_SAMPLES").filter(|s| !s.is_empty())
+        {
             let first = samples.split(',').next().unwrap_or("").trim();
             if !first.is_empty()
                 && let Some(p) = Path::new(first).parent()
@@ -1283,29 +1386,14 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                     }
                 }
             }
-        } else if system == HostOs::Linux {
-            // Optional frame metrics may be outside the app cache. Give the
-            // recorder access to just the requested file, even under /tmp.
-            if let Some(path) = env.get("SHIRAZ_FRAME_STATS").map(Path::new)
-                && path.is_absolute()
-            {
-                if !path.exists() {
-                    File::create_new(path)?;
-                }
-                if path.is_file() {
-                    extra_rw.push(std::fs::canonicalize(path)?.to_string_lossy().into_owned());
-                }
-            }
-            // Socket connections need no directory grant. In particular the
-            // desktop's runtime directory can contain other portal documents.
-            env.insert(
-                "TMPDIR".into(),
-                work.join("cache").to_string_lossy().into_owned(),
-            );
-            env.remove("DBUS_SESSION_BUS_ADDRESS");
-            extend_linux_device_rw_paths(&mut extra_rw);
         }
-
+        #[cfg(target_os = "linux")]
+        if let Some(files) = &mut private {
+            files.configure(&mut env, &work, &mut extra_rw, &mut ro_paths)?;
+            if effective_allow_network {
+                ro_paths.extend(["/sys/class/net".into(), "/sys/devices/virtual/net".into()]);
+            }
+        }
         let sandbox_data_dir = if is_isolated_service {
             let iso_data = work.join("isolated-data");
             std::fs::create_dir_all(&iso_data)?;
@@ -1333,7 +1421,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         policy.memory_limit_mb = art_sandbox_memory_limit_mb(&env);
         policy.max_processes = art_sandbox_max_processes(&env);
 
-        let launch = prepare_sandbox_launch(
+        let mut launch = prepare_sandbox_launch(
             &policy,
             &command,
             &work,
@@ -1342,21 +1430,36 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                 sandbox_exec_path: opts.sandbox_exec_path.as_deref(),
             },
         )?;
+        #[cfg(target_os = "linux")]
+        if let Some(files) = &private {
+            files.wrap(&mut launch.command, &inherited);
+        }
         command = launch.command;
         env.extend(launch.env_updates);
         sandbox_backend = Some(launch.backend);
     }
 
-    let exit_code = match run_with_live_logs(
-        &command,
-        &run_cwd,
-        &env,
-        &work,
-        opts.timeout,
-        &inherited,
-        opts.process_observer.as_deref(),
-        opts.echo_logs_to_stdio,
-    ) {
+    let launch = || {
+        run_with_live_logs(
+            &command,
+            &run_cwd,
+            &env,
+            &work,
+            opts.timeout,
+            &inherited,
+            opts.process_observer.as_deref(),
+            opts.echo_logs_to_stdio,
+        )
+    };
+    #[cfg(target_os = "linux")]
+    let result = if let Some(files) = &mut private {
+        files.run(launch)
+    } else {
+        launch()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let result = launch();
+    let exit_code = match result {
         Ok(rc) => rc,
         Err(ArtError::Timeout(_)) => {
             return Err(ArtError::Timeout(format!(
@@ -1368,7 +1471,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     };
 
     // Verify APK was not swapped/mutated during the run.
-    let current_sha = sha256_file_hex(&apk)?;
+    let current_sha = sha256_file_hex(&input_apk)?;
     if current_sha != opts.report.apk_sha256 {
         return Err(ArtError::Format(
             "Input APK changed during the run".to_owned(),
@@ -1443,7 +1546,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     };
     let mut json_bytes = serde_json::to_vec_pretty(&evidence)?;
     json_bytes.push(b'\n');
-    std::fs::write(work.join("result.json"), &json_bytes)?;
+    atomic_write_file(&work.join("result.json"), &json_bytes, 0o600, false)?;
 
     if exit_code != 0 {
         let detail = if let Some(c) = missing_cls {

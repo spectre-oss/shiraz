@@ -156,6 +156,7 @@ pub struct HostSession {
 pub struct HostSessionInner {
     registry: PackageRegistry,
     broker: ServiceBroker,
+    workers_offline: Arc<AtomicBool>,
     library: Option<PathBuf>,
     shiraz_root: Option<PathBuf>,
     host_dir: Option<PathBuf>,
@@ -241,17 +242,20 @@ impl HostSession {
         let slot_for_act = Arc::clone(&inner_slot);
         let slot_for_term = Arc::clone(&inner_slot);
 
+        let workers_offline = Arc::new(AtomicBool::new(false));
         let broker_spawner: Arc<dyn shiraz_broker::services::WorkerSpawner> =
             opts.worker_spawner.unwrap_or_else(|| {
                 let mut spawner_env = opts.env_overlay.clone().unwrap_or_else(current_env);
                 if let Some(ref root) = opts.shiraz_root {
                     shiraz_platform::nix_env::ensure_nix_runtime_env(&mut spawner_env, Some(root));
                 }
-                Arc::new(crate::service_worker::RustWorkerSpawner::new(
+                let mut spawner = crate::service_worker::RustWorkerSpawner::new(
                     opts.shiraz_root.clone(),
                     spawner_env,
                     work.join("workers"),
-                ))
+                );
+                spawner.offline = Arc::clone(&workers_offline);
+                Arc::new(spawner)
             });
 
         let broker = ServiceBroker::with_options(
@@ -296,6 +300,7 @@ impl HostSession {
         let inner = Arc::new(HostSessionInner {
             registry,
             broker,
+            workers_offline,
             library,
             shiraz_root: opts.shiraz_root,
             host_dir: opts.host_dir,
@@ -703,14 +708,17 @@ impl HostSessionInner {
                 package: identity.package.clone(),
                 launch_id,
             };
-            // Propagate ONLY the 5 runtime presentation/code settings; frame limits,
-            // snapshots, timeouts, sandbox, and embed channels stay with the original activity.
+            // A secondary activity cannot relax the caller's network policy.
+            // Never propagate an opt-out to a different APK. Diagnostics and
+            // embedding channels stay with the original activity.
             let propagated = LaunchSettings {
                 width: source.rec.settings.width,
                 height: source.rec.settings.height,
                 log_level: source.rec.settings.log_level,
                 native_code: source.rec.settings.native_code,
                 device_profile: source.rec.settings.device_profile.clone(),
+                sandbox: true,
+                allow_network: source.rec.settings.allow_network,
                 ..LaunchSettings::default()
             };
             (requester, propagated)
@@ -729,7 +737,7 @@ impl HostSessionInner {
             .and_then(Value::as_str)
             .ok_or_else(|| SessionError::Format("Missing requested component".to_owned()))?;
 
-        let (caller, worker) = StdUnixStream::pair()?;
+        let (caller, worker) = shiraz_broker::ipc::socketpair_cloexec()?;
         let worker_fd = OwnedFd::from(worker);
         self.start_async(
             target_pkg,
@@ -867,6 +875,12 @@ impl HostSessionInner {
 
         let settings = settings.unwrap_or_default();
         settings.validate()?;
+        // A broker can start a receiver or job after its requesting activity
+        // exits. Keep the strictest network setting for future workers in this
+        // session, including deferred jobs.
+        if !settings.allow_network {
+            self.workers_offline.store(true, Ordering::Release);
+        }
         let pkg_owned = package.to_owned();
         let sha_owned = identity.sha256.clone();
         let req_owned = requester.cloned();

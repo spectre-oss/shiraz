@@ -218,7 +218,13 @@ pub fn app_data_path(
         .filter(|value| !value.is_empty())
         .map(Path::new)
         .unwrap_or(root);
-    local_path(base, &base.join("data/apps").join(package), "data")
+    let expected = resolve_non_strict(base)?.join("data/apps").join(package);
+    if local_path(base, &expected, "data")? != expected || expected.is_symlink() {
+        return Err(ArtError::Format(
+            "App data must not alias another profile".into(),
+        ));
+    }
+    Ok(expected)
 }
 
 pub(crate) fn create_app_data(path: &Path) -> Result<()> {

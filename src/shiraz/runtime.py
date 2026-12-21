@@ -111,6 +111,8 @@ def native_build_environment(profile_values):
 
 def run_with_live_logs(command, cwd, env, work, timeout, *, pass_fds=(), process_observer=None):
     """Keep the diagnostic files and forward ART output to the parent process."""
+    if command[2:3] == ['--private-root']:
+        command = [*command[:4], *(f'--pass-fd={fd}' for fd in pass_fds), *command[4:]]
     with (
         (work / 'stdout.log').open('wb') as stdout_log,
         (work / 'stderr.log').open('wb') as stderr_log,
@@ -850,10 +852,13 @@ def package_session(data, digest, process=None):
             if process is not None:
                 generation = data / '.running-generation'
                 if exclusive:
-                    generation.write_text(digest, encoding='ascii')
+                    with tempfile.NamedTemporaryFile(dir=data, delete=False) as pending:
+                        pending.write(digest.encode('ascii'))
+                    os.replace(pending.name, generation)
                     fcntl.flock(lock.fileno(), fcntl.LOCK_SH)
                 elif (
-                    not generation.is_file()
+                    generation.is_symlink()
+                    or not generation.is_file()
                     or generation.stat().st_size != 64
                     or generation.read_text(encoding='ascii') != digest
                 ):
@@ -1452,6 +1457,8 @@ def run_service(
         report,
         registry=registry,
         timeout=timeout,
+        sandbox=True,
+        allow_network=os.environ.get('SHIRAZ_WORKER_NETWORK', '1') == '1',
         _service=(component, channel.fileno(), caller_uid, shared),
         _broker_channel=broker_channel,
     )
@@ -1476,6 +1483,8 @@ def run_receiver(
         report,
         registry=registry,
         timeout=timeout,
+        sandbox=True,
+        allow_network=os.environ.get('SHIRAZ_WORKER_NETWORK', '1') == '1',
         _receiver=(component, channel.fileno()),
         _broker_channel=broker_channel,
     )
@@ -1513,6 +1522,8 @@ def run_job(
         report,
         registry=registry,
         timeout=timeout,
+        sandbox=True,
+        allow_network=os.environ.get('SHIRAZ_WORKER_NETWORK', '1') == '1',
         _job=(component, channel.fileno()),
         _broker_channel=broker_channel,
         _job_lifetime_fd=lifetime_fd,
@@ -1851,10 +1862,6 @@ def _sandbox_extra_rw_paths(work, snapshot, env, *, system, package=None):
                     extra_rw.append(str(cache_root / f'org.shiraz.apk.{identity}'))
         except (AttributeError, OSError, ValueError):
             pass
-    elif system == 'Linux':
-        xdg_runtime = env.get('XDG_RUNTIME_DIR')
-        if xdg_runtime and Path(xdg_runtime).is_absolute():
-            extra_rw.append(xdg_runtime)
     return extra_rw
 
 
@@ -2176,7 +2183,56 @@ def run_activity(
         if package_registry is not None
         else nullcontext()
     )
-    with generation, package_session(data, report['apk_sha256'], process_identity) as timestamps:
+    with generation, ExitStack() as lifetime:
+        private = None
+        if sandbox and system == 'Linux':
+            from .linux_app import PrivateLaunch, profile, regular
+
+            expected = ROOT.resolve() / 'build/runs' / report['apk_sha256']
+            if not work.is_relative_to(expected) or work.resolve() != work:
+                raise FormatError('Unsafe launch directory')
+            if data != ROOT.resolve() / 'data/apps' / package:
+                raise FormatError('App data aliases another profile')
+            for entry in (
+                'home',
+                'cache',
+                'tmp',
+                'android-data',
+                'android-data/dalvik-cache',
+                'app_lib',
+            ):
+                if (work / entry).is_symlink():
+                    raise FormatError('Unsafe link in launch directory')
+            for entry in (
+                'stdout.log',
+                'stderr.log',
+                'application.properties',
+                'result.json',
+                '.app_lib.stamp',
+                'sandbox-plan.json',
+            ):
+                path = work / entry
+                if path.exists() or path.is_symlink():
+                    regular(path)
+            private = PrivateLaunch(lifetime, apk, report, native_split, split_report)
+            data = profile(
+                data,
+                private.apk,
+                report['apk_sha256'],
+                private.split,
+                split_report['apk_sha256'] if split_report else None,
+                package_registry is not None,
+            )
+            data.mkdir(parents=True, mode=0o700, exist_ok=True)
+            native_source = private.split or private.apk
+            classpath = str(cp_framework) + ':' + str(private.apk)
+            if has_legacy_http:
+                classpath += ':' + str(legacy_http)
+            if execution_mode == 'jit':
+                execution_options.extend(('-Xcompiler-option', '--no-generate-debug-info'))
+        timestamps = lifetime.enter_context(
+            package_session(data, report['apk_sha256'], process_identity)
+        )
         (work / 'result.json').unlink(missing_ok=True)
         for child in ('cache', 'tmp', 'home', 'android-data/dalvik-cache'):
             (work / child).mkdir(parents=True, exist_ok=True)
@@ -2184,6 +2240,8 @@ def run_activity(
         target_arch = 'x86_64' if native_abi() == 'x86_64' and digitalis is None else 'aarch64'
         cache_marker = work / '.app_lib.stamp'
         expected_stamp = f"{report['apk_sha256']}:{target_arch}"
+        if split_report:
+            expected_stamp += ':' + split_report['apk_sha256']
         reuse_native = (
             os.environ.get('SHIRAZ_CACHE_NATIVE_LIBS') == '1'
             and report['native_abis']
@@ -2213,7 +2271,7 @@ def run_activity(
                 print(f'SHIRAZ_NATIVE_LIBRARIES installed={len(libraries)}', flush=True)
         app_lib.mkdir(parents=True, exist_ok=True)
         metadata = work / 'application.properties'
-        facts = application_metadata(manifest, apk, data)
+        facts = application_metadata(manifest, private.apk if private else apk, data)
         facts['nativeLibraryDir'] = str(app_lib)
         facts['runtime.library.apacheHttpLegacy'] = 'true' if has_legacy_http else 'false'
         facts.update(timestamps)
@@ -2247,7 +2305,7 @@ def run_activity(
             width=width,
             height=height,
             frames=frames,
-            snapshot=snapshot,
+            snapshot=private.capture(snapshot) if private else snapshot,
             log_level=log_level,
             execution_options=execution_options,
             device_profile=device_profile,
@@ -2298,10 +2356,15 @@ def run_activity(
         if sandbox:
             from .sandbox import SandboxPolicy, prepare_sandbox_launch
 
-            ro_paths = [str(ROOT.resolve()), str(apk.resolve().parent)]
-            if live_input := env.get('SHIRAZ_LIVE_INPUT'):
-                ro_paths.append(str(Path(live_input).resolve().parent))
-            extra_rw = _sandbox_extra_rw_paths(work, snapshot, env, system=system, package=package)
+            if private:
+                ro_paths, extra_rw = private.configure(ROOT, HOST, work, env, allow_network)
+            else:
+                ro_paths = [str(ROOT.resolve()), str(apk.resolve())]
+                if live_input := env.get('SHIRAZ_LIVE_INPUT'):
+                    ro_paths.append(str(Path(live_input).resolve()))
+                extra_rw = _sandbox_extra_rw_paths(
+                    work, snapshot, env, system=system, package=package
+                )
             policy = SandboxPolicy(
                 package_name=package,
                 data_dir=str(data.resolve()),
@@ -2309,10 +2372,25 @@ def run_activity(
                 read_only_paths=tuple(dict.fromkeys(ro_paths)),
                 extra_read_write_paths=tuple(dict.fromkeys(extra_rw)),
                 allow_network=allow_network,
+                memory_limit_mb=32768 if private else 2048,
                 allow_jit=execution_mode != 'interpreter'
                 or (darwin and os.environ.get('SHIRAZ_GUEST_LOADER') == '1'),
             )
             sandbox_launch = prepare_sandbox_launch(policy, command, work, system=system)
+            if private:
+                helper = ROOT / 'build/shiraz-sandbox-exec'
+                if not helper.is_file():
+                    raise FormatError(
+                        'Linux sandbox helper missing. Run make build/shiraz-sandbox-exec'
+                    )
+                sandbox_launch.command[:] = [
+                    str(helper),
+                    str(sandbox_launch.plan_path),
+                    '--private-root',
+                    str(private.root),
+                    '--',
+                    *command,
+                ]
             command = sandbox_launch.command
             env.update(sandbox_launch.env_updates)
             print(

@@ -155,7 +155,7 @@ fn default_height() -> u32 {
     DEFAULT_LAUNCH_HEIGHT
 }
 
-fn default_allow_network() -> bool {
+fn enabled() -> bool {
     true
 }
 
@@ -187,9 +187,9 @@ struct LaunchSettingsRaw {
     timeout: Option<i32>,
     #[serde(default)]
     native_code: bool,
-    #[serde(default)]
+    #[serde(default = "enabled")]
     sandbox: bool,
-    #[serde(default = "default_allow_network")]
+    #[serde(default = "enabled")]
     allow_network: bool,
     #[serde(default)]
     embed: Option<EmbedPaths>,
@@ -230,7 +230,7 @@ impl Default for LaunchSettings {
             log_level: LogLevel::Info,
             timeout: None,
             native_code: false,
-            sandbox: false,
+            sandbox: true,
             allow_network: true,
             embed: None,
             frames: None,

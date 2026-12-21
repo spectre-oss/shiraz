@@ -24,5 +24,6 @@ thiserror.workspace = true
 zip.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+shiraz-verify.workspace = true
 ashpd = { version = "0.11.1", default-features = false, features = ["tokio"] }
 tokio.workspace = true

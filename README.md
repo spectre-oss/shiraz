@@ -25,7 +25,7 @@
 [Shiraz](https://www.openstreetmap.org/node/26082452) is an experimental, open-source (**GPL-3.0-only**) Android™ compatibility layer that runs supported Android APKs directly on **Linux** (`x86_64` and `ARM64`), with an active native port for **Apple Silicon macOS**, a CI-verified native **Windows** (`x64` and `ARM64`) foundation, and a long-term goal of supporting **Linux phones**. It executes app bytecode on standalone **ART** and translates Android framework and NDK calls directly to host OS libraries — without booting an Android system image, running a virtual machine, requiring kernel binder or root, or depending on GTK.
 
 > [!WARNING]
-> **Experimental — OS process sandboxing on by default, not a full Android SELinux sandbox.** `shiraz run`, `shiraz install-desktop`, `shiraz daemon`, and Linux AppImages now apply OS-level confinement by default (`--no-sandbox` opt-out; `--no-network`/`--no-internet` to deny sockets): Linux Landlock LSM + `PR_SET_NO_NEW_PRIVS`, macOS Seatbelt SBPL, and Windows Job Objects + Restricted Tokens, alongside Flatpak bubblewrap bundles. This confines writes to the app's own data/cache directories and temp space, but is not Android's full per-UID/SELinux sandbox. **Only run APKs you trust.** When testing unfamiliar APKs, use an isolated environment such as an unprivileged LXC container or a dedicated VM without exposing personal files or sensitive host resources. See [SECURITY.md](SECURITY.md).
+> **Run trusted APKs.** The Linux CLI uses a private filesystem for each app, with Landlock and seccomp enabled by default. It requires unprivileged user and mount namespaces. A host picker passes only the selected document to the app. Use `--no-network` to block direct network access. Display and media services remain available. Shiraz has different security boundaries from Android and from the packaged AppImage, macOS and Windows backends. See [SECURITY.md](SECURITY.md).
 
 ## One runtime, four ways to use it
 
@@ -179,7 +179,7 @@ On Apple Silicon macOS, build the native app shelf with `make launcher-app` — 
   PYTHONPATH=src python3 -m shiraz run /absolute/path/application.apk --no-sandbox
   ```
 
-  Applies Linux Landlock LSM + `PR_SET_NO_NEW_PRIVS` + seccomp-BPF network deny, macOS Seatbelt (`/usr/bin/sandbox-exec`) SBPL profile, or Windows Job Object limits by default.
+  The Linux CLI requires user and mount namespaces, Landlock and seccomp. The standalone build contains its own helper. For development builds, `make build` includes the helper and requires Cargo. The other platforms use their native confinement backends.
 
 - **Block direct internet access in a packaged Linux AppImage (`--no-internet`):**
 

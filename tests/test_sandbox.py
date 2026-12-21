@@ -59,6 +59,12 @@ class SandboxPolicyTest(unittest.TestCase):
         self.assertTrue(plan['no_new_privs'])
         self.assertTrue(plan['seccomp_deny_network'])
         self.assertIn('/opt/shiraz/runtime', plan['read_only_paths'])
+        paths = set(plan['read_only_paths']) | set(plan['read_write_paths'])
+        self.assertTrue(
+            paths.isdisjoint(
+                {'/', '/usr', '/home', '/run', '/dev', '/dev/shm', '/etc', '/proc', '/sys', '/tmp'}
+            )
+        )
         self.assertIn('/tmp/shiraz/data/org.shiraz.sample', plan['read_write_paths'])
         self.assertEqual(plan['rlimit_as_bytes'], 1024 * 1024 * 1024)
         self.assertEqual(plan['rlimit_nproc'], 16)
@@ -218,13 +224,7 @@ class SandboxPolicyTest(unittest.TestCase):
                 allow_network=False,
             )
             launch = prepare_sandbox_launch(policy, [sys.executable, '-c', 'pass'], work_dir)
-            # Strip '/tmp' from read_write_paths so outside_dir under /tmp is strictly blocked.
-            plan_data = sandbox_plan(policy, system='Linux')
-            plan_data['read_write_paths'] = [str(data_dir), str(cache_dir)]
-            launch.plan_path.write_text(
-                __import__('json').dumps(plan_data, indent=2) + '\n', encoding='utf-8'
-            )
-
+            # Keep the normal policy. A neighboring temp directory must stay inaccessible.
             probe = (
                 'import errno, socket, sys\n'
                 'from pathlib import Path\n'

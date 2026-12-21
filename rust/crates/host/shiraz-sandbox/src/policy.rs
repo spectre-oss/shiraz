@@ -12,19 +12,55 @@ use crate::error::{Result, SandboxError};
 use crate::linux_namespaces::LinuxNamespaceConfig;
 use crate::win32_job::build_windows_sandbox_config;
 
-const LINUX_BASE_READ_ONLY: [&str; 10] = [
-    "/usr",
+// Loader, locale, font and display resources. Never grant whole host trees
+// such as /etc, /dev or /proc, including to a network-enabled guest.
+const LINUX_BASE_READ_ONLY: &[&str] = &[
     "/lib",
     "/lib64",
-    "/bin",
-    "/etc",
-    "/etc/ssl",
+    "/usr/lib",
+    "/usr/lib64",
+    "/usr/share/zoneinfo",
+    "/usr/share/locale",
+    "/usr/share/drirc.d",
+    "/usr/share/libdrm",
+    "/usr/share/glvnd",
+    "/usr/share/vulkan/icd.d",
+    "/usr/share/vulkan/implicit_layer.d",
+    "/usr/share/fonts",
+    "/usr/share/fontconfig",
+    "/usr/share/X11/xkb",
+    "/usr/share/alsa",
+    "/usr/share/pipewire",
+    "/etc/ld.so.cache",
+    "/etc/nsswitch.conf",
+    "/etc/hosts",
+    "/etc/resolv.conf",
+    "/etc/services",
+    "/etc/localtime",
+    "/etc/ssl/certs",
+    "/etc/pki/tls/certs",
+    "/etc/ca-certificates",
     "/etc/fonts",
-    "/proc",
-    "/sys",
-    "/dev",
+    "/etc/drirc",
+    "/etc/vulkan/icd.d",
+    "/etc/alsa",
+    "/etc/pipewire",
+    "/proc/self",
+    "/proc/cpuinfo",
+    "/proc/meminfo",
+    "/proc/stat",
+    "/proc/uptime",
+    "/proc/version",
+    "/proc/sys/kernel/osrelease",
+    "/proc/sys/kernel/random/boot_id",
+    "/proc/sys/vm/overcommit_memory",
+    "/sys/dev/char",
+    "/sys/class/drm",
+    "/sys/bus/pci",
+    "/sys/devices/system/cpu",
+    "/dev/random",
+    "/dev/urandom",
 ];
-
 const NIX_RO_CANDIDATES: [&str; 3] = ["/nix/store", "/run/opengl-driver", "/run/current-system"];
 
 /// Deduplicates strings while preserving first-seen insertion order.
@@ -208,9 +244,8 @@ pub fn build_linux_landlock_policy_with(
     rw.push(policy.data_dir.clone());
     rw.push(policy.cache_dir.clone());
     rw.extend(policy.extra_read_write_paths.iter().cloned());
-    // Guest temporary files belong in the per-app cache. A global /tmp grant
-    // also exposes downloads, user profiles and other applications' workspaces.
-    rw.push("/dev/shm".to_owned());
+    // Guest temporary files belong in the per-app cache. The helper supplies
+    // a private /dev/shm after detaching the host filesystem.
 
     LinuxSandboxPlan {
         backend: "landlock-seccomp".to_owned(),
@@ -266,7 +301,8 @@ pub fn prepare_sandbox_launch(
     let plan_path = work_dir.join("sandbox-plan.json");
     let mut plan_json = json_ensure_ascii(&serde_json::to_string_pretty(&plan)?);
     plan_json.push('\n');
-    std::fs::write(&plan_path, plan_json.as_bytes())?;
+    shiraz_platform::lock::atomic_write_file(&plan_path, plan_json.as_bytes(), 0o600, false)
+        .map_err(|e| SandboxError::InvalidArgument(e.to_string()))?;
 
     let mut env_updates = BTreeMap::new();
     env_updates.insert(

@@ -21,7 +21,13 @@ final class StrictFixture {
         StrictMode.ThreadPolicy original = StrictMode.getThreadPolicy();
         StrictMode.VmPolicy originalVm = StrictMode.getVmPolicy();
         try {
-            try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); Socket socket = new Socket()) {
+            if ("0".equals(System.getenv("SHIRAZ_SANDBOX_NETWORK"))) {
+                try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+                    throw new AssertionError("Offline sandbox allowed a loopback socket");
+                } catch (SocketException expected) {
+                    if (!expected.getMessage().contains("ENETUNREACH")) throw expected;
+                }
+            } else try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); Socket socket = new Socket()) {
                 try { socket.connect(listener.getLocalSocketAddress(), 1000); throw new AssertionError("Main-thread network default missing"); }
                 catch (NetworkOnMainThreadException expected) { }
             }

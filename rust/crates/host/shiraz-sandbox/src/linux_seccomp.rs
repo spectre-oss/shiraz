@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Linux seccomp-BPF `--no-network` filter blocking non-`AF_UNIX` sockets and `io_uring_*`.
+//! Linux seccomp-BPF network and private filesystem process restrictions.
 
 use crate::error::Result;
 
@@ -60,9 +60,16 @@ const fn bpf_jump(code: u16, k: u32, jt: u8, jf: u8) -> SockFilter {
 /// allows `socket`/`socketpair` only for `AF_UNIX` (returning `ENETUNREACH` otherwise),
 /// and preserves all inherited file descriptors untouched.
 pub fn build_no_network_bpf(arch: SeccompArch) -> Vec<SockFilter> {
-    let (audit_arch, nr_socket, nr_socketpair, reject_x32) = match arch {
-        SeccompArch::X86_64 => (AUDIT_ARCH_X86_64, 41u32, 53u32, true),
-        SeccompArch::Aarch64 => (AUDIT_ARCH_AARCH64, 198u32, 199u32, false),
+    let mut insns = build_filter_prefix(arch);
+    deny_network(&mut insns, arch);
+    insns.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+    insns
+}
+
+fn build_filter_prefix(arch: SeccompArch) -> Vec<SockFilter> {
+    let (audit_arch, reject_x32) = match arch {
+        SeccompArch::X86_64 => (AUDIT_ARCH_X86_64, true),
+        SeccompArch::Aarch64 => (AUDIT_ARCH_AARCH64, false),
     };
     let nr_io_uring = [425u32, 426u32, 427u32];
 
@@ -84,6 +91,14 @@ pub fn build_no_network_bpf(arch: SeccompArch) -> Vec<SockFilter> {
         insns.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM_VAL));
     }
 
+    insns
+}
+
+fn deny_network(insns: &mut Vec<SockFilter>, arch: SeccompArch) {
+    let (nr_socket, nr_socketpair) = match arch {
+        SeccompArch::X86_64 => (41u32, 53u32),
+        SeccompArch::Aarch64 => (198u32, 199u32),
+    };
     insns.push(bpf_jump(BPF_JMP | BPF_JEQ | BPF_K, nr_socket, 1, 0));
     insns.push(bpf_jump(BPF_JMP | BPF_JEQ | BPF_K, nr_socketpair, 0, 3));
     // seccomp_data.args[0] (domain, little-endian low 32-bit word) at offset 16
@@ -93,10 +108,7 @@ pub fn build_no_network_bpf(arch: SeccompArch) -> Vec<SockFilter> {
         BPF_RET | BPF_K,
         SECCOMP_RET_ERRNO | ENETUNREACH_VAL,
     ));
-    insns.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
-    insns
 }
-
 /// Installs the `--no-network` seccomp-BPF filter on the current Linux thread/process.
 pub fn apply_linux_seccomp_no_network() -> Result<()> {
     #[cfg(all(
@@ -138,12 +150,20 @@ mod linux_impl {
     }
 
     pub(super) fn apply() -> Result<()> {
+        install(false, true)
+    }
+
+    pub(super) fn install(private: bool, offline: bool) -> Result<()> {
         #[cfg(target_arch = "x86_64")]
         let arch = SeccompArch::X86_64;
         #[cfg(target_arch = "aarch64")]
         let arch = SeccompArch::Aarch64;
 
-        let filters = build_no_network_bpf(arch);
+        let filters = if private {
+            super::private_filter(arch, offline)
+        } else {
+            build_no_network_bpf(arch)
+        };
         let len = u16::try_from(filters.len()).map_err(|_| SandboxError::Seccomp {
             errno: libc::EINVAL,
             message: "BPF filter exceeds u16 length".to_owned(),
@@ -177,4 +197,99 @@ mod linux_impl {
         }
         Ok(())
     }
+}
+
+/// Install this even for online apps. The filesystem is already fixed at
+/// this point. Only regular process/thread creation is needed by ART.
+#[cfg(target_os = "linux")]
+pub fn apply_private_seccomp(offline: bool) -> Result<()> {
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    {
+        linux_impl::install(true, offline)
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        let _ = offline;
+        Err(crate::error::SandboxError::Seccomp {
+            errno: libc::ENOSYS,
+            message: "Unsupported private sandbox architecture".into(),
+        })
+    }
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn private_filter(arch: SeccompArch, offline: bool) -> Vec<SockFilter> {
+    let mut rules = build_filter_prefix(arch);
+    // Keep host file descriptors, mounts and other processes out of reach.
+    for nr in [
+        libc::SYS_ptrace,
+        libc::SYS_process_vm_readv,
+        libc::SYS_process_vm_writev,
+        libc::SYS_pidfd_getfd,
+        libc::SYS_process_madvise,
+        libc::SYS_kcmp,
+        libc::SYS_bpf,
+        libc::SYS_perf_event_open,
+        libc::SYS_userfaultfd,
+        libc::SYS_mount,
+        libc::SYS_umount2,
+        libc::SYS_pivot_root,
+        libc::SYS_chroot,
+        libc::SYS_open_tree,
+        libc::SYS_move_mount,
+        libc::SYS_mount_setattr,
+        libc::SYS_fsopen,
+        libc::SYS_fsconfig,
+        libc::SYS_fsmount,
+        libc::SYS_fspick,
+        libc::SYS_open_by_handle_at,
+        libc::SYS_name_to_handle_at,
+        libc::SYS_setns,
+        libc::SYS_unshare,
+        libc::SYS_keyctl,
+        libc::SYS_add_key,
+        libc::SYS_request_key,
+        libc::SYS_fanotify_init,
+    ] {
+        rules.push(bpf_jump(BPF_JMP | BPF_JEQ | BPF_K, nr as u32, 0, 1));
+        rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM_VAL));
+    }
+    // clone3 takes an opaque struct pointer. Ask libc to fall back to
+    // clone so the kernel filter can distinguish threads from namespaces.
+    rules.push(bpf_jump(
+        BPF_JMP | BPF_JEQ | BPF_K,
+        libc::SYS_clone3 as u32,
+        0,
+        1,
+    ));
+    rules.push(bpf_stmt(
+        BPF_RET | BPF_K,
+        SECCOMP_RET_ERRNO | libc::ENOSYS as u32,
+    ));
+    let ns_flags = libc::CLONE_NEWUSER
+        | libc::CLONE_NEWNS
+        | libc::CLONE_NEWIPC
+        | libc::CLONE_NEWNET
+        | libc::CLONE_NEWPID
+        | libc::CLONE_NEWUTS
+        | libc::CLONE_NEWCGROUP;
+    const BPF_JSET: u16 = 0x40;
+    rules.push(bpf_jump(
+        BPF_JMP | BPF_JEQ | BPF_K,
+        libc::SYS_clone as u32,
+        0,
+        4,
+    ));
+    rules.push(bpf_stmt(BPF_LD | BPF_W | BPF_ABS, 16));
+    rules.push(bpf_jump(BPF_JMP | BPF_JSET | BPF_K, ns_flags as u32, 0, 1));
+    rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM_VAL));
+    rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+    if offline {
+        deny_network(&mut rules, arch);
+    }
+    rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+    rules
 }

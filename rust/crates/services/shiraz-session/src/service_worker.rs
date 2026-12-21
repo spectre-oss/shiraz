@@ -8,6 +8,8 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use shiraz_apk::inspect_apk_path_with_env;
@@ -33,9 +35,8 @@ fn parse_fd(raw: &str, msg: &str) -> Result<RawFd> {
     Ok(fd)
 }
 
-fn env_flag(env: &BTreeMap<String, String>, key: &str) -> bool {
-    env.get(key)
-        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+fn worker_network(env: &BTreeMap<String, String>) -> bool {
+    env.get("SHIRAZ_WORKER_NETWORK").is_none_or(|v| v == "1")
 }
 
 fn random_hex_16() -> BrokerResult<String> {
@@ -115,7 +116,7 @@ pub fn run_service_worker(
         ));
     }
     let uid = reg.identity(package)?.uid;
-    let sandbox = env_flag(&env, "SHIRAZ_WORKER_SANDBOX");
+    let allow_network = worker_network(&env);
 
     Ok(run_service(ServiceRunOptions {
         root: paths.root.clone(),
@@ -131,8 +132,8 @@ pub fn run_service_worker(
         broker_fd: Some(broker_fd),
         timeout: None,
         package_uid: Some(uid),
-        sandbox,
-        allow_network: true,
+        sandbox: true,
+        allow_network,
         environ: Some(env),
         echo_logs_to_stdio: true,
     })?)
@@ -171,7 +172,7 @@ pub fn run_receiver_worker(
         ));
     }
     let uid = reg.identity(package)?.uid;
-    let sandbox = env_flag(&env, "SHIRAZ_WORKER_SANDBOX");
+    let allow_network = worker_network(&env);
 
     Ok(run_receiver(ReceiverRunOptions {
         root: paths.root.clone(),
@@ -185,8 +186,8 @@ pub fn run_receiver_worker(
         broker_fd: Some(broker_fd),
         timeout: None,
         package_uid: Some(uid),
-        sandbox,
-        allow_network: true,
+        sandbox: true,
+        allow_network,
         environ: Some(env),
         echo_logs_to_stdio: true,
     })?)
@@ -242,7 +243,7 @@ pub fn run_job_worker(
             "Registered job APK identity changed".to_owned(),
         ));
     }
-    let sandbox = env_flag(&env, "SHIRAZ_WORKER_SANDBOX");
+    let allow_network = worker_network(&env);
 
     Ok(run_job(JobRunOptions {
         root: paths.root.clone(),
@@ -257,8 +258,8 @@ pub fn run_job_worker(
         lifetime_fd,
         timeout: None,
         package_uid: Some(identity.uid),
-        sandbox,
-        allow_network: true,
+        sandbox: true,
+        allow_network,
         environ: Some(env),
         echo_logs_to_stdio: true,
     })?)
@@ -271,6 +272,7 @@ pub struct RustWorkerSpawner {
     pub env: BTreeMap<String, String>,
     pub work_base: PathBuf,
     pub cli_bin: Option<PathBuf>,
+    pub(crate) offline: Arc<AtomicBool>,
 }
 
 impl RustWorkerSpawner {
@@ -287,6 +289,7 @@ impl RustWorkerSpawner {
             env,
             work_base,
             cli_bin: None,
+            offline: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -535,6 +538,9 @@ impl WorkerSpawner for RustWorkerSpawner {
             if root.join("VERSION").is_file() && !self.env.contains_key("SHIRAZ_HOME") {
                 cmd.env("SHIRAZ_HOME", root);
             }
+        }
+        if self.offline.load(Ordering::Acquire) {
+            cmd.env("SHIRAZ_WORKER_NETWORK", "0");
         }
         cmd.env_remove("SHIRAZ_BROKER_FD");
         cmd.env_remove("SHIRAZ_LAUNCHER_APPS");

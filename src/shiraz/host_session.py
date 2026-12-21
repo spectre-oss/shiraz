@@ -15,6 +15,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .apk import FormatError, inspect_apk
+from .broker_wire import ipc_pair
 from .launch_settings import normalize_settings
 from .package_registry import PackageRegistry
 from .process_control import ProcessControl
@@ -141,13 +142,20 @@ class HostSession:
             ):
                 raise PermissionError('Activity caller launch identity changed')
             requester = dict(package=identity.package, launch_id=self.launch_ids[source[0]])
-            # Only runtime presentation/code settings propagate. Startup snapshots,
+            # Preserve network restrictions and isolate every new app. Startup snapshots,
             # frame limits and embedding channels belong to the original activity.
             settings = {
                 key: self.launch_settings[source[0]][key]
-                for key in ('width', 'height', 'log_level', 'native_code', 'device_profile')
+                for key in (
+                    'width',
+                    'height',
+                    'log_level',
+                    'native_code',
+                    'device_profile',
+                    'allow_network',
+                )
             }
-        caller, worker = socket.socketpair()
+        caller, worker = ipc_pair()
         try:
             self.start(
                 target['package'],

@@ -169,6 +169,7 @@ fn run_inner(
             .map(PathBuf::from)
             .unwrap_or_else(|| root.clone());
         let private = base.join("store").join(format!("{scope:x}"));
+        env.insert("SHIRAZ_STORE_PROFILE".into(), "1".into());
         env.insert(
             "SHIRAZ_DATA_ROOT".into(),
             private.to_string_lossy().into_owned(),

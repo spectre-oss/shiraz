@@ -3008,6 +3008,7 @@ dependencies = [
  "shiraz-platform",
  "shiraz-sandbox",
  "shiraz-types",
+ "shiraz-verify",
  "shiraz-wire",
  "tempfile",
  "thiserror 2.0.21",

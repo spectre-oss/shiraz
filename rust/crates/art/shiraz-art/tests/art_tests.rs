@@ -1311,7 +1311,12 @@ fn test_isolated_service_allowed_and_isolated_data_sandbox_enforced() {
     fs::write(
         &sandbox_exec,
         format!(
-            "#!/bin/sh\nset -e\ncp \"$1\" {:?}\nshift\nexec \"$@\"\n",
+            "#!/bin/sh\nset -e\ncp \"$1\" {:?}\nshift\n\
+             if [ \"$1\" = --private-root ]; then\n\
+               test -d \"$2\"; shift 2\n\
+               while [ \"${{1#--pass-fd=}}\" != \"$1\" ]; do shift; done\n\
+             fi\n\
+             test \"$1\" = --; shift\nexec \"$@\"\n",
             policy_dump
         ),
     )

@@ -60,7 +60,17 @@ fn linux_plan_and_nix_store_auto_allow() {
     assert_eq!(with_nix.backend, "landlock-seccomp");
     assert!(with_nix.no_new_privs);
     assert!(with_nix.read_write_paths.contains(&policy.cache_dir));
-    assert!(!with_nix.read_write_paths.iter().any(|p| p == "/tmp"));
+    for global in [
+        "/", "/dev", "/dev/shm", "/tmp", "/home", "/usr", "/proc", "/sys", "/etc", "/run",
+    ] {
+        assert!(
+            !with_nix
+                .read_write_paths
+                .iter()
+                .chain(&with_nix.read_only_paths)
+                .any(|p| p == global)
+        );
+    }
     assert!(with_nix.seccomp_deny_network);
     assert_eq!(with_nix.rlimit_as_bytes, 1024 * 1024 * 1024);
     assert_eq!(with_nix.rlimit_nproc, 16);

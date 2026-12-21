@@ -2,7 +2,7 @@
 //! Linux pre-exec sandbox helper replacing Python `sandbox_exec.py`.
 //!
 //! Usage:
-//!     shiraz-sandbox-exec <plan.json> -- <command...>
+//!     shiraz-sandbox-exec <plan.json> [--private-root <dir> [--pass-fd=N ...]] -- <command...>
 
 #![forbid(unsafe_code)]
 
@@ -11,8 +11,35 @@ use std::process::{Command, ExitCode};
 
 use shiraz_sandbox::policy::LinuxExecPlan;
 
+#[cfg(target_os = "linux")]
+mod private_root;
+
 fn run() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
+    #[cfg(target_os = "linux")]
+    let mut args = args;
+    #[cfg(target_os = "linux")]
+    let mut pass_fds = Vec::new();
+    #[cfg(target_os = "linux")]
+    let root = if args.len() >= 6 && args[2] == "--private-root" {
+        args.remove(2);
+        let dir = std::path::PathBuf::from(args.remove(2));
+        while let Some(fd) = args
+            .get(2)
+            .and_then(|a| a.to_str())
+            .and_then(|s| s.strip_prefix("--pass-fd="))
+        {
+            let Ok(fd @ 3..) = fd.parse::<i32>() else {
+                eprintln!("shiraz sandbox: invalid pass-fd");
+                return ExitCode::from(2);
+            };
+            pass_fds.push(fd);
+            args.remove(2);
+        }
+        Some(dir)
+    } else {
+        None
+    };
     if args.len() < 4 || args[2] != OsStr::new("--") || args[1].is_empty() || args[3].is_empty() {
         eprintln!("usage: shiraz-sandbox-exec <plan.json> -- <command...>");
         return ExitCode::from(2);
@@ -44,8 +71,11 @@ fn run() -> ExitCode {
         use shiraz_sandbox::linux_seccomp::apply_linux_seccomp_no_network;
         use shiraz_sandbox::rlimits::apply_linux_rlimits;
 
-        let allow_fallback =
-            std::env::var_os("SHIRAZ_SANDBOX_ALLOW_FALLBACK").as_deref() == Some(OsStr::new("1"));
+        let mut plan = plan;
+        let private = root.is_some();
+        let allow_fallback = root.is_none()
+            && std::env::var_os("SHIRAZ_SANDBOX_ALLOW_FALLBACK").as_deref()
+                == Some(OsStr::new("1"));
 
         let ns_cfg = plan.namespaces.clone().or_else(|| {
             if std::env::var_os("SHIRAZ_SANDBOX_NAMESPACES").as_deref() == Some(OsStr::new("1")) {
@@ -59,7 +89,12 @@ fn run() -> ExitCode {
                 None
             }
         });
-        if let Some(ref cfg) = ns_cfg
+        if let Some(dir) = root {
+            if let Err(err) = private_root::enter(&dir, &mut plan, &pass_fds) {
+                eprintln!("shiraz sandbox: private filesystem unavailable ({err})");
+                return ExitCode::from(126);
+            }
+        } else if let Some(ref cfg) = ns_cfg
             && let Err(err) = apply_linux_namespaces(cfg)
         {
             if allow_fallback {
@@ -90,14 +125,18 @@ fn run() -> ExitCode {
             }
         }
 
-        if plan.seccomp_deny_network
-            && let Err(err) = apply_linux_seccomp_no_network()
-        {
-            eprintln!("shiraz sandbox: seccomp network deny failed ({err})");
+        let filter = if private {
+            shiraz_sandbox::linux_seccomp::apply_private_seccomp(plan.seccomp_deny_network)
+        } else if plan.seccomp_deny_network {
+            apply_linux_seccomp_no_network()
+        } else {
+            Ok(())
+        };
+        if let Err(err) = filter {
+            eprintln!("shiraz sandbox: seccomp failed ({err})");
             return ExitCode::from(126);
         }
     }
-
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

@@ -153,7 +153,7 @@ fn test_launch_settings_parity() {
     assert_eq!(d.height, 640);
     assert_eq!(d.log_level, LogLevel::Info);
     assert!(!d.native_code);
-    assert!(!d.sandbox);
+    assert!(d.sandbox);
     assert!(d.allow_network);
 
     let ok = normalize_settings(Some(&json!({"sandbox": true, "allow_network": false}))).unwrap();
@@ -223,7 +223,12 @@ fn test_launch_settings_parity() {
     let _: LaunchSettings = LaunchSettings::from_json_str("{}").unwrap();
     // Direct serde::Deserialize enforces .validate()
     assert!(serde_json::from_str::<LaunchSettings>(r#"{"width":0}"#).is_err());
-    assert!(serde_json::from_str::<LaunchSettings>(r#"{"allow_network":false}"#).is_err());
+    let offline = serde_json::from_str::<LaunchSettings>(r#"{"allow_network":false}"#).unwrap();
+    assert!(offline.sandbox && !offline.allow_network);
+    assert!(
+        serde_json::from_str::<LaunchSettings>(r#"{"sandbox":false,"allow_network":false}"#)
+            .is_err()
+    );
     assert!(serde_json::from_str::<LaunchSettings>(r#"{"snapshot":"relative"}"#).is_err());
 }
 

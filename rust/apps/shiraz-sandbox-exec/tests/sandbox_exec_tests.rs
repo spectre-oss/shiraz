@@ -12,6 +12,9 @@ use std::process::Command;
 use shiraz_sandbox::linux_landlock::landlock_abi_version;
 use shiraz_sandbox::linux_namespaces::probe_user_namespaces;
 
+// Tests that temporarily clear CLOEXEC must not race other private launches.
+static INHERITANCE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn bin_path() -> &'static str {
     env!("CARGO_BIN_EXE_shiraz-sandbox-exec")
 }
@@ -65,6 +68,7 @@ fn exit_codes_2_126_127() {
 
 #[test]
 fn live_landlock_seccomp_and_inherited_fd_preservation() {
+    let _guard = INHERITANCE.lock().unwrap();
     if !cfg!(target_os = "linux") || landlock_abi_version() <= 0 {
         return;
     }
@@ -320,4 +324,112 @@ fn linux_namespaces_env_isolation_and_net_isolation() {
     assert_ne!(get_explicit("user"), parent_user.to_string_lossy());
     assert_ne!(get_explicit("net"), parent_net.to_string_lossy());
     assert_eq!(get_explicit("ifaces"), "lo,");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn private_root_hides_siblings_guards_fds_and_rejects_broad_grants() {
+    use std::os::unix::fs::symlink;
+    let _guard = INHERITANCE.lock().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("root");
+    let own = base.join("app");
+    let neighbor = base.join("other");
+    let apk = neighbor.join("chosen.apk");
+    let secret = neighbor.join("unselected");
+    let policy = base.join("plan.json");
+    for dir in [&root, &own, &neighbor] {
+        fs::create_dir(dir).unwrap();
+    }
+    fs::write(&apk, "readonly\n").unwrap();
+    fs::write(&secret, "private").unwrap();
+    symlink(&secret, own.join("link")).unwrap();
+    symlink(&neighbor, base.join("alias")).unwrap();
+    let mut plan = serde_json::json!({
+        "read_only_paths": ["/usr/bin/bash", "/usr/lib", "/usr/lib64", "/lib", "/lib64",
+            "/etc/ld.so.cache", "/proc/self", "/dev/null", apk],
+        "read_write_paths": [own],
+        "no_new_privs": true,
+        "seccomp_deny_network": true,
+    });
+    let shell = r#"
+        set -eu
+        test ! -e "$1" && test ! -e "$2" && test ! -e link || exit 23
+        test ! -e /proc/1/maps && test ! -e /proc/sys/kernel/hostname || exit 24
+        read -r entry < /etc/passwd
+        [[ "$entry" == android:* ]]
+        read -r entry < "$3"
+        test "$entry" = readonly
+        if echo wrong > "$3"; then exit 25; fi
+        if echo wrong > link; then exit 26; fi
+        echo created > written
+        echo temporary > /dev/shm/shiraz-private
+        while read -r key value; do
+            case "$key" in
+                CapEff:) test "$value" = 0000000000000000 ;;
+                NoNewPrivs:) test "$value" = 1 ;;
+            esac
+        done < /proc/self/status
+    "#;
+    let launch = |policy_json: &serde_json::Value, fds: &[String]| {
+        fs::write(&policy, policy_json.to_string()).unwrap();
+        Command::new(bin_path())
+            .current_dir(&own)
+            .env_clear()
+            .env("SHIRAZ_SANDBOX_ALLOW_FALLBACK", "1")
+            .arg(&policy)
+            .arg("--private-root")
+            .arg(&root)
+            .args(fds)
+            .args([
+                "--",
+                "/usr/bin/bash",
+                "--noprofile",
+                "--norc",
+                "-c",
+                shell,
+                "test",
+            ])
+            .args([&secret, &policy, &apk])
+            .output()
+            .unwrap()
+    };
+    for bad in [
+        base.join("alias"),
+        std::path::PathBuf::from("/tmp"),
+        neighbor.clone(),
+    ] {
+        let mut invalid = plan.clone();
+        invalid["read_write_paths"] = serde_json::json!([bad]);
+        let out = launch(&invalid, &[]);
+        assert_eq!(out.status.code(), Some(126));
+    }
+    let (_, fd) = UnixStream::pair().unwrap();
+    rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::empty()).unwrap();
+    let reject = launch(&plan, &[]);
+    assert_eq!(reject.status.code(), Some(126));
+    assert!(String::from_utf8_lossy(&reject.stderr).contains("inherited descriptor"));
+    let pass = [format!("--pass-fd={}", fd.as_raw_fd())];
+    if !probe_user_namespaces() || landlock_abi_version() == 0 {
+        assert_eq!(launch(&plan, &pass).status.code(), Some(126));
+        return;
+    }
+    for offline in [true, false] {
+        plan["seccomp_deny_network"] = serde_json::Value::Bool(offline);
+        let out = launch(&plan, &pass);
+        assert!(
+            out.status.success(),
+            "private exec failed {:?}: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            fs::read_to_string(own.join("written")).unwrap(),
+            "created\n"
+        );
+        assert_eq!(fs::read_to_string(&apk).unwrap(), "readonly\n");
+        assert_eq!(fs::read_to_string(&secret).unwrap(), "private");
+        assert!(root.read_dir().unwrap().next().is_none());
+    }
 }

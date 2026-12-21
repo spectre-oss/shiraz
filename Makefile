@@ -2031,6 +2031,16 @@ pending-intent-snapshot-smoke: macos-framework
 
 CARGO ?= cargo
 RUST_MANIFEST ?= rust/Cargo.toml
+
+# The Python development launcher uses the same fail-closed Linux helper
+# as the standalone CLI, including its private mount namespace.
+ifeq ($(shell uname -s),Linux)
+build: build/shiraz-sandbox-exec
+build/shiraz-sandbox-exec: $(shell rg --files rust/apps/shiraz-sandbox-exec rust/crates/host/shiraz-sandbox rust/crates/host/shiraz-platform rust/crates/core/shiraz-types) rust/Cargo.toml rust/Cargo.lock
+	@mkdir -p build
+	$(CARGO) build --manifest-path $(RUST_MANIFEST) --locked -p shiraz-sandbox-exec --target-dir "$(RUST_STANDALONE_DIR)"
+	install -m 755 "$(RUST_STANDALONE_DIR)/debug/shiraz-sandbox-exec" $@
+endif
 RUST_NDK_LIBS := -p shiraz-binder -p shiraz-elf-loader -p shiraz-icu -p shiraz-media -p shiraz-window
 RUST_NDK_PACKAGES := -p shiraz-ndk $(RUST_NDK_LIBS)
 

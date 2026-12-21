@@ -22,6 +22,7 @@ public final class StyledAttributesFixture {
   check(arrays.getTextArray(R.array.typed_empty_choices).length==0,"Empty array");
   Configuration saved=new Configuration(arrays.getConfiguration());
   try {
+   Configuration english=new Configuration(saved);english.setLocale(Locale.ENGLISH);arrays.updateConfiguration(english,null);
    check("1 track".equals(arrays.getQuantityString(R.plurals.typed_tracks,1,1))&&"0 tracks".equals(arrays.getQuantityString(R.plurals.typed_tracks,0,0)),"English one and other");
    Configuration french=new Configuration(saved);french.setLocale(Locale.FRENCH);arrays.updateConfiguration(french,null);
    check("0 track".equals(arrays.getQuantityString(R.plurals.typed_tracks,0,0)),"French zero uses one");

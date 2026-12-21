@@ -21,7 +21,9 @@ final class PreferencesFixture {
         preferences = context.getSharedPreferences("fixture.preferences", Context.MODE_PRIVATE);
         if (preferences != context.getApplicationContext().getSharedPreferences("fixture.preferences", 0)
                 || preferences != context.getSharedPreferences("fixture.preferences", 0)) throw new AssertionError("Preference cache identity");
-        try { context.getSharedPreferences("fixture.preferences", 4); throw new AssertionError("Multiprocess supported"); }
+        if (context.getSharedPreferences("fixture.preferences", Context.MODE_MULTI_PROCESS) != preferences)
+            throw new AssertionError("Reload must retain preference cache identity");
+        try { context.getSharedPreferences("fixture.preferences", Context.MODE_WORLD_READABLE); throw new AssertionError("World-readable preferences accepted"); }
         catch (UnsupportedOperationException expected) { }
         if (!preferences.edit().clear().commit()) throw new AssertionError("Clear failed");
         Set<String> set = new HashSet<String>(Arrays.asList("one", "two"));

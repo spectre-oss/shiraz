@@ -19,6 +19,7 @@ public final class FixtureApplication extends Application {
     static boolean created;
     @Override public void onCreate() {
         super.onCreate();
+        PrivateFilesFixture.check(this);
         PermissionFixture.check(this);
         BuildFixture.check(Build.VERSION.INCREMENTAL);
         if (!initialPrimary.equals(android.os.Environment.getExternalStorageDirectory())) throw new AssertionError("Storage before Application class initialization");
@@ -52,7 +53,15 @@ public final class FixtureApplication extends Application {
         if (!own) throw new AssertionError("Loaded application process info");
         System.out.println("SHIRAZ_FIXTURE_PROCESS_OK");
         String requestedLocale = System.getenv("SHIRAZ_FIXTURE_LOCALE");
-        if (requestedLocale != null) java.util.Locale.setDefault(java.util.Locale.forLanguageTag(requestedLocale));
+        if (requestedLocale != null) {
+            java.util.Locale locale = java.util.Locale.forLanguageTag(requestedLocale);
+            java.util.Locale.setDefault(locale);
+            // The application resources already exist at onCreate. A Java
+            // default locale alone does not update Android's resource table.
+            android.content.res.Configuration config = new android.content.res.Configuration(getResources().getConfiguration());
+            config.setLocale(locale);
+            getResources().updateConfiguration(config, getResources().getDisplayMetrics());
+        }
         PackageManager packages = getPackageManager();
         try {
             PackageInfo info = packages.getPackageInfo(getPackageName(), 0);
@@ -70,8 +79,11 @@ public final class FixtureApplication extends Application {
             if (!"Shiraz activity fixture – café".contentEquals(packages.getApplicationLabel(applicationInfo))) throw new AssertionError("UTF-8 application label");
             try { packages.getPackageInfo("org.shiraz.fixture.absent", 0); throw new AssertionError("Unknown package accepted"); }
             catch (PackageManager.NameNotFoundException expected) { }
-            try { packages.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES); throw new AssertionError("Unsupported signature query accepted"); }
-            catch (UnsupportedOperationException expected) { }
+            PackageInfo legacy = packages.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+            PackageInfo modern = packages.getPackageInfo(getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+            if (legacy.signatures == null || modern.signingInfo == null ||
+                    !java.util.Arrays.equals(legacy.signatures, modern.signingInfo.getApkContentsSigners()))
+                throw new AssertionError("Legacy and current APK signer identities differ");
             PackageInfo wide = new PackageInfo();
             wide.setLongVersionCode(0x2ffffffffL);
             if (wide.versionCode != -1 || wide.getLongVersionCode() != 0x2ffffffffL) throw new AssertionError("Wide package version");

@@ -15,7 +15,7 @@ class LaunchSettingsTests(unittest.TestCase):
     def test_defaults_and_invalid_settings(self):
         defaults = normalize_settings()
         self.assertFalse(defaults['native_code'])
-        self.assertFalse(defaults['sandbox'])
+        self.assertTrue(defaults['sandbox'])
         self.assertTrue(defaults['allow_network'])
         self.assertTrue(normalize_settings({'sandbox': True, 'allow_network': False})['sandbox'])
         for settings in (

@@ -196,7 +196,7 @@ pub fn package_session(
     let process_lock = if let Some(proc_name) = process {
         let generation = data.join(".running-generation");
         if exclusive {
-            std::fs::write(&generation, digest.as_bytes())?;
+            atomic_write_file(&generation, digest.as_bytes(), 0o600, false)?;
             session_lock.relock(LockMode::Shared, true)?;
         } else {
             let valid_gen = std::fs::symlink_metadata(&generation)

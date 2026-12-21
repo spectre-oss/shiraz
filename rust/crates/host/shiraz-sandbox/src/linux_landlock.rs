@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Linux Landlock LSM (ABI v1–v3) ruleset enforcement with 8-byte `RulesetAttr` and file masking.
+//! Linux Landlock filesystem rules and optional process and socket scoping (ABI 6+).
 
 use crate::error::Result;
 
@@ -89,13 +89,15 @@ mod linux_impl {
         | ACCESS_FS_MAKE_SYM
         | ACCESS_FS_REFER;
 
-    // Intentionally 8 bytes (ABI v1–v3) rather than the 48-byte modern UAPI struct
-    // so older Landlock kernels (5.13+) do not reject copy_struct_from_user with -E2BIG.
+    const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1 << 0;
+    const SCOPE_SIGNAL: u64 = 1 << 1;
+
     #[repr(C)]
     struct LandlockRulesetAttr {
         handled_access_fs: u64,
+        handled_access_net: u64,
+        scoped: u64,
     }
-
     #[repr(C, packed)]
     struct LandlockPathBeneathAttr {
         allowed_access: u64,
@@ -248,16 +250,30 @@ mod linux_impl {
             write_rights |= ACCESS_FS_TRUNCATE;
         }
 
+        // Scope signals to processes in this domain and prevent abstract
+        // UNIX socket connections to unrelated host services. Inherited
+        // broker sockets and explicitly mounted pathname sockets still work.
         let attr = LandlockRulesetAttr {
             handled_access_fs: handled,
+            handled_access_net: 0,
+            scoped: if abi >= 6 {
+                SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL
+            } else {
+                0
+            },
         };
-        // SAFETY: `&attr` points to an 8-byte `LandlockRulesetAttr` matching
-        // `std::mem::size_of::<LandlockRulesetAttr>()`, with flags = 0.
+        let size = if abi >= 6 {
+            std::mem::size_of::<LandlockRulesetAttr>()
+        } else {
+            std::mem::size_of::<u64>()
+        };
+        // SAFETY: pass the C layout supported by the running kernel. Older
+        // kernels receive only the filesystem rights field at offset zero.
         let raw_ruleset_fd = unsafe {
             libc::syscall(
                 SYS_LANDLOCK_CREATE_RULESET,
                 &attr as *const LandlockRulesetAttr,
-                std::mem::size_of::<LandlockRulesetAttr>() as libc::size_t,
+                size as libc::size_t,
                 0 as libc::c_uint,
             )
         };

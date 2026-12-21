@@ -32,12 +32,10 @@ from shiraz import foreground_admission as py_admission  # noqa: E402
 from shiraz import host_control as py_host_control  # noqa: E402
 from shiraz import host_session as py_host_session  # noqa: E402
 from shiraz import native_payload as py_native  # noqa: E402
-from shiraz import process_control as py_proc_ctl  # noqa: E402
 from shiraz import runtime as py_runtime  # noqa: E402
 from shiraz import sandbox as py_sandbox  # noqa: E402
 from shiraz import warm_pool as py_warm_pool  # noqa: E402
 from shiraz.apk import FormatError  # noqa: E402
-from shiraz.architecture import native_abi  # noqa: E402
 from shiraz.host_layout import host_out_dir  # noqa: E402
 from shiraz.manifest import ANDROID  # noqa: E402
 from shiraz.package_registry import PackageRegistry  # noqa: E402
@@ -382,9 +380,7 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
             ts_file.write_text('{"version": true}', encoding="utf-8")
             with self.assertRaises(FormatError):
                 py_runtime.package_timestamps(data, d1)
-            rs_bad = self.client.call(
-                {"op": "package_timestamps", "data": str(data), "digest": d1}
-            )
+            rs_bad = self.client.call({"op": "package_timestamps", "data": str(data), "digest": d1})
             self.assertFalse(rs_bad["ok"])
             self.assertEqual(ts_file.read_text(encoding="utf-8"), '{"version": true}')
 
@@ -915,7 +911,7 @@ class SessionAndControlParityTests(unittest.TestCase):
             self.assertEqual(rs_res["admitted_component"], "org.target.parity.Second")
             self.assertTrue(rs_res["admitted_has_launch_channel"])
 
-            # Verify only the 5 runtime presentation/code settings propagated (matching host_session.py)
+            # Presentation and network restrictions propagate without diagnostic paths.
             admitted_settings = rs_res["admitted_settings"]
             self.assertEqual(admitted_settings["width"], 720)
             self.assertEqual(admitted_settings["height"], 1280)
@@ -925,8 +921,8 @@ class SessionAndControlParityTests(unittest.TestCase):
             self.assertIsNone(admitted_settings.get("frames"))
             self.assertIsNone(admitted_settings.get("snapshot"))
             self.assertIsNone(admitted_settings.get("timeout"))
-            self.assertFalse(admitted_settings["sandbox"])
-            self.assertTrue(admitted_settings["allow_network"])
+            self.assertTrue(admitted_settings["sandbox"])
+            self.assertFalse(admitted_settings["allow_network"])
             self.assertIsNone(admitted_settings.get("embed"))
 
             self.assertTrue(rs_res["terminate_reply"]["ok"], rs_res["terminate_reply"])

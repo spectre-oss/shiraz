@@ -35,6 +35,7 @@ def smoke(binary, fixture, probe, base):
         'HOME': str(home),
         'PATH': str(home / 'empty'),
         'SHIRAZ_HOME': str(downloads / 'stale'),
+        'SHIRAZ_FIXTURE_DOWNLOADS': str(downloads),
         'SHIRAZ_AUDIO_DEVICE': 'null',
         'SDL_VIDEODRIVER': 'dummy',
         'SDL_RENDER_DRIVER': 'software',
@@ -55,7 +56,8 @@ def smoke(binary, fixture, probe, base):
     (runtime,) = (home / '.cache/shiraz/standalone').iterdir()
     vm = runtime / 'context/art_standalone/out/host/linux-x86/bin/dalvikvm64'
     inode = vm.stat().st_ino
-    work = runtime / 'build/runs' / original
+    runs = runtime / 'build/runs' / original
+    work = runs
     if len(bytes(work / 'app_lib' / probe.name)) <= 256:
         raise RuntimeError('Expected a long native library path')
     frame = runtime / 'build/fixture.ppm'
@@ -103,12 +105,21 @@ def smoke(binary, fixture, probe, base):
             timeout=45,
             env=env,
         )
+        profiles = list((runs / 'profiles').glob('*'))
+        if len(profiles) != 1:
+            raise RuntimeError('Expected exactly one private working directory')
+        work = profiles[0]
         if result.returncode:
             stderr = work / 'stderr.log'
             if stderr.exists():
                 print(stderr.read_text(errors='replace')[-3000:])
             raise RuntimeError(f'Standalone launch failed on invocation {count}')
         report = json.loads((work / 'result.json').read_text())
+        plan = json.loads((work / 'sandbox-plan.json').read_text())
+        for grant in plan['read_only_paths'] + plan['read_write_paths']:
+            path = Path(grant)
+            if path in {private, selected, downloads, apk, home, runtime, runs, work, Path('/tmp')}:
+                raise RuntimeError('Unexpected host directory or document in guest mounts')
         if (
             report['exit_status']
             or not report['apk_unchanged']

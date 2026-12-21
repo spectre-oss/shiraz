@@ -1,27 +1,56 @@
 # Shiraz security model
 
-Shiraz applies OS-level process confinement by default across `shiraz run`,
-`shiraz install-desktop`, `shiraz daemon`, and Linux AppImages (`--no-sandbox`
-explicit opt-out; `--no-network`/`--no-internet` to deny sockets): Linux
-Landlock LSM + `PR_SET_NO_NEW_PRIVS` + optional seccomp-BPF, macOS Seatbelt
-(`/usr/bin/sandbox-exec`) SBPL profiles + App Sandbox entitlements, and Windows
-Job Objects + Restricted Tokens, alongside Flatpak bubblewrap bundles. **This is
-still not Android's full per-UID/SELinux sandbox.** Host read paths needed by
-shared libraries and graphics drivers remain readable, and network access is
-permitted unless `--no-network`/`--no-internet` is passed. Use APKs you trust.
-The Bubblewrap namespace in AppImage acceptance tests is a test harness, not an
-isolation promise beyond the delivered sandbox policy.
+## Linux APK isolation
 
-Android permission APIs report the capabilities the runtime actually provides.
-Unavailable permissions are denied. Permission requests return results on the
-main event loop and preserve ownership across Activity recreation. A callback
-must agree with `checkSelfPermission`; adding a missing API must not automatically
-grant access. The optional test-location environment setting grants only declared
-location permissions for an explicitly supplied mock fix. It does not enable a
-real GPS provider. No host permission prompt or grant database is claimed yet.
-These framework checks do not prevent direct file/socket access by APK code;
-host-enforced isolation remains separate unfinished work.
+The Linux standalone CLI runs APKs in a new user and mount namespace by default.
+The Python development launcher uses the same helper built by `make build`.
+A private tmpfs holds the directory tree. The helper mounts an allowlist, switches
+to the new root, detaches the old root and drops its capabilities before running
+ART. It applies [Landlock](https://docs.kernel.org/userspace-api/landlock.html),
+`PR_SET_NO_NEW_PRIVS` and seccomp. If the kernel or host policy prevents the
+required isolation, launch fails. The legacy fallback environment setting cannot
+disable these checks. Intentionally using `--no-sandbox` on a local APK removes
+this protection. Store launches always request confinement.
 
+- The guest sees its own inspected APK copy, framework and runtime libraries,
+  system fonts, selected loader and network configuration, and a restricted
+  process and graphics filesystem. Its writable mounts include its own data,
+  cache and working files. The host's home, Downloads, temporary files, entire
+  runtime cache, session bus and other app profiles are excluded.
+- File ownership for local installations is recorded outside guest storage.
+  Reusing the same package name does not authorize an update. A verified
+  matching signer set can reuse the profile. Unverified builds are identified
+  by their bytes. A different publisher gets separate storage or a refusal
+  for a registered app. For older installs, launch the previously installed
+  bytes once to establish the owner before changing versions.
+- The standalone Linux file picker runs on the host. A cancellation supplies
+  nothing. Selection transfers one regular file's basename, size and bounded
+  contents to a temporary read-only content URI. The app can save a copy of
+  selected contents in its own storage. It never needs a directory grant.
+- Host diagnostic snapshots are relayed through a private directory. Explicit
+  input and frame statistics paths grant access to the individual files.
+  The child accepts only the expected inherited descriptors for a launch.
+- Networking defaults to enabled. Use `--no-network` for direct network denial
+  through a separate network namespace and a socket filter. The broker carries
+  the restriction to secondary launches and future workers in the session.
+  Local graphics and media sockets can still communicate with host services.
+
+## Limits
+
+Use trusted APKs. This is an experimental compatibility layer. It does not
+replicate Android's [per-app UID and SELinux model](https://source.android.com/docs/security/app-sandbox).
+Linux guests share the host kernel. Read-only system resources, render nodes,
+the selected compositor and audio or media server remain part of the trust
+boundary. X11 sessions expose additional X11 access. Android permission
+prompts govern framework APIs. They cannot prevent arbitrary native code
+from speaking directly to an exposed socket. Local services may themselves
+use a network. Run unfamiliar apps in a separate environment without
+personal files, credentials or sensitive devices.
+
+The private root described above applies to the Linux CLI launch path.
+AppImages, Flatpak, macOS Seatbelt and Windows restricted processes have
+separate policies and different capabilities. Test isolation on the target
+platform. A test harness around a package is not a property of the package.
 Build tools and public font/trust-store downloads use pinned hashes. Preserve
 original APK bytes and record their digest. Validate archive paths, payload sizes,
 JNI inputs, and output destinations before processing them. Never run `ldd` or

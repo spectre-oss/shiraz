@@ -996,8 +996,8 @@ fn test_explicit_activity_open_activity_and_terminate_sibling_process() {
     assert_eq!(prop_settings.frames, None);
     assert_eq!(prop_settings.snapshot, None);
     assert_eq!(prop_settings.timeout, None);
-    assert!(!prop_settings.sandbox);
-    assert!(prop_settings.allow_network);
+    assert!(prop_settings.sandbox);
+    assert!(!prop_settings.allow_network);
     assert_eq!(prop_settings.embed, None);
 
     // 3. Sibling process of same package + 1ZHS terminate_process
@@ -1132,7 +1132,9 @@ fn test_app_worker_supervise_error_and_pre_spawn_control_fd_close() {
         "org.werr.app".to_owned(),
         sha,
         worker_b2.as_raw_fd().to_string(),
-        "{}".to_owned(),
+        // This VM is a shell stub. Exercise the process observer directly,
+        // without requiring a separately installed sandbox helper.
+        r#"{"sandbox":false}"#.to_owned(),
     ];
     let err = run_app_worker(&args2, &env2, &paths).expect_err("non-session must fail");
     assert!(

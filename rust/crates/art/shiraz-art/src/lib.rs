@@ -2,6 +2,8 @@
 //! ART launch command builder, runtime inputs, device profile, package session locks,
 //! native payload extraction, failure diagnostics, and `WarmArtPool` (`SOCK_SEQPACKET` + `SCM_RIGHTS`).
 
+#[cfg(target_os = "linux")]
+mod app_identity;
 pub mod art_command;
 pub mod art_runner;
 pub mod darwin;
@@ -10,6 +12,8 @@ pub mod error;
 #[cfg(target_os = "linux")]
 mod file_picker;
 pub mod native_payload;
+#[cfg(target_os = "linux")]
+mod private_files;
 pub mod profile;
 pub mod session_locks;
 pub mod warm_pool;
