@@ -29,10 +29,12 @@ jobs:
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
       - name: Tests
         run: cargo test --manifest-path rust/Cargo.toml --workspace
+      - name: Rust NDK API coverage and binding checks
+        run: make rust-ndk-audit
       - name: WASM target checks
         run: |
           cargo check --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
-            -p shiraz-types -p shiraz-wire -p shiraz-apk -p shiraz-verify -p shiraz-ostree
+            -p shiraz-types -p shiraz-wire -p shiraz-apk -p shiraz-verify -p shiraz-ostree -p shiraz-ndk
           cargo check --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
             --no-default-features -p shiraz-pkg
           cargo check --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \

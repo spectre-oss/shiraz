@@ -4,6 +4,7 @@
 // explicit XA_RESULT_FEATURE_UNSUPPORTED on unbridged hardware pipelines.
 #include "shiraz/ndk/openmaxal.h"
 
+#include <cstddef>
 #include <cstring>
 #include <new>
 

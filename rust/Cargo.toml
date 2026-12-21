@@ -23,9 +23,11 @@ members = [
     "crates/services/shiraz-session",
     "crates/packaging/shiraz-ostree",
     "crates/packaging/shiraz-pkg",
+    "crates/ndk/shiraz-ndk",
     "crates/ndk/shiraz-binder",
     "crates/ndk/shiraz-window",
     "crates/ndk/shiraz-media",
+    "crates/ndk/shiraz-icu",
     "crates/ndk/shiraz-elf-loader",
     "apps/shiraz-cli",
     "apps/shiraz-daemon",
@@ -59,9 +61,11 @@ shiraz-broker = { path = "crates/services/shiraz-broker" }
 shiraz-session = { path = "crates/services/shiraz-session" }
 shiraz-ostree = { path = "crates/packaging/shiraz-ostree" }
 shiraz-pkg = { path = "crates/packaging/shiraz-pkg" }
+shiraz-ndk = { path = "crates/ndk/shiraz-ndk" }
 shiraz-binder = { path = "crates/ndk/shiraz-binder" }
 shiraz-window = { path = "crates/ndk/shiraz-window" }
 shiraz-media = { path = "crates/ndk/shiraz-media" }
+shiraz-icu = { path = "crates/ndk/shiraz-icu" }
 shiraz-elf-loader = { path = "crates/ndk/shiraz-elf-loader" }
 
 # Shared third-party dependencies (Waves 1-3)

@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 [package]
 name = "shiraz-media"
-description = "Optional C-ABI Rust ISO BMFF MP4 and WAV container mux/demux."
+description = "Rust-only media containers, audio, MIDI, camera and codec APIs."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-shiraz-types.workspace = true
+shiraz-window.workspace = true
+zeroize = { version = "1.9", default-features = false }

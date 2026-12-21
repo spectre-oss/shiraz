@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Optional C-ABI Rust ELF64 ET_DYN parser/relocator, OBB v1 footer, and guest ABI scanner.
-//!
-//! Dummy scaffold — ready for architecture review and Part-by-Part implementation.
-
+//! Safe parsing of Android native package data. No executable memory or native calls.
+#![forbid(unsafe_code)]
 pub mod abi_scan;
 pub mod elf64;
 pub mod obb;

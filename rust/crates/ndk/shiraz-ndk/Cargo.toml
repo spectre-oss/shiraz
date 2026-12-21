@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-ndk"
+description = "Rust-only APIs for Shiraz's Android native services"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+shiraz-binder.workspace = true
+shiraz-window.workspace = true
+shiraz-media.workspace = true
+shiraz-icu.workspace = true
+shiraz-elf-loader.workspace = true
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std", "variable-fonts"] }

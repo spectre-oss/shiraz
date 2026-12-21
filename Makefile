@@ -2013,6 +2013,20 @@ pending-intent-snapshot-smoke: macos-framework
 
 CARGO ?= cargo
 RUST_MANIFEST ?= rust/Cargo.toml
+RUST_NDK_LIBS := -p shiraz-binder -p shiraz-elf-loader -p shiraz-icu -p shiraz-media -p shiraz-window
+RUST_NDK_PACKAGES := -p shiraz-ndk $(RUST_NDK_LIBS)
+
+.PHONY: rust-ndk-test rust-ndk-audit rust-ndk-check
+rust-ndk-test:
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) $(RUST_NDK_PACKAGES)
+rust-ndk-audit:
+	# Rustdoc resolves links to other crates only once their HTML is available.
+	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -Dwarnings" $(CARGO) doc --locked --no-deps --manifest-path $(RUST_MANIFEST) $(RUST_NDK_LIBS)
+	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -Dwarnings" $(CARGO) doc --locked --no-deps --manifest-path $(RUST_MANIFEST) -p shiraz-ndk
+	python3 scripts/check_rust_ndk.py --cargo "$(CARGO)" --manifest "$(RUST_MANIFEST)" --docs
+rust-ndk-check: rust-ndk-test rust-ndk-audit
+	$(CARGO) fmt --manifest-path $(RUST_MANIFEST) $(RUST_NDK_PACKAGES) -- --check
+	$(CARGO) clippy --locked --manifest-path $(RUST_MANIFEST) $(RUST_NDK_PACKAGES) --all-targets -- -D warnings
 
 .PHONY: rust-build rust-release rust-check rust-clippy rust-fmt rust-test rust-wasm-check rust-parity rust-e2e rust-warm-pool rust-android-fonts rust-android-process
 rust-build:
@@ -2028,7 +2042,7 @@ rust-fmt:
 rust-test:
 	$(CARGO) test --manifest-path $(RUST_MANIFEST) --workspace
 rust-wasm-check:
-	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown -p shiraz-types -p shiraz-wire -p shiraz-apk -p shiraz-verify -p shiraz-ostree
+	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown -p shiraz-types -p shiraz-wire -p shiraz-apk -p shiraz-verify -p shiraz-ostree -p shiraz-ndk
 	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown --no-default-features -p shiraz-pkg
 	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown --no-default-features -p shiraz-fdroid
 rust-parity:
