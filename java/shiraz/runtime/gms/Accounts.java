@@ -37,8 +37,53 @@ final class Accounts extends Endpoint {
             case "GetToken": return legacy(code, data, response);
             case "Checkin": return checkin(code, data, response);
             case "SmsRetriever": return sms(code, data);
+            case "LanguageProfile": return languages(code, data, response);
+            case "WorkAccount": return work(code, data);
             default: return false;
         }
+    }
+
+    private static boolean work(int code, Parcel data) throws RemoteException {
+        if (code == 1) {
+            boolean activate = data.readInt() != 0;
+            data.enforceNoDataAvail();
+            if (activate) throw new SecurityException("No managed account authenticator");
+            return true;
+        }
+        if (code != 2 && code != 3) return false;
+        IBinder callback = data.readStrongBinder();
+        if (code == 2) data.readString(); else data.readTypedObject(Account.CREATOR);
+        data.enforceNoDataAvail();
+        try (Callback c = new Callback(callback, GMS + "auth.account.IWorkAccountCallback", code - 1)) {
+            c.out.writeInt(0); // No new account, or false for removal.
+            c.send();
+        }
+        return true;
+    }
+
+    private static boolean languages(int code, Parcel data, Parcel response) throws RemoteException {
+        if (code < 1 || code > 6) return false;
+        data.readString();
+        if (code == 1) {
+            data.enforceNoDataAvail();
+            if (response == null) return false;
+            response.writeNoException();
+            response.writeString(null);
+            return true;
+        }
+        if (code >= 3 && code <= 5) SafeParcel.typed(data);
+        IBinder callback = data.readStrongBinder();
+        data.enforceNoDataAvail();
+        if (code >= 5) Callback.status(callback, code == 5 ? SIGN_IN_REQUIRED : SUCCESS);
+        else {
+            String descriptor = GMS + "languageprofile.internal.ILanguageProfileCallbacks";
+            try (Callback c = new Callback(callback, descriptor, code - 1)) {
+                SafeParcel.status(c.out, SUCCESS);
+                if (code == 2) c.out.writeString(null); else c.out.writeInt(0);
+                c.sendOneWay();
+            }
+        }
+        return true;
     }
 
     private int clearSelection() {

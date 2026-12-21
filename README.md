@@ -225,11 +225,21 @@ requests use Android permissions and available providers. The bundled fonts
 are available by name from `com.google.android.gms.fonts`. Requests with
 unsatisfied certificate pins fail. Telemetry events are discarded, reporting
 stays off and module availability reflects the embedded feature list.
+Apps can read their packaged open source notices and decode long HTTPS
+Dynamic Links addressed to their package. Short links require a server.
 Account clients see a signed-out profile. Silent sign-in and token requests
 fail explicitly. Cloud messaging registration returns `SERVICE_NOT_AVAILABLE`.
 There's no Google account enrollment, cloud backup, remote push delivery, device attestation
 or Google signing certificate. Clients that require Google's signature
 can reject this implementation. See `play-services status` for current coverage.
+
+To check Binder interoperability offline, provide a local microG Git checkout
+containing the [pinned revision](https://github.com/microg/GmsCore/tree/998388eba3cc2e09deae4a5387c962e3fc6770e4),
+Android's AIDL compiler and Kotlin's JVM compiler. Run
+`make play-interop-smoke GMSCORE=/path/to/GmsCore AIDL=/path/to/aidl KOTLINC=/path/to/kotlinc`.
+This optional test builds microG's original broker, SafeParcel processor and
+selected client interfaces in a temporary directory, then calls the Shiraz
+services on OpenJDK and ART. These tools and clients stay out of the runtime.
 
 ### F-Droid
 

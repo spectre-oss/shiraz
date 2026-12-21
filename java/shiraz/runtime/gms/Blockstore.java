@@ -27,25 +27,30 @@ final class Blockstore extends Endpoint {
     Blockstore(Context context, ServiceSpec spec) { super(context, spec, spec.descriptor); }
 
     @Override boolean dispatch(int code, Parcel data, Parcel response) throws RemoteException {
-        if (code != 2 && (code < 10 || code > 13)) return false;
+        if (code < 2 || code > 13) return false;
         IBinder callback = data.readStrongBinder();
         if (callback == null) throw new IllegalArgumentException("Missing Block Store callback");
-        SafeParcel request = (code == 2 || code == 11) ? null : SafeParcel.required(data);
+        if (code >= 5 && code <= 9) return administration(code, data, callback);
+        byte[] legacy = code == 3 ? data.createByteArray() : null;
+        SafeParcel request = code == 10 || code >= 12 ? SafeParcel.required(data) : null;
         data.enforceNoDataAvail();
         SharedPreferences prefs = context.getSharedPreferences("shiraz.gms.blocks", Context.MODE_PRIVATE);
         switch (code) {
-            case 2:
-                try (Callback c = new Callback(callback, API + "IRetrieveBytesCallback", 1)) {
+            case 2: case 4:
+                String name = code == 2 ? "IRetrieveBytesCallback" : "IGetBlockstoreDataCallback";
+                try (Callback c = new Callback(callback, API + name, 1)) {
                     byte[] value = selected(prefs, null).get(DEFAULT);
                     SafeParcel.status(c.out, SUCCESS);
                     c.out.writeByteArray(value == null ? new byte[0] : value);
                     c.send();
                 }
                 break;
-            case 10: {
-                byte[] value = request.bytes(1);
-                int status = write(prefs, request.string(3), value, request.flag(2, false));
-                try (Callback c = new Callback(callback, API + "IStoreBytesCallback", 1)) {
+            case 3: case 10: {
+                byte[] value = code == 3 ? legacy : request.bytes(1);
+                int status = code == 3 ? write(prefs, DEFAULT, value, false)
+                        : write(prefs, request.string(3), value, request.flag(2, false));
+                String descriptor = code == 3 ? "ISetBlockstoreDataCallback" : "IStoreBytesCallback";
+                try (Callback c = new Callback(callback, API + descriptor, 1)) {
                     SafeParcel.status(c.out, status);
                     c.out.writeInt(status == SUCCESS ? value.length : 0);
                     c.send();
@@ -100,6 +105,28 @@ final class Blockstore extends Endpoint {
         return true;
     }
 
+    private boolean administration(int code, Parcel data, IBinder callback) throws RemoteException {
+        // Cross-package access, restore signalling and backup flags require
+        // privileges the in-process service does not have.
+        if (code == 9) {
+            data.createStringArrayList();
+            data.readInt();
+            SafeParcel.typed(data);
+        } else {
+            checkPackage(data.readString());
+            if (code == 6 || code == 8) data.readInt();
+        }
+        data.enforceNoDataAvail();
+        if (code == 5) {
+            try (Callback c = new Callback(callback, API + "IGetAccessForPackageCallback", 1)) {
+                SafeParcel.status(c.out, UNSUPPORTED);
+                c.out.writeInt(0);
+                c.send();
+            }
+        } else Callback.status(callback, UNSUPPORTED);
+        return true;
+    }
+
     private static String encode(String key) {
         return Base64.encodeToString(key.getBytes(StandardCharsets.UTF_8), BASE64);
     }
@@ -120,7 +147,7 @@ final class Blockstore extends Endpoint {
     private static Map<String, byte[]> selected(SharedPreferences prefs, SafeParcel request) {
         List<String> keys = request == null ? null : request.strings(1);
         boolean all = request != null && request.flag(2, false);
-        if (keys != null && (keys.size() > MAX_KEYS || keys.contains(null) || all && !keys.isEmpty())) {
+        if (keys != null && (keys.size() > MAX_KEYS || keys.contains(null) || keys.contains("") || all && !keys.isEmpty())) {
             throw new IllegalArgumentException("Invalid Block Store selection");
         }
         Map<String, byte[]> result = new TreeMap<String, byte[]>();
@@ -128,10 +155,15 @@ final class Blockstore extends Endpoint {
             if (entry.getKey().length() > 2 * MAX_BYTES || !(entry.getValue() instanceof String)) continue;
             String value = (String) entry.getValue();
             if (value.length() > 2 * MAX_BYTES) continue;
-            String key = new String(Base64.decode(entry.getKey(), BASE64), StandardCharsets.UTF_8);
-            if (all || (keys == null ? DEFAULT.equals(key) : keys.contains(key))) {
-                byte[] bytes = Base64.decode(value, BASE64);
-                if (bytes.length <= MAX_BYTES) result.put(key, bytes);
+            try {
+                String key = new String(Base64.decode(entry.getKey(), BASE64), StandardCharsets.UTF_8);
+                if (!encode(key).equals(entry.getKey())) continue;
+                if (all || (request == null ? DEFAULT.equals(key) : keys != null && keys.contains(key))) {
+                    byte[] bytes = Base64.decode(value, BASE64);
+                    if (bytes.length <= MAX_BYTES) result.put(key, bytes);
+                }
+            } catch (IllegalArgumentException corrupt) {
+                // The client owns this preference file. Ignore damaged records.
             }
             if (result.size() == MAX_KEYS) break;
         }

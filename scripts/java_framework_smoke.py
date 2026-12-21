@@ -24,6 +24,13 @@ def main():
     parser.add_argument(
         "--support", action="append", default=[], help="Additional fixture class from tests/java"
     )
+    parser.add_argument(
+        "--generated",
+        type=Path,
+        action="append",
+        default=[],
+        help="Additional generated Java fixture in the local build directory",
+    )
     parser.add_argument("--marker", required=True)
     parser.add_argument("--runtime", choices=("both", "openjdk", "art"), default="both")
     parser.add_argument(
@@ -83,6 +90,11 @@ def main():
             str(ROOT / "tests/java" / (name + ".java"))
             for name in [args.class_name.rsplit(".", 1)[-1], *args.support]
         ]
+        for path in args.generated:
+            path = path.resolve(strict=True)
+            if not path.is_relative_to((ROOT / "build").resolve()) or path.suffix != ".java":
+                parser.error("generated fixtures must be Java files under build/")
+            sources.append(str(path))
         subprocess.run(
             ["javac", "--release", "8", "-cp", classpath, "-d", str(classes), *sources],
             check=True,

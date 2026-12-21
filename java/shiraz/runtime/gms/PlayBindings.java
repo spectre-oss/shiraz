@@ -55,6 +55,9 @@ public final class PlayBindings implements AutoCloseable {
     private Endpoint create(ServiceSpec spec) {
         switch (spec.name) {
             case "Phenotype": return new Phenotype(context, spec);
+            case "OssLicenses": return new Licenses(context, spec);
+            case "DynamicLinks": case "AppInvite": return new Links(context, spec);
+            case "Measurement": case "Feedback": case "BootCount":
             case "UsageReporting": case "ClientTelemetry": case "Clearcut":
                 return new Diagnostics(context, spec);
             case "ModuleInstall": return new ModuleInstall(context, spec);
@@ -65,7 +68,7 @@ public final class PlayBindings implements AutoCloseable {
             case "CloudMessaging": return new CloudMessaging(context, spec);
             case "SignIn": case "GoogleSignIn": case "IdentitySignIn": case "Authorization":
             case "Credentials": case "AuthProxy": case "GoogleAuth": case "AccountData":
-            case "GetToken": case "SmsRetriever": case "Checkin":
+            case "GetToken": case "SmsRetriever": case "Checkin": case "LanguageProfile": case "WorkAccount":
                 return new Accounts(context, spec);
             default: throw new IllegalStateException("Unknown service contract " + spec.name);
         }

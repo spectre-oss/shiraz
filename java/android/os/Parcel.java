@@ -127,6 +127,37 @@ public final class Parcel {
   for(int i=0;i<length;i++)value.add(readString());
   return value;
  }
+ public final void writeMap(java.util.Map<?,?> value){
+  if(value==null){writeInt(-1);return;}
+  int remaining=value.size();
+  if(remaining<0||remaining>65536)throw new BadParcelableException("Parcel map limit");
+  writeInt(remaining);
+  for(java.util.Map.Entry<?,?> entry:value.entrySet()){
+   if(remaining--==0)throw new BadParcelableException("Parcel map changed size");
+   writeValue(entry.getKey());writeValue(entry.getValue());
+  }
+  if(remaining!=0)throw new BadParcelableException("Parcel map changed size");
+ }
+ public final <K,V> java.util.HashMap<K,V> readHashMap(ClassLoader loader,Class<K> keys,Class<V> values){
+  java.util.Objects.requireNonNull(keys);java.util.Objects.requireNonNull(values);
+  int n=readInt();if(n==-1)return null;
+  if(n<0||n>65536||n>dataAvail()/8)throw new BadParcelableException("Parcel map size");
+  java.util.HashMap<K,V> result=new java.util.HashMap<K,V>(n);
+  for(int i=0;i<n;i++)result.put(readValue(loader,keys),readValue(loader,values));
+  return result;
+ }
+ @SuppressWarnings("unchecked")
+ public final <K,V> java.util.HashMap<K,V> readHashMap(ClassLoader loader){
+  return (java.util.HashMap<K,V>)readHashMap(loader,Object.class,Object.class);
+ }
+ public final <K,V> void readMap(java.util.Map<? super K,? super V> out,ClassLoader loader,Class<K> keys,Class<V> values){
+  java.util.HashMap<K,V> result=readHashMap(loader,keys,values);
+  if(result!=null)out.putAll(result);
+ }
+ public final <K,V> void readMap(java.util.Map<K,V> out,ClassLoader loader){
+  java.util.HashMap<K,V> result=readHashMap(loader);
+  if(result!=null)out.putAll(result);
+ }
  public final void writeList(java.util.List<?> value){
   if(value==null){writeInt(-1);return;}
   int length=value.size();writeInt(length);
@@ -214,14 +245,17 @@ public final class Parcel {
   }
  }
  public final void writeValue(Object v){
+  if(parcelableDepth>=64)throw new BadParcelableException("Parcel value depth limit");
+  parcelableDepth++;
+  try{writeValueContents(v);}finally{parcelableDepth--;}
+ }
+ private void writeValueContents(Object v){
   if(v==null){writeInt(-1);return;}
   if(v instanceof String){writeInt(0);writeString((String)v);}
   else if(v instanceof Integer){writeInt(1);writeInt((Integer)v);}
   else if(v instanceof java.util.Map){
    writeInt(2);
-   java.util.Map<?,?> map=(java.util.Map<?,?>)v;
-   writeInt(map.size());
-   for(java.util.Map.Entry<?,?> e:map.entrySet()){writeValue(e.getKey());writeValue(e.getValue());}
+   writeMap((java.util.Map<?,?>)v);
   }else if(v instanceof Bundle){writeInt(3);writeBundle((Bundle)v);}
   else if(v instanceof Parcelable){writeInt(4);writeParcelable((Parcelable)v,0);}
   else if(v instanceof Short){writeInt(5);writeInt(((Short)v).intValue());}
@@ -260,17 +294,23 @@ public final class Parcel {
   else throw new RuntimeException("Parcel: unable to marshal value "+v);
  }
  public final Object readValue(ClassLoader loader){
+  if(parcelableDepth>=64)throw new BadParcelableException("Parcel value depth limit");
+  parcelableDepth++;
+  try{return readValueContents(loader);}finally{parcelableDepth--;}
+ }
+ public final <T> T readValue(ClassLoader loader,Class<T> expected){
+  java.util.Objects.requireNonNull(expected);
+  Object value=readValue(loader);
+  if(value!=null&&!expected.isInstance(value))throw new BadParcelableException("Parcel value does not match "+expected.getName());
+  return expected.cast(value);
+ }
+ private Object readValueContents(ClassLoader loader){
   int type=readInt();
   switch(type){
    case -1:return null;
    case 0:return readString();
    case 1:return Integer.valueOf(readInt());
-   case 2:{
-    int n=readInt();if(n<0||n>65536)throw new RuntimeException("Parcel map limit");
-    java.util.HashMap<Object,Object> map=new java.util.HashMap<Object,Object>(n);
-    for(int i=0;i<n;i++)map.put(readValue(loader),readValue(loader));
-    return map;
-   }
+   case 2:return readHashMap(loader);
    case 3:return readBundle(loader);
    case 4:return readParcelable(loader);
    case 5:return Short.valueOf((short)readInt());

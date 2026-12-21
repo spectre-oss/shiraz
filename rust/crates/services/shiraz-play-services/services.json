@@ -9,6 +9,62 @@
   },
   "services": [
     {
+      "name": "OssLicenses",
+      "id": 185,
+      "actions": ["com.google.android.gms.oss.licenses.service.START"],
+      "descriptor": "com.google.android.gms.oss.licenses.IOSSLicenseService",
+      "description": "Displays the app’s own open source notices. Sorts library entries, with no external file reads."
+    },
+    {
+      "name": "DynamicLinks",
+      "id": 131,
+      "actions": ["com.google.firebase.dynamiclinks.service.START"],
+      "descriptor": "com.google.firebase.dynamiclinks.internal.IDynamicLinksService",
+      "description": "Parses long links addressed to this app locally. No remote link expansion or shortening."
+    },
+    {
+      "name": "AppInvite",
+      "id": 77,
+      "actions": ["com.google.android.gms.appinvite.service.START"],
+      "descriptor": "com.google.android.gms.appinvite.internal.IAppInviteService",
+      "description": "No install invitation or remote conversion tracking."
+    },
+    {
+      "name": "LanguageProfile",
+      "id": 167,
+      "actions": ["com.google.android.gms.languageprofile.service.START"],
+      "descriptor": "com.google.android.gms.languageprofile.internal.ILanguageProfileService",
+      "description": "No account language history or device profiling."
+    },
+    {
+      "name": "WorkAccount",
+      "id": 120,
+      "actions": ["com.google.android.gms.auth.account.workaccount.START"],
+      "descriptor": "com.google.android.gms.auth.account.IWorkAccountService",
+      "description": "Reports no managed account or work authenticator."
+    },
+    {
+      "name": "Measurement",
+      "id": 93,
+      "actions": ["com.google.android.gms.measurement.START"],
+      "descriptor": "com.google.android.gms.measurement.internal.IMeasurementService",
+      "description": "Discards analytics events and returns no app instance ID or user history."
+    },
+    {
+      "name": "Feedback",
+      "id": 29,
+      "actions": ["com.google.android.gms.feedback.internal.IFeedbackService"],
+      "descriptor": "com.google.android.gms.feedback.internal.IFeedbackService",
+      "description": "Declines feedback submission. No reports are saved or uploaded."
+    },
+    {
+      "name": "BootCount",
+      "id": 124,
+      "actions": ["com.google.android.gms.clearcut.bootcount.service.START"],
+      "descriptor": "com.google.android.gms.clearcut.internal.IBootCountService",
+      "description": "Reads the Android profile’s boot count only when available."
+    },
+    {
       "name": "SignIn",
       "id": 44,
       "actions": ["com.google.android.gms.signin.service.START"],

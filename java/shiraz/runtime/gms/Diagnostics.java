@@ -18,6 +18,9 @@ final class Diagnostics extends Endpoint {
 
     @Override boolean dispatch(int code, Parcel data, Parcel response) throws RemoteException {
         switch (spec.name) {
+            case "Measurement": return measurement(code, data, response);
+            case "Feedback": return feedback(code, data, response);
+            case "BootCount": return bootCount(code, data);
             case "ClientTelemetry":
                 if (code != 1) return false;
                 SafeParcel.typed(data);
@@ -27,6 +30,87 @@ final class Diagnostics extends Endpoint {
             case "UsageReporting": return optOut(code, data);
             default: return false;
         }
+    }
+
+    private void app(Parcel data) {
+        SafeParcel metadata = SafeParcel.typed(data);
+        if (metadata != null) {
+            String name = metadata.string(2);
+            if (name != null) checkPackage(name);
+        }
+    }
+
+    private boolean measurement(int code, Parcel data, Parcel response) {
+        boolean list = false;
+        switch (code) {
+            case 1: case 2: case 12:
+                SafeParcel.typed(data);
+                app(data);
+                break;
+            case 4: case 6: case 11: case 18: case 20:
+                app(data);
+                break;
+            case 7:
+                app(data);
+                data.readInt();
+                list = true;
+                break;
+            case 10:
+                data.readLong();
+                data.readString();
+                data.readString();
+                checkPackage(data.readString());
+                break;
+            case 14: case 15: case 16: case 17:
+                if ((code & 1) != 0) checkPackage(data.readString());
+                data.readString();
+                data.readString();
+                if (code <= 15) data.readInt();
+                if ((code & 1) == 0) app(data);
+                list = true;
+                break;
+            case 19:
+                data.readBundle();
+                app(data);
+                break;
+            default: return false;
+        }
+        data.enforceNoDataAvail();
+        if (list || code == 11) {
+            if (response == null) return false;
+            response.writeNoException();
+            if (list) response.writeInt(0); else response.writeString(null);
+        }
+        return true;
+    }
+
+    private static boolean feedback(int code, Parcel data, Parcel response) {
+        if (code == 2 || code < 1 || code > 7) return false;
+        if (code != 4) SafeParcel.typed(data);
+        if (code == 4 || code == 5) data.readBundle();
+        if (code >= 4 && code <= 6) data.readLong();
+        data.enforceNoDataAvail();
+        if (code == 1 || code == 3 || code == 7) {
+            if (response == null) return false;
+            response.writeNoException();
+            response.writeInt(0);
+        }
+        return true;
+    }
+
+    private boolean bootCount(int code, Parcel data) throws RemoteException {
+        if (code != 1) return false;
+        IBinder callback = data.readStrongBinder();
+        data.enforceNoDataAvail();
+        int count = android.provider.Settings.Global.getInt(
+                context.getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, -1);
+        String descriptor = "com.google.android.gms.clearcut.internal.IBootCountCallbacks";
+        try (Callback c = new Callback(callback, descriptor, 1)) {
+            SafeParcel.status(c.out, count >= 0 ? SUCCESS : API_UNAVAILABLE);
+            c.out.writeInt(Math.max(count, 0));
+            c.send();
+        }
+        return true;
     }
 
     private boolean optOut(int code, Parcel data) throws RemoteException {

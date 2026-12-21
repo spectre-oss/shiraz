@@ -1652,6 +1652,24 @@ play-accounts-smoke: framework build/libshiraz-host.so
 	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayAccountsSmoke --support PlayServicesSmoke --marker PLAY_ACCOUNTS_OK
 check: play-accounts-smoke
 
+.PHONY: play-client-smoke
+play-client-smoke: framework build/libshiraz-host.so build/libshiraz-resources.so
+	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayClientSmoke --support PlayServicesSmoke --marker PLAY_CLIENT_OK
+check: play-client-smoke
+
+.PHONY: parcel-map-smoke
+parcel-map-smoke: framework
+	python3 scripts/java_framework_smoke.py ParcelMapSmoke --marker PARCEL_MAP_OK
+check: parcel-map-smoke
+
+# Independent AIDL proxies from the pinned microG sources. Optional, offline and test-only.
+AIDL ?= aidl
+KOTLINC ?= kotlinc
+GMSCORE ?= context/GmsCore
+.PHONY: play-interop-smoke
+play-interop-smoke: framework build/libshiraz-host.so
+	python3 scripts/play_services_interop.py --gmscore "$(GMSCORE)" --aidl "$(AIDL)" --kotlinc "$(KOTLINC)"
+
 .PHONY: archive-package-smoke
 archive-package-smoke: framework apk-fixture framework-resources build/libshiraz-host.so build/libshiraz-resources.so build/libshiraz-image.so
 	mkdir -p build/archive-package-smoke
