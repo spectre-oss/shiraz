@@ -7,9 +7,9 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.IBinder;
 import android.os.RemoteException;
-import android.util.Base64;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -73,13 +73,13 @@ final class WearData {
     }
 
     private static String encode(byte[] bytes) {
-        return bytes == null ? "-" : Base64.encodeToString(bytes, Base64.NO_WRAP);
+        return bytes == null ? "-" : Base64.getEncoder().encodeToString(bytes);
     }
 
     private static byte[] decode(String value) {
         if ("-".equals(value)) return null;
         if (value.length() > 4 * ((MAX_PAYLOAD + 2) / 3)) throw new IllegalStateException("Wear item size");
-        byte[] data = Base64.decode(value, Base64.NO_WRAP);
+        byte[] data = Base64.getDecoder().decode(value);
         if (data.length > MAX_PAYLOAD) throw new IllegalStateException("Wear item size");
         return data;
     }

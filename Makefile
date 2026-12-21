@@ -1665,6 +1665,11 @@ play-wearable-smoke: framework build/libshiraz-host.so
 	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayWearableSmoke --support PlayServicesSmoke --marker PLAY_WEARABLE_OK
 check: play-wearable-smoke
 
+.PHONY: preference-encoding-smoke
+preference-encoding-smoke: framework build/libshiraz-host.so
+	python3 scripts/java_framework_smoke.py PreferenceEncodingSmoke --marker PREFERENCE_ENCODING_OK
+check: preference-encoding-smoke
+
 .PHONY: parcel-map-smoke
 parcel-map-smoke: framework
 	python3 scripts/java_framework_smoke.py ParcelMapSmoke --marker PARCEL_MAP_OK

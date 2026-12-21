@@ -145,14 +145,41 @@ public final class HostPreferences implements AutoCloseable {
         if (value == null) { out.writeInt(-1); return; }
         if (value.length() > MAX_BYTES / 2) throw new IllegalArgumentException("Preference string too long");
         out.writeInt(value.length());
-        for (int i = 0; i < value.length(); ++i) out.writeChar(value.charAt(i));
+        if (value.length() < 64) {
+            for (int i = 0; i < value.length(); ++i) out.writeChar(value.charAt(i));
+            return;
+        }
+        // The on-disk format is a count of Java chars followed by big-endian
+        // code units, including any unpaired surrogates. Bulk copies preserve
+        // those exact units and avoid a synchronized stream write per char.
+        char[] chars = new char[Math.min(value.length(), 8192)];
+        byte[] bytes = new byte[chars.length * 2];
+        java.nio.CharBuffer buffer = ByteBuffer.wrap(bytes).asCharBuffer();
+        for (int offset = 0; offset < value.length(); offset += chars.length) {
+            int n = Math.min(chars.length, value.length() - offset);
+            value.getChars(offset, offset + n, chars, 0);
+            buffer.clear();
+            buffer.put(chars, 0, n);
+            out.write(bytes, 0, n * 2);
+        }
     }
     private static String string(DataInputStream in) throws IOException {
         int count = in.readInt();
         if (count == -1) return null;
         if (count < 0 || count > in.available() / 2) throw new IOException("Invalid preference string length");
         char[] text = new char[count];
-        for (int i = 0; i < count; ++i) text[i] = in.readChar();
+        if (count < 64) {
+            for (int i = 0; i < count; ++i) text[i] = in.readChar();
+            return new String(text);
+        }
+        byte[] bytes = new byte[2 * Math.min(count, 8192)];
+        java.nio.CharBuffer buffer = ByteBuffer.wrap(bytes).asCharBuffer();
+        for (int offset = 0; offset < count; offset += buffer.capacity()) {
+            int n = Math.min(buffer.capacity(), count - offset);
+            in.readFully(bytes, 0, 2 * n);
+            buffer.clear();
+            buffer.get(text, offset, n);
+        }
         return new String(text);
     }
     private static int count(DataInputStream in) throws IOException {
