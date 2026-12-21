@@ -8,6 +8,31 @@
     "com.google.android.gms.fonts": "Bundled Roboto, Noto and Droid fonts. No font downloads."
   },
   "modules": {
+    "com.google.android.gms.vision.dynamite": {
+      "version": 1,
+      "classes": {
+        "com.google.android.gms.vision.client.DynamiteNativeBarcodeDetectorCreator": "BarcodeCreator",
+        "com.google.android.gms.vision.barcode.ChimeraNativeBarcodeDetectorCreator": "BarcodeCreator"
+      },
+      "description": "On-device Vision barcode decoding from app-provided images. No face detection or OCR."
+    },
+    "com.google.android.gms.vision.dynamite.barcode": {
+      "version": 1,
+      "classes": {
+        "com.google.android.gms.vision.client.DynamiteNativeBarcodeDetectorCreator": "BarcodeCreator",
+        "com.google.android.gms.vision.barcode.ChimeraNativeBarcodeDetectorCreator": "BarcodeCreator"
+      },
+      "description": "Local Vision barcode reader. No camera access or remote scanning."
+    },
+    "com.google.android.gms.vision.barcode": {
+      "version": 1,
+      "classes": {
+        "com.google.android.gms.vision.barcode.mlkit.BarcodeScannerCreator": "MlKitBarcodeCreator",
+        "com.google.android.gms.vision.barcode.ChimeraNativeBarcodeDetectorCreator": "BarcodeCreator",
+        "com.google.android.gms.vision.client.DynamiteNativeBarcodeDetectorCreator": "BarcodeCreator"
+      },
+      "description": "Local Vision and ML Kit barcode decoding. No model downloads or image uploads."
+    },
     "com.google.android.gms.measurement.dynamite": {
       "version": 186,
       "classes": {

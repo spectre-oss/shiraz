@@ -51,6 +51,10 @@ INTERFACES = {
     ],
     "auth-workaccount": ["auth/account/IWorkAccountService", "auth/account/IWorkAccountCallback"],
     "oss-licenses": ["oss/licenses/IOSSLicenseService"],
+    "vision": [
+        "vision/barcode/internal/client/INativeBarcodeDetectorCreator",
+        "vision/barcode/internal/client/INativeBarcodeDetector",
+    ],
 }
 BASE = "com/google/android/gms"
 
@@ -67,6 +71,11 @@ def extract_parcelables(extract, source, generated):
         ],
         "appset": ["appset/AppSetIdRequestParams", "appset/AppSetInfoParcel"],
         "base": ["common/data/DataHolder"],
+        "vision-common": ["vision/internal/FrameMetadataParcel"],
+        "vision": [
+            "vision/barcode/Barcode",
+            "vision/barcode/internal/client/BarcodeDetectorOptions",
+        ],
         "measurement-base": [
             "measurement/api/internal/InitializationParams",
             "measurement/api/internal/ScionActivityInfo",
@@ -136,6 +145,38 @@ def extract_parcelables(extract, source, generated):
         (generated / f"{name}.java").write_text(
             f"package androidx.annotation; public @interface {name} {{}}\n"
         )
+
+
+def extract_mlkit(extract, source, generated):
+    module = "play-services-mlkit/barcode-scanning/src/main"
+    package = "com/google/mlkit/vision/barcode"
+    for name in (
+        "Address",
+        "Barcode",
+        "BarcodeScannerOptions",
+        "CalendarDateTime",
+        "CalendarEvent",
+        "ContactInfo",
+        "DriverLicense",
+        "Email",
+        "GeoPoint",
+        "ImageMetadata",
+        "PersonName",
+        "Phone",
+        "Sms",
+        "UrlBookmark",
+        "WiFi",
+    ):
+        path = f"{package}/internal/{name}"
+        extract(f"{module}/java/{path}.java", generated / (path + ".java"))
+        if name in ("Barcode", "BarcodeScannerOptions", "ImageMetadata"):
+            extract(f"{module}/aidl/{path}.aidl", source / (path + ".aidl"))
+    interfaces = []
+    for name in ("IBarcodeScannerCreator", "IBarcodeScanner"):
+        path = f"{package}/aidls/{name}.aidl"
+        extract(f"{module}/aidl/{path}", source / path)
+        interfaces.append(source / path)
+    return interfaces
 
 
 def extract_wearable(args, extract, source, generated):
@@ -245,6 +286,7 @@ def main():
         extract(f"{module}/java/{license_path}.java", generated / "License.java")
         extract_parcelables(extract, source, generated)
         interfaces = extract_wearable(args, extract, source, generated)
+        interfaces.extend(extract_mlkit(extract, source, generated))
         # Some contracts use these SDK types without imports. Declare them as
         # preprocessed framework types, as an Android SDK build would.
         framework = source / "framework.aidl"
@@ -282,6 +324,8 @@ def main():
             "PlayServicesSmoke",
             "--support",
             "LocationServicesSmoke",
+            "--support",
+            "PlayBarcodeSmoke",
             "--marker",
             "PLAY_MICROG_CLIENT_OK",
         ]

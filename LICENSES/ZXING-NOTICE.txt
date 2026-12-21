@@ -1,0 +1,33 @@
+ZXing Core 3.6.0 by the ZXing authors
+https://github.com/zxing/zxing/tree/438c36208697bc18759c287beab582d2288ebc21/core
+https://github.com/zxing/zxing/blob/438c36208697bc18759c287beab582d2288ebc21/LICENSE
+Apache License, Version 2.0, included in LICENSES/Apache-2.0.txt
+
+Shiraz builds the Java readers from the hash-checked source archive
+https://repo.maven.apache.org/maven2/com/google/zxing/core/3.6.0/core-3.6.0-sources.jar
+SHA-256 13ecdbc27cd2477f3f9d6eb99b9342c20b8fd4cc2a33be39af64b2004814b178
+
+During the framework build, Shiraz relocates the classes from com.google.zxing
+to shiraz.internal.zxing to avoid conflicting with app-provided versions.
+The source headers are retained and only the referenced classes are compiled.
+The barcode adapter is Shiraz code. No network service is involved in decoding.
+
+The upstream NOTICE follows.
+
+--------------------------------------------------------------------------------
+NOTICES FOR BARCODE4J
+--------------------------------------------------------------------------------
+
+Barcode4J
+Copyright 2002-2010 Jeremias Märki
+Copyright 2005-2006 Dietmar Bürkle
+
+Portions of this software were contributed under section 5 of the
+Apache License. Contributors are listed under:
+http://barcode4j.sourceforge.net/contributors.html
+
+--------------------------------------------------------------------------------
+NOTICES FOR JCOMMANDER
+--------------------------------------------------------------------------------
+
+Copyright 2010 Cedric Beust cedric@beust.com

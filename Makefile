@@ -168,8 +168,12 @@ runtime-aot-smoke: framework build/libshiraz-jni.so build/libshiraz-test-input.s
 	python3 scripts/art_smoke.py --program surface --aot
 
 framework: build/shiraz-framework.jar
-build/shiraz-framework.jar: $(shell rg --files java optional-java/icu-inner-overlay -g '*.java') src/shiraz/android_attributes.py scripts/build_framework.py rust/crates/services/shiraz-play-services/services.json VERSION
+build/shiraz-framework.jar: $(shell rg --files java optional-java/icu-inner-overlay -g '*.java') src/shiraz/android_attributes.py scripts/build_framework.py scripts/bootstrap_zxing.py rust/crates/services/shiraz-play-services/services.json VERSION
 	python3 scripts/build_framework.py
+
+.PHONY: zxing-deps
+zxing-deps:
+	python3 scripts/bootstrap_zxing.py
 apk-fixture: build/apk-fixture/fixture.apk
 build/apk-fixture/fixture.apk: $(shell rg --files tests/apk) scripts/build_apk_fixture.py scripts/fixture_images.py
 	python3 scripts/build_apk_fixture.py
@@ -1644,6 +1648,11 @@ check: play-location-smoke
 play-configuration-smoke: framework build/libshiraz-host.so
 	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayConfigurationSmoke --support PlayServicesSmoke --marker PLAY_CONFIGURATION_OK
 check: play-configuration-smoke
+
+.PHONY: play-barcode-smoke
+play-barcode-smoke: framework build/libshiraz-host.so
+	SHIRAZ_INTERNAL_GOOGLE_SERVICES=1 python3 scripts/java_framework_smoke.py shiraz.runtime.gms.PlayBarcodeSmoke --support PlayServicesSmoke --marker PLAY_BARCODE_OK
+check: play-barcode-smoke
 
 .PHONY: play-fonts-smoke
 play-fonts-smoke: framework build/libshiraz-text.so build/libshiraz-host.so

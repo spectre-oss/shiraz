@@ -15,9 +15,17 @@ public class Point implements Parcelable {
     @Override public int hashCode() { return 31 * x + y; }
     @Override public String toString() { return "Point(" + x + ", " + y + ")"; }
     public int describeContents() { return 0; }
-    public void writeToParcel(Parcel destination, int flags) { throw new UnsupportedOperationException("Point parcel transport is not implemented"); }
+    public void writeToParcel(Parcel destination, int flags) {
+        destination.writeInt(x);
+        destination.writeInt(y);
+    }
+    public void readFromParcel(Parcel source) { set(source.readInt(), source.readInt()); }
     public static final Parcelable.Creator<Point> CREATOR = new Parcelable.Creator<Point>() {
-        public Point createFromParcel(Parcel source) { throw new UnsupportedOperationException("Point parcel decoding is not implemented"); }
+        public Point createFromParcel(Parcel source) {
+            Point result = new Point();
+            result.readFromParcel(source);
+            return result;
+        }
         public Point[] newArray(int size) { return new Point[size]; }
     };
 }

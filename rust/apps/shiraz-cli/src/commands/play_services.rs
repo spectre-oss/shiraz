@@ -50,15 +50,16 @@ enum Action {
         #[arg(long)]
         json: bool,
     },
-    /// Show microG GmsCore attribution and the upstream Apache 2.0 license
+    /// Show microG GmsCore and ZXing notices and the Apache 2.0 license
     License,
 }
 
 pub fn cmd_play_services(args: PlayServicesArgs) -> CliResult<i32> {
     match args.action {
         Action::License => print!(
-            "{}\n{}",
+            "{}\n{}\n{}",
             include_str!("../../../../../LICENSES/MICROG-GMSCORE-NOTICE.txt"),
+            include_str!("../../../../../LICENSES/ZXING-NOTICE.txt"),
             include_str!("../../../../../LICENSES/Apache-2.0.txt")
         ),
         Action::Status { json } => {

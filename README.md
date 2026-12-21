@@ -250,6 +250,14 @@ them, returns no instance or session ID, and discards events without an
 upload. See `play-services status --json` under `catalog.modules` for the
 supported versions and classes.
 
+The Vision and ML Kit barcode adapters decode app-supplied frames locally
+with [ZXing Core](https://github.com/zxing/zxing/tree/zxing-3.6.0/core).
+They do not request the camera, keep images or follow decoded links.
+The framework build checks the pinned Java source archive from Maven
+Central and relocates its classes to keep app SDKs isolated. Run
+`make zxing-deps` to populate the build cache in advance. The standalone
+executable includes the decoder and runs without that cache.
+
 To check Binder interoperability offline, provide a local microG Git checkout
 containing the [pinned revision](https://github.com/microg/GmsCore/tree/998388eba3cc2e09deae4a5387c962e3fc6770e4),
 Android's AIDL compiler and Kotlin's JVM compiler. Run
@@ -371,6 +379,7 @@ Shiraz's original code is licensed under [GPL-3.0-only](LICENSE). Third-party co
 | Noto fonts | SIL Open Font License 1.1 · [Noto fonts notice](LICENSES/NOTO-FONTS.txt) |
 | [Komi Store](https://github.com/komi-store/komi-store) Android discovery and release selection reference | [Apache-2.0](LICENSES/Apache-2.0.txt) · [Komi Store notice](LICENSES/KOMI-STORE-NOTICE.txt) |
 | [microG GmsCore](https://github.com/microg/GmsCore) Android service protocol reference | [Apache-2.0](LICENSES/Apache-2.0.txt) · [microG notice](LICENSES/MICROG-GMSCORE-NOTICE.txt) |
+| [ZXing Core](https://github.com/zxing/zxing/tree/zxing-3.6.0/core) local barcode decoder | [Apache-2.0](LICENSES/Apache-2.0.txt) · [ZXing notice](LICENSES/ZXING-NOTICE.txt) |
 | macOS text, path, and image libraries | FreeType (FTL), HarfBuzz / fontconfig / pixman (MIT-style), cairo (LGPL-2.1), libwebp (BSD-3-Clause + patent grant), libjpeg-turbo (IJG, BSD-3-Clause, zlib) · [macOS graphics notice](LICENSES/MACOS-GRAPHICS-NOTICE.txt). *This software is based in part on the work of the Independent JPEG Group.* |
 | [unkernel](https://github.com/pithings/unkernel) (`Linux 7.3` + `kwemu` on WebAssembly, by Pooya Parsa) | MIT (JS SDK) & GPL-2.0 (kernel bundle) · [unkernel notice](LICENSES/UNKERNEL-NOTICE.txt) |
 | macOS OpenGL ES & GPU canvas libraries | ANGLE (BSD-3-Clause), Abseil (Apache-2.0), Chromium zlib (Zlib), Chromium zlib/google & anglebase (BSD-3-Clause), xxHash (BSD-2-Clause), Skia with skcms (BSD-3-Clause) · [macOS GPU notice](LICENSES/MACOS-GPU-NOTICE.txt) |

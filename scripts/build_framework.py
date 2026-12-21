@@ -9,8 +9,11 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
+
+from bootstrap_zxing import prepare_sources
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
@@ -124,20 +127,25 @@ def main():
     core_classes = java_lib_base / 'core-libart-hostdex_intermediates/classes.jar'
     if not core_oj.is_file() or not core_classes.is_file():
         raise SystemExit('Host ART Java interfaces are missing. Run make runtime-art.')
-    subprocess.run(
-        [
-            'javac',
-            '--release',
-            '8',
-            '-Xlint:-options',
-            '-cp',
-            str(core_classes),
-            '-d',
-            str(classes),
-            *map(str, sources),
-        ],
-        check=True,
-    )
+    with tempfile.TemporaryDirectory(dir=build, prefix='zxing-src-') as source_path:
+        prepare_sources(source_path)
+        subprocess.run(
+            [
+                'javac',
+                '--release',
+                '8',
+                '-Xlint:-options',
+                '-cp',
+                str(core_classes),
+                '-sourcepath',
+                source_path,
+                '-implicit:class',
+                '-d',
+                str(classes),
+                *map(str, sources),
+            ],
+            check=True,
+        )
     if java9_sources:
         subprocess.run(
             [

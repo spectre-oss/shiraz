@@ -82,6 +82,7 @@ fn offline_notice_credits_the_protocol_reference() {
     assert!(out.status.success());
     let notice = String::from_utf8(out.stdout).unwrap();
     assert!(notice.contains("microG GmsCore"));
+    assert!(notice.contains("ZXing Core"));
     assert!(notice.contains("Apache License"));
     assert!(notice.contains("END OF TERMS AND CONDITIONS"));
 }

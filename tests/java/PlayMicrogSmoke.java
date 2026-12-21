@@ -32,6 +32,15 @@ import com.google.android.gms.dynamic.IObjectWrapper;
 import com.google.android.gms.dynamic.ObjectWrapper;
 import com.google.android.gms.dynamite.IDynamiteLoader;
 import com.google.android.gms.measurement.api.internal.*;
+import com.google.android.gms.vision.barcode.Barcode;
+import com.google.android.gms.vision.barcode.internal.client.BarcodeDetectorOptions;
+import com.google.android.gms.vision.barcode.internal.client.INativeBarcodeDetector;
+import com.google.android.gms.vision.barcode.internal.client.INativeBarcodeDetectorCreator;
+import com.google.android.gms.vision.internal.FrameMetadataParcel;
+import com.google.mlkit.vision.barcode.aidls.IBarcodeScanner;
+import com.google.mlkit.vision.barcode.aidls.IBarcodeScannerCreator;
+import com.google.mlkit.vision.barcode.internal.BarcodeScannerOptions;
+import com.google.mlkit.vision.barcode.internal.ImageMetadata;
 import com.google.android.gms.common.data.DataHolder;
 import com.google.android.gms.wearable.internal.*;
 import org.microg.gms.wearable.BaseWearableCallbacks;
@@ -396,6 +405,65 @@ public final class PlayMicrogSmoke {
         check(methods == 58, "measurement method count " + methods);
     }
 
+    private static void codes(Client app) throws Exception {
+        Context remote = app.createPackageContext(GMS, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
+        Class<?> entry = remote.getClassLoader().loadClass(GMS + ".chimera.container.DynamiteLoaderImpl");
+        IDynamiteLoader loader = IDynamiteLoader.Stub.asInterface((IBinder) entry.newInstance());
+        IObjectWrapper client = ObjectWrapper.wrap(app);
+        BarcodeDetectorOptions options = new BarcodeDetectorOptions();
+        options.formats = Barcode.QR_CODE;
+        BarcodeScannerOptions policy = new BarcodeScannerOptions();
+        policy.supportedFormats = Barcode.QR_CODE;
+        for (String id : new String[]{".vision.dynamite", ".vision.dynamite.barcode", ".vision.barcode"}) {
+            Context module = (Context) ObjectWrapper.unwrap(loader.createModuleContextV2(client, GMS + id, 1));
+            ClassLoader classes = module.getClassLoader();
+            String name = id.endsWith(".dynamite") ? ".vision.client.DynamiteNativeBarcodeDetectorCreator"
+                    : ".vision.barcode.ChimeraNativeBarcodeDetectorCreator";
+            INativeBarcodeDetectorCreator creator = INativeBarcodeDetectorCreator.Stub.asInterface(
+                    (IBinder) classes.loadClass(GMS + name).newInstance());
+            INativeBarcodeDetector reader = creator.create(client, options);
+            PlayBarcodeSmoke.Frame qr = PlayBarcodeSmoke.FRAMES[8];
+            FrameMetadataParcel frame = new FrameMetadataParcel();
+            frame.width = qr.width;
+            frame.height = qr.height;
+            Barcode[] hits = reader.detectBytes(ObjectWrapper.wrap(qr.buffer()), frame);
+            check(hits.length == 1 && qr.text.equals(hits[0].rawValue) && hits[0].format == Barcode.QR_CODE,
+                    "Vision result");
+            check(hits[0].valueFormat == Barcode.URL && qr.text.equals(hits[0].url.url)
+                    && hits[0].cornerPoints.length >= 3 && hits[0].getBoundingBox().width() > 0, "Vision link");
+            reader.close();
+            if (!id.equals(".vision.barcode")) continue;
+            IBarcodeScannerCreator factory = IBarcodeScannerCreator.Stub.asInterface((IBinder) classes.loadClass(
+                    GMS + ".vision.barcode.mlkit.BarcodeScannerCreator").newInstance());
+            IBarcodeScanner scanner = factory.create(client, policy);
+            scanner.init();
+            ImageMetadata image = new ImageMetadata();
+            image.format = android.graphics.ImageFormat.NV21;
+            for (int i : new int[]{8, 13, 14, 15, 16, 17, 18, 19, 20}) {
+                qr = PlayBarcodeSmoke.FRAMES[i];
+                image.width = qr.width;
+                image.height = qr.height;
+                java.util.List<com.google.mlkit.vision.barcode.internal.Barcode> list =
+                        scanner.detect(ObjectWrapper.wrap(qr.buffer()), image);
+                check(list.size() == 1, "ML Kit count");
+                com.google.mlkit.vision.barcode.internal.Barcode hit = list.get(0);
+                check(hit.format == Barcode.QR_CODE && qr.text.equals(hit.rawValue)
+                        && hit.cornerPoints.length >= 3 && hit.rawBytes.length > 0, "ML Kit result");
+                if (i == 8) check(hit.valueType == 8 && qr.text.equals(hit.urlBookmark.url), "ML Kit link");
+                if (i == 13) check(hit.valueType == 9 && hit.wifi.encryptionType == 2, "ML Kit WiFi");
+                if (i == 14) check(hit.valueType == 4 && hit.phone.number.startsWith("+"), "ML Kit phone");
+                if (i == 16) check(hit.email.address.equals("local@example.invalid"), "ML Kit email");
+                if (i == 17) check(hit.geoPoint.lat == 48.2 && hit.geoPoint.lng == 16.3, "ML Kit coordinates");
+                if (i == 18) check(hit.sms.message.equals("hello"), "ML Kit SMS");
+                if (i == 19) check(hit.contactInfo.name.formattedName.equals("Local Example")
+                        && hit.contactInfo.emails[0].address.equals("demo@example.invalid"), "ML Kit contact");
+                if (i == 20) check(hit.calendarEvent.start.year == 2025 && hit.calendarEvent.start.isUtc,
+                        "ML Kit date");
+            }
+            scanner.close();
+        }
+    }
+
     private static void wear(Client app) throws Exception {
         try (Link link = new Link(app, GMS + ".wearable.BIND")) {
             IWearableService remote = IWearableService.Stub.asInterface(connectOriginal(link.await(), 14));
@@ -501,6 +569,7 @@ public final class PlayMicrogSmoke {
             broker(app);
             legacy(app);
             modules(app);
+            codes(app);
             clients(app);
             identifiersAndStorage(app);
             wear(app);
