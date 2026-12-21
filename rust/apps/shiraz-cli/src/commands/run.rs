@@ -31,6 +31,22 @@ pub struct RunArgs {
         help = "Matching native-only ABI split APK; code/resource splits are unsupported"
     )]
     pub native_split: Option<PathBuf>,
+    #[command(flatten)]
+    pub options: RunOptions,
+    #[arg(
+        long,
+        help = "Isolate the app process using the native OS sandbox (default; Linux Landlock, macOS Seatbelt, Windows Job Object)"
+    )]
+    pub sandbox: bool,
+    #[arg(
+        long,
+        help = "Disable the default OS sandbox for this launch (incompatible with --no-network)"
+    )]
+    pub no_sandbox: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct RunOptions {
     #[arg(long, default_value_t = 360)]
     pub width: u32,
     #[arg(long, default_value_t = 640)]
@@ -52,16 +68,6 @@ pub struct RunArgs {
         value_parser = ["VERBOSE", "DEBUG", "INFO", "WARN", "ERROR", "ASSERT", "SILENT"]
     )]
     pub log_level: String,
-    #[arg(
-        long,
-        help = "Isolate the app process using the native OS sandbox (default; Linux Landlock, macOS Seatbelt, Windows Job Object)"
-    )]
-    pub sandbox: bool,
-    #[arg(
-        long,
-        help = "Disable the default OS sandbox for this launch (incompatible with --no-network)"
-    )]
-    pub no_sandbox: bool,
     #[arg(long, help = "Deny network access inside the app sandbox")]
     pub no_network: bool,
 }
@@ -94,7 +100,38 @@ pub struct AppWorkerArgs {
 }
 
 pub fn cmd_run(args: RunArgs) -> CliResult<i32> {
-    if args.no_sandbox && (args.sandbox || args.no_network) {
+    run_inner(args, None)
+}
+
+pub(super) fn run_store(
+    options: RunOptions,
+    repo: &shiraz_store::Repository,
+    download: &shiraz_store::Download,
+) -> CliResult<i32> {
+    let args = RunArgs {
+        apk: download.path.clone(),
+        registry: None,
+        native_split: None,
+        options,
+        sandbox: true,
+        no_sandbox: false,
+    };
+    run_inner(args, Some((repo, &download.verified)))
+}
+
+fn run_inner(
+    input: RunArgs,
+    store: Option<(&shiraz_store::Repository, &shiraz_verify::VerifiedSignature)>,
+) -> CliResult<i32> {
+    let RunArgs {
+        apk,
+        registry,
+        native_split,
+        options: args,
+        sandbox,
+        no_sandbox,
+    } = input;
+    if no_sandbox && (sandbox || args.no_network) {
         return Err(CliError::Message(
             "--no-sandbox cannot be combined with --sandbox or --no-network".to_owned(),
         ));
@@ -109,13 +146,37 @@ pub fn cmd_run(args: RunArgs) -> CliResult<i32> {
     let mut env = current_env_map();
     ensure_nix_runtime_env(&mut env, Some(&root));
 
-    let use_sandbox = !args.no_sandbox;
+    let use_sandbox = !no_sandbox;
     let allow_network = !args.no_network;
     let log_level = LogLevel::parse(&args.log_level)?;
-    let report = inspect_apk_path_with_env(&args.apk, true, &env)?;
+    let report = inspect_apk_path_with_env(&apk, true, &env)?;
+    if let Some((repo, verified)) = store {
+        if report.apk_sha256 != verified.apk_sha256.as_ref() {
+            return Err(CliError::Message(
+                "Store APK changed after verification".into(),
+            ));
+        }
+        // Never give an unrelated GitHub project the profile of a local APK
+        // merely because both declare the same Android package name.
+        use sha2::{Digest, Sha256};
+        let scope = Sha256::digest(serde_json::to_vec(&(
+            repo.to_string().to_ascii_lowercase(),
+            &verified.verified_signers_sha256,
+        ))?);
+        let base = env
+            .get("SHIRAZ_DATA_ROOT")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root.clone());
+        let private = base.join("store").join(format!("{scope:x}"));
+        env.insert(
+            "SHIRAZ_DATA_ROOT".into(),
+            private.to_string_lossy().into_owned(),
+        );
+    }
 
-    if let Some(reg_dir) = args.registry {
-        if args.native_split.is_some() {
+    if let Some(reg_dir) = registry {
+        if native_split.is_some() {
             return Err(CliError::Message(
                 "Registered native split launch is not implemented".to_owned(),
             ));
@@ -184,7 +245,7 @@ pub fn cmd_run(args: RunArgs) -> CliResult<i32> {
         return Ok(session_exit_status(&result));
     }
 
-    let mut opts = RunActivityOptions::for_launcher(root, host, args.apk, report);
+    let mut opts = RunActivityOptions::for_launcher(root, host, apk, report);
     opts.width = args.width;
     opts.height = args.height;
     opts.frames = args.frames;
@@ -195,7 +256,7 @@ pub fn cmd_run(args: RunArgs) -> CliResult<i32> {
     opts.sandbox = use_sandbox;
     opts.allow_network = allow_network;
     opts.environ = env;
-    opts.native_split = args.native_split;
+    opts.native_split = native_split;
     Ok(run_activity(&opts)?)
 }
 

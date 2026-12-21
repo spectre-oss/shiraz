@@ -12,6 +12,7 @@ shiraz
 shiraz --version
 shiraz help [<command...>]
 shiraz fdroid help [<command>]
+shiraz store help [<command>]
 shiraz pkg help [<command>]
 
 # APK Inspection, Signing & Registration
@@ -55,6 +56,14 @@ shiraz ctl autostart-off
 # Active Resources
 shiraz resources [--package <package>] [--kind <microphone|camera|audio-output|location|sensor|notification|wake-lock|clipboard|video-codec|speech>]
 shiraz stop-resource (--id <id> | --package <package> | --kind <kind> | --all)...
+
+# Komi Store & GitHub Releases
+shiraz store list [--category <trending|new-releases|most-popular>] [--page <number>] [--limit <count>] [--json]
+shiraz store search <query> [--page <number>] [--limit <count>] [--json]
+shiraz store versions <repo> [--page <number>] [--limit <count>] [--json]
+shiraz store fetch <repo> --output <file> [--version <tag>] [--asset <filename>] [--sha256 <hex>]
+shiraz store run <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network]
+shiraz store license
 
 # F-Droid
 shiraz fdroid sync --cache <dir> [--max-age <seconds>]

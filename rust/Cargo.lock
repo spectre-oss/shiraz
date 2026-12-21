@@ -3059,6 +3059,7 @@ dependencies = [
  "shiraz-registry",
  "shiraz-sandbox",
  "shiraz-session",
+ "shiraz-store",
  "shiraz-types",
  "shiraz-verify",
  "shiraz-wire",
@@ -3328,6 +3329,20 @@ dependencies = [
  "sha2 0.10.9",
  "tar",
  "tempfile",
+]
+
+[[package]]
+name = "shiraz-store"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "shiraz-types",
+ "shiraz-verify",
+ "tempfile",
+ "thiserror 2.0.21",
+ "ureq",
+ "url",
 ]
 
 [[package]]

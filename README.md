@@ -114,6 +114,50 @@ selecting a local regular file gives the app a read-only Android URI for a copy
 of that file (up to 512 MiB). Browsing and canceling do not grant directory access.
 Shiraz removes its temporary copy on normal shutdown. The app can keep its own copy.
 
+### Browse Komi Store and run a GitHub release
+
+The Rust CLI uses [Komi Store](https://github.com/komi-store/komi-store) for
+Android discovery and [GitHub Releases](https://docs.github.com/en/rest/releases/releases)
+for the APKs. Use `store` or its alias `komi`. No GitHub account is required.
+
+```sh
+shiraz store list
+shiraz store list --category new-releases --limit 10
+shiraz store search calculator
+shiraz store versions FossifyOrg/Calculator
+shiraz store run FossifyOrg/Calculator --version 1.4.0 --no-network
+shiraz store fetch FossifyOrg/Calculator --version 1.4.0 --output calculator.apk
+shiraz store license
+```
+
+List categories include `trending`, `new-releases` and `most-popular`.
+List, search and versions accept `--page`, `--limit` and `--json`. A full
+GitHub repository URL also works. Versions shows APKs on the requested
+page of releases and marks the preferred build for your CPU with `*`.
+By default, Shiraz chooses the newest stable release with an APK among
+the first 30 releases. Use `--version` with an exact tag for an older
+release or a prerelease. Use `--asset` with the exact filename to choose
+between editions. Split packages and app bundles are unsupported.
+
+Search terms go to Komi Store. Category lists can use its GitHub mirror
+when the service is unavailable. The launcher fetches public release metadata
+and assets from GitHub even with `--no-network`, which applies to the app.
+GitHub's [public API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+apply. Only run releases from publishers you trust. Shiraz checks the APK
+signature and any GitHub SHA-256 digest before launch. Use `--sha256` to
+pin an independently obtained digest. A valid signature alone does not
+establish that a publisher is trustworthy or an app is compatible.
+
+Downloads are limited to 512 MiB. The launcher rechecks cached APKs under
+`$XDG_CACHE_HOME/shiraz/store/apks` (default `~/.cache/shiraz/store/apks`).
+Without a published or pinned digest, a launch uses a temporary download.
+The standalone CLI keeps each repository and signer set's app profiles
+under `$XDG_DATA_HOME/shiraz/store` (default `~/.local/share/shiraz/store`).
+Different versions with the same signer share the app's data. Consider the
+app's downgrade support before opening older versions.
+
+### F-Droid
+
 To verify and fetch an open-source APK from F-Droid using Shiraz's pinned repository check:
 
 ```sh
@@ -223,6 +267,7 @@ Shiraz's original code is licensed under [GPL-3.0-only](LICENSE). Third-party co
 | Bionic translation linker (`android_translation_layer`) | Original BSD-style notice · [Bionic linker notice](LICENSES/BIONIC-LINKER.txt) |
 | Skia & libsndfile | BSD-3-Clause / LGPL-2.1-or-later · [Skia notice](LICENSES/SKIA-NOTICE.txt) · [sndfile notice](LICENSES/SNDFILE-NOTICE.txt) |
 | Noto fonts | SIL Open Font License 1.1 · [Noto fonts notice](LICENSES/NOTO-FONTS.txt) |
+| [Komi Store](https://github.com/komi-store/komi-store) Android discovery and release selection reference | [Apache-2.0](LICENSES/Apache-2.0.txt) · [Komi Store notice](LICENSES/KOMI-STORE-NOTICE.txt) |
 | macOS text, path, and image libraries | FreeType (FTL), HarfBuzz / fontconfig / pixman (MIT-style), cairo (LGPL-2.1), libwebp (BSD-3-Clause + patent grant), libjpeg-turbo (IJG, BSD-3-Clause, zlib) · [macOS graphics notice](LICENSES/MACOS-GRAPHICS-NOTICE.txt). *This software is based in part on the work of the Independent JPEG Group.* |
 | [unkernel](https://github.com/pithings/unkernel) (`Linux 7.3` + `kwemu` on WebAssembly, by Pooya Parsa) | MIT (JS SDK) & GPL-2.0 (kernel bundle) · [unkernel notice](LICENSES/UNKERNEL-NOTICE.txt) |
 | macOS OpenGL ES & GPU canvas libraries | ANGLE (BSD-3-Clause), Abseil (Apache-2.0), Chromium zlib (Zlib), Chromium zlib/google & anglebase (BSD-3-Clause), xxHash (BSD-2-Clause), Skia with skcms (BSD-3-Clause) · [macOS GPU notice](LICENSES/MACOS-GPU-NOTICE.txt) |

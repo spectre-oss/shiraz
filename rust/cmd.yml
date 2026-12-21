@@ -4,15 +4,15 @@
 version: 1
 blueprint: shiraz-cli
 progress:
-  total: 55
-  done: 55
+  total: 62
+  done: 62
   in_progress: 0
   pending: 0
 global_options:
   - "--help, -h"
 groups:
   - name: "Version & Help"
-    progress: "4/4"
+    progress: "5/5"
     commands:
       # --version is a standalone invocation. It is not inherited by subcommands.
       - command: "shiraz --version"
@@ -20,6 +20,8 @@ groups:
       - command: "shiraz help [<command...>]"
         status: done
       - command: "shiraz fdroid help [<command>]"
+        status: done
+      - command: "shiraz store help [<command>]"
         status: done
       - command: "shiraz pkg help [<command>]"
         status: done
@@ -195,6 +197,50 @@ groups:
           - "--package <package>"
           - "--kind <kind>"
           - "--all"
+
+  - name: "Komi Store & GitHub Releases"
+    progress: "6/6"
+    commands:
+      # "komi" is an alias for "store". A repo is OWNER/REPO or a public GitHub URL.
+      - command: "shiraz store list [--category <trending|new-releases|most-popular>] [--page <number>] [--limit <count>] [--json]"
+        status: done
+        options:
+          - "--category <trending|new-releases|most-popular>"
+          - "--page <number>"
+          - "--limit <count>"
+          - "--json"
+      - command: "shiraz store search <query> [--page <number>] [--limit <count>] [--json]"
+        status: done
+        options: &store-page
+          - "--page <number>"
+          - "--limit <count>"
+          - "--json"
+      - command: "shiraz store versions <repo> [--page <number>] [--limit <count>] [--json]"
+        status: done
+        options: *store-page
+      - command: "shiraz store fetch <repo> --output <file> [--version <tag>] [--asset <filename>] [--sha256 <hex>]"
+        status: done
+        options:
+          - "--output <file>"
+          - "--version <tag>"
+          - "--asset <filename>"
+          - "--sha256 <hex>"
+      - command: "shiraz store run <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network]"
+        status: done
+        options:
+          - "--version <tag>"
+          - "--asset <filename>"
+          - "--sha256 <hex>"
+          - "--width <pixels>"
+          - "--height <pixels>"
+          - "--frames <count>"
+          - "--snapshot <file>"
+          - "--timeout <seconds>"
+          - "--device-profile <file>"
+          - "--log-level <level>"
+          - "--no-network"
+      - command: "shiraz store license"
+        status: done
 
   - name: "F-Droid"
     progress: "2/2"

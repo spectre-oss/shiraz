@@ -7,6 +7,7 @@ members = [
     "crates/apk/shiraz-apk",
     "crates/apk/shiraz-verify",
     "crates/apk/shiraz-fdroid",
+    "crates/apk/shiraz-store",
     "crates/host/shiraz-android-fonts",
     "crates/host/shiraz-android-process",
     "crates/host/shiraz-gpu",
@@ -50,6 +51,7 @@ shiraz-wire = { path = "crates/core/shiraz-wire" }
 shiraz-apk = { path = "crates/apk/shiraz-apk" }
 shiraz-verify = { path = "crates/apk/shiraz-verify" }
 shiraz-fdroid = { path = "crates/apk/shiraz-fdroid" }
+shiraz-store = { path = "crates/apk/shiraz-store" }
 shiraz-platform = { path = "crates/host/shiraz-platform" }
 shiraz-sandbox = { path = "crates/host/shiraz-sandbox" }
 shiraz-desktop = { path = "crates/host/shiraz-desktop" }
@@ -90,4 +92,5 @@ tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
 ureq = { version = "2.12.1", default-features = false, features = ["tls", "gzip"] }
+url = "2.5.9"
 zip = { version = "2.6.1", default-features = false, features = ["deflate"] }

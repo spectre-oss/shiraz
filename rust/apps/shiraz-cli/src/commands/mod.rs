@@ -11,6 +11,7 @@ pub mod package;
 pub mod pkg;
 pub mod resources;
 pub mod run;
+pub mod store;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -36,6 +37,8 @@ pub enum CliError {
     Wire(#[from] shiraz_wire::WireError),
     #[error(transparent)]
     Apk(#[from] shiraz_apk::ApkError),
+    #[error(transparent)]
+    Store(#[from] shiraz_store::StoreError),
     #[error(transparent)]
     Platform(#[from] shiraz_platform::PlatformError),
     #[error(transparent)]
@@ -201,6 +204,8 @@ pub enum Commands {
         about = "F-Droid repository: signed index and verified APK downloads"
     )]
     Fdroid(fdroid::FdroidArgs),
+    #[command(visible_alias = "komi", about = "Browse Komi Store and run signed Android APKs from GitHub Releases")]
+    Store(store::StoreArgs),
     #[command(
         name = "install-desktop",
         about = "Install a native OS desktop launcher for an APK"
@@ -296,6 +301,7 @@ fn dispatch_command(cmd: Commands) -> CliResult<i32> {
         Commands::SuperviseJobs(args) => jobs::cmd_supervise_jobs(args),
         Commands::JobServiceUnit(args) => jobs::cmd_job_service_unit(args),
         Commands::Fdroid(args) => fdroid::cmd_fdroid(args),
+        Commands::Store(args) => store::cmd_store(args),
         Commands::InstallDesktop(args) => desktop::cmd_install_desktop(args),
         Commands::UninstallDesktop(args) => desktop::cmd_uninstall_desktop(args),
         Commands::Daemon(args) => daemon::cmd_daemon(args),
