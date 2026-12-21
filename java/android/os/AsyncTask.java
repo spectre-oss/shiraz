@@ -56,7 +56,9 @@ public abstract class AsyncTask<Params, Progress, Result> {
                 try {
                     if (Looper.myLooper() != Looper.getMainLooper() && Process.getThreadPriority(Process.myTid()) < Process.THREAD_PRIORITY_BACKGROUND)
                         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-                    result = doInBackground(parameters);
+                    shiraz.runtime.OsmAndMapFiles indexes = shiraz.runtime.OsmAndMapFiles.beforeReload(AsyncTask.this);
+                    try { result = doInBackground(parameters); }
+                    finally { if (indexes != null) indexes.afterReload(); }
                     return result;
                 } catch (Throwable error) {
                     failure = error;

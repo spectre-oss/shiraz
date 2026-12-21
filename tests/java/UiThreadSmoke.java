@@ -71,6 +71,7 @@ public final class UiThreadSmoke {
    check(idleDuringGesture[0]==0,"Gesture drain does not fire IdleHandlers");
    handler.removeCallbacksAndMessages(null);
    Looper.myQueue().removeIdleHandler(gestureIdle);
+   net.osmand.plus.resources.IndexReloadFixture.check();
    checkPoolShutdown();
    System.out.println("UI_THREAD_DISPATCH_OK");
   }finally{Looper.shirazShutdownMain();}

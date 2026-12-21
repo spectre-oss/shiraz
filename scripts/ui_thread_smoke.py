@@ -40,6 +40,7 @@ subprocess.run(
         '-d',
         str(classes),
         str(ROOT / 'tests/java/UiThreadSmoke.java'),
+        str(ROOT / 'tests/java/net/osmand/plus/resources/IndexReloadFixture.java'),
     ],
     check=True,
 )
