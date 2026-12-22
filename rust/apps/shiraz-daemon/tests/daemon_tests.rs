@@ -934,32 +934,37 @@ fi
 
 #[tokio::test]
 async fn f06_duplicate_daemon_startup_gracefully_takes_over_without_orphan() {
+    async fn assert_serving(daemon: &ShirazDaemon, sandbox: bool) {
+        // Both daemons share a PID and the filesystem may recycle an inode.
+        // Match the advertised configuration, then verify the live responder.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(bytes) = std::fs::read(&daemon.status_path)
+                    && let Ok(status) = DaemonStatus::decode_status_json(&bytes)
+                    && status.state == DaemonState::Ready
+                    && status.sandbox == sandbox
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("daemon failed to publish ready status");
+        let sock = daemon.sock_path.clone();
+        let reply =
+            tokio::task::spawn_blocking(move || ipc_roundtrip(&sock, r#"{"cmd":"status"}"#))
+                .await
+                .unwrap();
+        assert_eq!(reply["ok"], true);
+        assert_eq!(reply["status"]["sandbox"], sandbox);
+        assert_eq!(reply["status"]["state"], "ready");
+    }
+
     let tmp = TempDir::new().unwrap();
     let env = test_env(tmp.path());
-    let reg_dir = tmp.path().join("reg");
-
-    let cfg1 = DaemonConfig {
-        registry_dir: Some(reg_dir.clone()),
-        prewarm_memory: false,
-        aot_enabled: false,
-        shiraz_root: Some(tmp.path().to_path_buf()),
-        host_dir: Some(tmp.path().join("host")),
-        env: env.clone(),
-        ..DaemonConfig::default()
-    };
-    let d1 = ShirazDaemon::new(cfg1, tokio::runtime::Handle::current()).unwrap();
-    let sock_path = d1.sock_path.clone();
-    let h1 = tokio::spawn(Arc::clone(&d1).serve_forever());
-    for _ in 0..100 {
-        if sock_path.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let ino1 = std::fs::symlink_metadata(&sock_path).unwrap().ino();
-
-    let cfg2 = DaemonConfig {
-        registry_dir: Some(reg_dir),
+    let cfg = DaemonConfig {
+        registry_dir: Some(tmp.path().join("reg")),
         prewarm_memory: false,
         aot_enabled: false,
         shiraz_root: Some(tmp.path().to_path_buf()),
@@ -967,40 +972,45 @@ async fn f06_duplicate_daemon_startup_gracefully_takes_over_without_orphan() {
         env,
         ..DaemonConfig::default()
     };
-    let d2 = ShirazDaemon::new(cfg2, tokio::runtime::Handle::current()).unwrap();
-    let h2 = tokio::spawn(Arc::clone(&d2).serve_forever());
+    let d1 = ShirazDaemon::new(
+        DaemonConfig {
+            sandbox: false,
+            ..cfg.clone()
+        },
+        tokio::runtime::Handle::current(),
+    )
+    .unwrap();
+    let h1 = tokio::spawn(Arc::clone(&d1).serve_forever());
+    assert_serving(&d1, false).await;
 
-    // Old daemon must exit cleanly instead of remaining an orphan.
+    let d2 = ShirazDaemon::new(cfg, tokio::runtime::Handle::current()).unwrap();
+    let h2 = tokio::spawn(Arc::clone(&d2).serve_forever());
     tokio::time::timeout(Duration::from_secs(5), h1)
         .await
         .expect("d1 did not exit on takeover")
         .unwrap()
         .unwrap();
+    assert_serving(&d2, true).await;
 
-    // Wait briefly for d2 to bind control.sock after d1 exits.
-    for _ in 0..100 {
-        if sock_path.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    // A worker from d1 can finish after d2 has published its status.
+    d1.publish_status_sync().unwrap();
+    let active =
+        DaemonStatus::decode_status_json(&std::fs::read(&d2.status_path).unwrap()).unwrap();
+    assert!(active.sandbox);
+    assert_eq!(active.state, DaemonState::Ready);
 
-    // New daemon owns control.sock with a fresh socket and ready status.
-    let sock_check = sock_path.clone();
-    let st = tokio::task::spawn_blocking(move || ipc_roundtrip(&sock_check, r#"{"cmd":"status"}"#))
-        .await
-        .unwrap();
-    assert_eq!(st["ok"], true);
-    let ino2 = std::fs::symlink_metadata(&sock_path).unwrap().ino();
-    assert_ne!(ino1, ino2);
-
-    let sock_shut = sock_path.clone();
+    let sock_shut = d2.sock_path.clone();
     let shut =
         tokio::task::spawn_blocking(move || ipc_roundtrip(&sock_shut, r#"{"cmd":"shutdown"}"#))
             .await
             .unwrap();
     assert_eq!(shut["ok"], true);
-    h2.await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), h2)
+        .await
+        .expect("d2 did not exit on shutdown")
+        .unwrap()
+        .unwrap();
+    assert!(!d2.sock_path.exists());
 }
 
 #[tokio::test]

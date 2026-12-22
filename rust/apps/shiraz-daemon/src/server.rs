@@ -705,9 +705,34 @@ impl ShirazDaemon {
     }
 
     pub fn publish_status_sync(&self) -> Result<()> {
+        // A takeover holds the exclusive lock until its own status is visible.
+        // The retiring process must never wait for the caller stopping it.
+        let _lock = match self.control_lock(LockMode::Shared, false) {
+            Ok(lock) => lock,
+            Err(shiraz_platform::PlatformError::LockBusy(_)) => return Ok(()),
+            Err(err) => return Err(err.into()),
+        };
+        self.publish_status_locked()
+    }
+
+    fn publish_status_locked(&self) -> Result<()> {
         self.bump_state_gen();
         let snap = self.status_snapshot_sync();
-        publish_status(&self.status_path, &snap)
+        if !self.stop_flag.load(Ordering::Acquire) {
+            return publish_status(&self.status_path, &snap);
+        }
+
+        // Worker callbacks can outlive the socket, including a replacement
+        // in the same process. Only publish the final state of an idle path.
+        if snap.state == DaemonState::Disabled {
+            match std::fs::symlink_metadata(&self.sock_path) {
+                Ok(_) => return Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+            write_disabled_status_if_owner(&self.status_path, &snap, std::process::id())?;
+        }
+        Ok(())
     }
 
     pub async fn status_snapshot_async(self: &Arc<Self>) -> DaemonStatus {
@@ -1476,6 +1501,18 @@ impl ShirazDaemon {
         }
     }
 
+    fn control_lock(
+        &self,
+        mode: LockMode,
+        blocking: bool,
+    ) -> shiraz_platform::Result<AdvisoryLock> {
+        AdvisoryLock::acquire(
+            &self.sock_path.with_file_name("control.sock.startup.lock"),
+            mode,
+            blocking,
+        )
+    }
+
     pub async fn serve_forever(self: Arc<Self>) -> Result<()> {
         let d_start = Arc::clone(&self);
         let (listener, sock_ino) =
@@ -1483,11 +1520,7 @@ impl ShirazDaemon {
                 if let Some(parent) = d_start.sock_path.parent() {
                     ensure_private_dir(parent)?;
                 }
-                let startup_lock_path = d_start
-                    .sock_path
-                    .with_file_name("control.sock.startup.lock");
-                let _startup_lock =
-                    AdvisoryLock::acquire(&startup_lock_path, LockMode::Exclusive, true)?;
+                let _startup_lock = d_start.control_lock(LockMode::Exclusive, true)?;
 
                 if std::fs::symlink_metadata(&d_start.sock_path).is_ok() {
                     if let Ok(mut existing) = StdUnixStream::connect(&d_start.sock_path) {
@@ -1522,7 +1555,7 @@ impl ShirazDaemon {
                     std::fs::Permissions::from_mode(0o600),
                 )?;
                 let sock_ino = std::fs::symlink_metadata(&d_start.sock_path)?.ino();
-                let _ = d_start.publish_status_sync();
+                let _ = d_start.publish_status_locked();
                 Ok((listener, sock_ino))
             })
             .await
@@ -1571,7 +1604,7 @@ impl ShirazDaemon {
         let accept_join = std::thread::Builder::new()
             .name("shiraz-ipc-accept".to_owned())
             .spawn(move || {
-                while !d_accept.stop_flag.load(Ordering::Acquire) {
+                'accept: while !d_accept.stop_flag.load(Ordering::Acquire) {
                     let mut fds = [
                         libc::pollfd {
                             fd: listener.as_raw_fd(),
@@ -1606,10 +1639,21 @@ impl ShirazDaemon {
                             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                                 break;
                             }
-                            Err(_) => return,
+                            Err(_) => break 'accept,
                         }
                     }
                 }
+                // Check ownership while the listener still pins its inode.
+                // A successor holding the startup lock is waiting for us to
+                // close. It owns removal of the old path, so never wait here.
+                if let Ok(_lock) = d_accept.control_lock(LockMode::Shared, false)
+                    && let Ok(meta) = std::fs::symlink_metadata(&d_accept.sock_path)
+                    && meta.file_type().is_socket()
+                    && meta.ino() == sock_ino
+                {
+                    let _ = std::fs::remove_file(&d_accept.sock_path);
+                }
+                drop(listener);
             })?;
 
         let mut sigterm =
@@ -1646,13 +1690,6 @@ impl ShirazDaemon {
         let _ = reaper_task.await;
         self.optimizer.wait_idle().await;
 
-        // Inode-guarded control.sock unlink: never unlink a newer daemon's socket.
-        if let Ok(meta) = std::fs::symlink_metadata(&self.sock_path)
-            && meta.ino() == sock_ino
-        {
-            let _ = std::fs::remove_file(&self.sock_path);
-        }
-
         {
             let d = Arc::clone(&self);
             let _ = tokio::task::spawn_blocking(move || d.stop_all_sync()).await;
@@ -1672,15 +1709,7 @@ impl ShirazDaemon {
         }
         {
             let d = Arc::clone(&self);
-            let _ = tokio::task::spawn_blocking(move || {
-                let disabled_snap = d.status_snapshot_sync();
-                let _ = write_disabled_status_if_owner(
-                    &d.status_path,
-                    &disabled_snap,
-                    std::process::id(),
-                );
-            })
-            .await;
+            let _ = tokio::task::spawn_blocking(move || d.publish_status_sync()).await;
         }
 
         Ok(())
