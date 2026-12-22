@@ -127,8 +127,31 @@ try {
   );
   assert.deepEqual(await readMagic(), magic);
   assert.equal(probes, 1, 'Repeat Range request went to the network');
+
+  // A second visit goes through the service worker and uses the isolated
+  // document policy. Exercise the saved File and worker after navigation.
+  const saved = origin + '/run/?app=org.shiraz.browserfixture';
+  const reload = Date.now();
+  await page.goto(saved);
+  assert.ok(await page.evaluate(() => crossOriginIsolated), 'Missing isolation on a repeat visit');
+  await waitForScreen(360, [19, 100, 171], 180000);
+  const restored = Date.now() - reload;
+  await canvas.click();
+  await waitForScreen(360, [41, 189, 92]);
+  const peer = await context.newPage();
+  try {
+    await peer.goto(saved);
+    await peer.waitForFunction(() => document.querySelector('#runner-status')?.textContent.includes('storage is in use'));
+  } finally {
+    await peer.close();
+  }
+  await controls('Stop').click();
+  await page.waitForFunction(() => document.querySelector('#runner-status')?.textContent.includes('Session stopped'));
+  await controls('Clear saved data').click();
+  await page.waitForFunction(() => document.querySelector('#runner-status')?.textContent.includes('Cleared IndexedDB'));
+  assert.ok(!(await page.evaluate(async () => (await indexedDB.databases()).some(db => db.name === 'shiraz-pwa-apks-v1'))));
   assert.deepEqual(faults, []);
-  console.log('BROWSER_APK_OK', { coldMs: cold, warmMs: warm, ranges });
+  console.log('BROWSER_APK_OK', { coldMs: cold, warmMs: warm, restoredMs: restored, ranges });
 } catch (error) {
   if (page && !page.isClosed()) {
     console.error(

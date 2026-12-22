@@ -21,6 +21,9 @@ test('browser APK runner rejects oversized files and recovers when inspection st
     await route.abort().catch(() => {});
   });
   await page.goto('/run/');
+  await page.waitForFunction(() => navigator.serviceWorker?.controller);
+  await page.reload();
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
   await expect(page.locator('.builder-base strong')).toContainText('aarch64');
   const input = page.locator('#runner-apk');
   const status = page.locator('#runner-status');

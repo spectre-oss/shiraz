@@ -164,6 +164,13 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // A controlled runner navigation opts into cross-origin isolation.
+  // Its dedicated APK inspection worker needs the same policy on static hosts.
+  if (request.destination === 'worker' && /\/apk-inspector\.worker(?:-[\w-]+)?\.js$/.test(url.pathname)) {
+    event.respondWith(fetch(request).then(withRunIsolationHeaders));
+    return;
+  }
+
   // Serve locally cached per-APK PWA manifests and original app PNG icons same-origin.
   const pwaMatch = PWA_APP_ASSET_RE.exec(url.pathname);
   if (pwaMatch) {
