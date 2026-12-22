@@ -4,7 +4,33 @@ import android.graphics.*;
 public final class SubpixelTextFixture {
  private static void check(boolean value,String why){if(!value)throw new AssertionError(why);}
  private static Bitmap draw(Paint paint,float x,float y,int kind){Bitmap b=Bitmap.createBitmap(180,100,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);if(kind==1){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.5f);}if(kind==2){c.rotate(8);c.drawText("H",x,y,paint);}else if(kind==3){Path path=new Path();path.moveTo(0,y);path.lineTo(170,y);c.drawTextOnPath("H",path,x,0,paint);}else c.drawText("H",x,y,paint);return b;}
+ private static void contrast(){
+  Paint text=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
+  text.setTextSize(15);
+  text.setColor(Color.BLACK);
+  float advance=text.measureText("H");
+  Bitmap dark=draw(text,20.25f,40,0);
+  text.setColor(Color.WHITE);
+  Bitmap light=draw(text,20.25f,40,0);
+  check(text.measureText("H")==advance,"Foreground color changed glyph advance");
+  int edges=0;
+  for(int y=0;y<100;y++)for(int x=0;x<180;x++){
+   int d=dark.getPixel(x,y)>>>24,l=light.getPixel(x,y)>>>24;
+   check(l>=d,"Inverted glyph coverage");
+   if(l!=d)edges++;
+  }
+  check(edges>8,"Missing small text coverage adjustment");
+  dark.recycle();light.recycle();
+  text.setAntiAlias(false);
+  Bitmap mono=draw(text,20.25f,40,0);
+  for(int y=0;y<100;y++)for(int x=0;x<180;x++){
+   int a=mono.getPixel(x,y)>>>24;
+   check(a==0||a==255,"Monochrome mask changed");
+  }
+  mono.recycle();
+ }
  public static void check(){
+  contrast();
   Paint linear=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG|Paint.LINEAR_TEXT_FLAG);linear.setTextSize(17.3f);check(linear.isLinearText()&&linear.getHinting()==Paint.HINTING_ON,"linear flag independent of configured hinting");Paint unhinted=new Paint(linear);unhinted.setLinearText(false);unhinted.setHinting(Paint.HINTING_OFF);
   for(int k=0;k<4;k++){Bitmap x=draw(new Paint(linear),20.3f,60.4f,k),y=draw(new Paint(unhinted),20.3f,60.4f,k);for(int row=0;row<100;row++)for(int col=0;col<180;col++)check(x.getPixel(col,row)==y.getPixel(col,row),"linear text disables hinting for draw path "+k);x.recycle();y.recycle();}
   check(linear.measureText((CharSequence)new StringBuilder("xHafezy"),1,6)==linear.measureText("Hafez"),"CharSequence range measurement");check(linear.measureText((CharSequence)"",0,0)==0,"empty range measurement");try{linear.measureText((CharSequence)"x",0,2);throw new AssertionError("invalid range accepted");}catch(IndexOutOfBoundsException expected){}

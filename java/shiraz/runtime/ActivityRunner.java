@@ -642,7 +642,7 @@ public final class ActivityRunner {
                                 }
                                 if(action==android.view.MotionEvent.ACTION_DOWN){if(traceNav)lastDownUptimeMs=android.os.SystemClock.uptimeMillis();finishNavigation();}
                                 else if(action==android.view.MotionEvent.ACTION_UP&&traceNav)lastUpUptimeMs=android.os.SystemClock.uptimeMillis();
-                                if(context.capture.pointer(action,x,y,width,activity)){cancelApplicationPointer(eventTime);return;}
+                                if(context.capture.pointer(action,x,y,width,height,activity)){cancelApplicationPointer(eventTime);return;}
                                 if(action==android.view.MotionEvent.ACTION_DOWN)touchMode(true);
                                 boolean routed=false;
                                 if(DialogOverlay.hasVisible()){
@@ -818,7 +818,7 @@ public final class ActivityRunner {
                                     DialogOverlay.draw(canvas,width,height);
                                     android.widget.PopupWindow.shirazDraw(canvas);
                                     TooltipOverlay.draw(canvas, width, height);
-                                    ToastOverlay.draw(canvas, width, height);context.capture.draw(canvas,width);
+                                    ToastOverlay.draw(canvas, width, height);context.capture.draw(canvas,width,height);
                                     overlayRevision = overlays; dialogRevision=dialogs;
                                     }
                                     // Use presentation time: first layout may outlast the app's animation.

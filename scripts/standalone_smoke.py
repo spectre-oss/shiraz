@@ -189,6 +189,8 @@ def smoke(binary, fixture, probe, base, pipewire_probe=None, *, hosted_cleanup=N
             if stderr.exists():
                 print(stderr.read_text(errors='replace')[-3000:])
             raise RuntimeError(f'Standalone launch failed on invocation {count}')
+        if b'Fontconfig warning: "/usr/share/fontconfig/' in (logs / 'stderr.log').read_bytes():
+            raise RuntimeError('Packaged Fontconfig read incompatible host rules')
         report = json.loads((work / 'result.json').read_text())
         plan = json.loads((work / 'sandbox-plan.json').read_text())
         for grant in plan['read_only_paths'] + plan['read_write_paths']:

@@ -6,17 +6,18 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, IoSlice, Read};
+use std::io::{self, Read};
+#[cfg(test)]
 use std::mem::MaybeUninit;
-use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::media_channel::Response;
 use ashpd::desktop::camera::Camera;
 use rustix::fs::{Mode, OFlags};
-use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 
 use crate::file_picker::portal_runtime;
 
@@ -152,36 +153,6 @@ fn portal_open() -> Option<OwnedFd> {
             .ok()?
             .ok()
     })
-}
-
-#[derive(Default)]
-struct Response {
-    status: u8,
-    fd: Option<OwnedFd>,
-}
-
-impl Response {
-    fn send(self, stream: &UnixStream) -> io::Result<()> {
-        let mut data = [MaybeUninit::<u8>::uninit(); 64];
-        let descriptors;
-        let mut attachments = SendAncillaryBuffer::new(&mut data);
-        if let Some(fd) = self.fd.as_ref() {
-            descriptors = [fd.as_fd()];
-            if !attachments.push(SendAncillaryMessage::ScmRights(&descriptors)) {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-        }
-        let n = sendmsg(
-            stream,
-            &[IoSlice::new(&[self.status])],
-            &mut attachments,
-            SendFlags::NOSIGNAL,
-        )?;
-        if n != 1 {
-            return Err(io::ErrorKind::WriteZero.into());
-        }
-        Ok(())
-    }
 }
 
 trait Sources {

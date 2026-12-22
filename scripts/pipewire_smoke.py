@@ -30,7 +30,7 @@ context.objects = [
  { factory = spa-node-factory args = { factory.name = videotestsrc
    node.name = shiraz-test-camera media.class = Video/Source priority.session = 1000 } }
  { factory = adapter args = { factory.name = audiotestsrc
-   node.name = shiraz-test-tone media.class = Audio/Source priority.session = 1000 audio.channels = 1 } }
+   node.name = shiraz-test-tone media.class = Audio/Source priority.session = 1000 @TONE_FORMAT@ } }
  { factory = adapter args = { factory.name = audiotestsrc
    node.name = shiraz-test-quiet media.class = Audio/Source priority.session = 100 audio.channels = 1
    node.param.Props = { volume = 0.25 } } }
@@ -58,7 +58,8 @@ def daemon(command, env):
                     process.wait()
 
 
-def test_runtime(runtime, probe):
+@contextmanager
+def private_graph(*, stereo=False):
     # Keep socket paths short even in the fixture's deliberately long HOME.
     with tempfile.TemporaryDirectory(prefix='shiraz-pw-', dir='/tmp') as tmp, ExitStack() as stack:
         conf = Path(tmp) / 'config/pipewire/pipewire.conf.d'
@@ -79,7 +80,12 @@ def test_runtime(runtime, probe):
         policy = ['--config-file', 'policy.conf'] if legacy else ['--profile=policy']
         # The 0.4 policy-only profile reads default nodes, but its hardware
         # monitor normally creates them. Supply the test desktop's default.
-        sources = SOURCES
+        tone_format = (
+            'audio.channels = 2 audio.position = [ FL FR ] audio.rate = 48000 audio.format = F32LE'
+            if stereo
+            else 'audio.channels = 1'
+        )
+        sources = SOURCES.replace('@TONE_FORMAT@', tone_format)
         if legacy:
             sources = sources.replace(
                 'context.objects = [',
@@ -141,6 +147,11 @@ def test_runtime(runtime, probe):
         else:
             raise RuntimeError('missing generated sources or session policy')
         set_default('video', 'shiraz-test-camera')
+        yield env
+
+
+def test_runtime(runtime, probe):
+    with private_graph() as env:
         lib = runtime / '.local/lib'
         env.update(
             {
@@ -153,3 +164,41 @@ def test_runtime(runtime, probe):
         loader = lib / LOADERS[platform.machine()]
         search = os.pathsep.join(map(str, (runtime / 'build', lib)))
         subprocess.run([loader, '--library-path', search, probe], env=env, check=True, timeout=25)
+
+
+def test_desktop_microphone():
+    """Request mono and stereo PCM from an isolated Pulse server."""
+    with private_graph(stereo=True) as env, daemon(['pipewire-pulse'], env) as pulse:
+        socket = Path(env['XDG_RUNTIME_DIR']) / 'pulse/native'
+        for _ in range(100):
+            if pulse.poll() is not None:
+                raise RuntimeError('private PipeWire-Pulse daemon failed')
+            if socket.is_socket():
+                break
+            time.sleep(0.05)
+        else:
+            raise RuntimeError('missing private Pulse socket')
+        subprocess.run(
+            [
+                'cargo',
+                'test',
+                '--manifest-path',
+                'rust/Cargo.toml',
+                '--locked',
+                '-p',
+                'shiraz-art',
+                '--lib',
+                'microphone::tests::generated_pulse_audio',
+                '--',
+                '--exact',
+                '--ignored',
+                '--nocapture',
+            ],
+            cwd=Path(__file__).resolve().parents[1],
+            env=dict(os.environ, SHIRAZ_TEST_PULSE_SOCKET=str(socket)),
+            check=True,
+        )
+
+
+if __name__ == '__main__':
+    test_desktop_microphone()

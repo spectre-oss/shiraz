@@ -54,8 +54,9 @@ pub const BUNDLED_FONTS: [&str; 12] = [
     "NotoEmoji-OFL.txt",
 ];
 
-pub const SENSITIVE_HOST_ENV: [&str; 10] = [
+pub const SENSITIVE_HOST_ENV: [&str; 11] = [
     "SHIRAZ_CAMERA_FD",
+    "SHIRAZ_MICROPHONE_FD",
     "SHIRAZ_CAMERA_DEVICE_ONLY",
     "SHIRAZ_PICKER_FD",
     "SHIRAZ_BROKER_FD",

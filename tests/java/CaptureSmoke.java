@@ -12,6 +12,30 @@ import java.nio.*;
 import java.util.*;
 public final class CaptureSmoke {
  static void check(boolean value,String why){if(!value)throw new AssertionError(why);}
+ static void checkIndicator(CapturePermissions policy,Activity owner){
+  for(int[] size:new int[][]{{320,480},{561,320},{320,320},{320,32},{320,640}}){
+   int width=size[0],height=size[1],top=height<192?0:64,center=top+13;
+   android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888);
+   policy.draw(new android.graphics.Canvas(image),width,height);
+   int left=width,right=0;Set<Integer> edgeColors=new HashSet<>();
+   for(int x=0;x<width;x++){
+    if(image.getPixel(x,center)!=0){left=Math.min(left,x);right=x+1;}
+    if(top>0)check(image.getPixel(x,16)==0,"indicator obscured toolbar");
+   }
+   // Count only glyph edges. The rounded corners have their own antialiasing.
+   for(int x=left+14;x<right-14;x++)for(int y=top+2;y<top+24;y++){
+    int pixel=image.getPixel(x,y);
+    if(pixel!=0&&pixel!=0xff116b39&&pixel!=0xffffffff)edgeColors.add(pixel);
+   }
+   check(edgeColors.size()>16,"privacy indicator must have smooth antialiased letters");
+   check(left>0&&Math.abs(width-left-right)<=1,"indicator centered after resize");
+   check(!policy.pointer(MotionEvent.ACTION_DOWN,left-1,center,width,height,owner),"outside indicator");
+   if(top>0)check(!policy.pointer(MotionEvent.ACTION_DOWN,width/2,16,width,height,owner),"toolbar hit");
+   check(policy.pointer(MotionEvent.ACTION_DOWN,right-1,center,width,height,owner),"indicator action");
+   check(policy.pointer(MotionEvent.ACTION_CANCEL,right-1,center,width,height,owner),"cancel indicator action");
+   image.recycle();
+  }
+ }
  static final class Owner extends Activity {
   int calls;
   int[] results;
@@ -117,9 +141,24 @@ public final class CaptureSmoke {
    privacy.dismiss();
    choose(owner,policy,CapturePermissions.MICROPHONE,"Only this time");check(policy.granted(CapturePermissions.MICROPHONE),"one-time grant");
    AudioRecord recorder=new AudioRecord(1,44100,16,2,8192);recorder.startRecording();check(recorder.getRecordingState()==3&&policy.activeSummary().contains("Microphone"),"capture indicator");byte[] pcm=new byte[2048];
+   checkIndicator(policy,owner);
    check(recorder.read(pcm,0,0)==0&&recorder.read(pcm,0,1)==0&&recorder.getRecordingState()==3,"partial frame keeps recording");
    check(recorder.read(pcm,0,pcm.length)==pcm.length,"PCM read");
    if("1".equals(System.getenv("SHIRAZ_TEST_CAPTURE_SIGNAL"))){long energy=0;for(int i=0;i<pcm.length;i+=2){long sample=(short)((pcm[i]&255)|(pcm[i+1]<<8));energy+=sample*sample;}check(energy/(pcm.length/2)>1000000,"microphone source signal survives capture");}
+   java.util.Arrays.fill(pcm,(byte)42);
+   policy.setForeground(false);
+   check(recorder.getRecordingState()==AudioRecord.RECORDSTATE_STOPPED&&policy.activeSummary().isEmpty(),"focus loss closes microphone");
+   long began=System.nanoTime();
+   check(recorder.read(pcm,0,pcm.length)==0,"interrupted read lets encoder finish");
+   check(System.nanoTime()-began>=5_000_000L,"interrupted reader spins");
+   for(byte value:pcm)check(value==42,"background read returned audio");
+   policy.setForeground(true);
+   check(!policy.granted(CapturePermissions.MICROPHONE)&&recorder.read(pcm,0,pcm.length)==0,"focus gain cannot restart microphone");
+   recorder.stop();
+   check(recorder.read(pcm,0,pcm.length)==AudioRecord.ERROR_INVALID_OPERATION,"app stop ends interrupted reads");
+   choose(owner,policy,CapturePermissions.MICROPHONE,"Only this time");
+   recorder.startRecording();
+   check(recorder.read(pcm,0,pcm.length)==pcm.length,"new grant restarts capture");
    policy.revoke(CapturePermissions.MICROPHONE);check(recorder.getRecordingState()==1&&policy.activeSummary().isEmpty()&&recorder.read(pcm,0,pcm.length)==-3,"revocation closes capture");recorder.release();
    choose(owner,policy,CapturePermissions.MICROPHONE,"Only this time");policy.setForeground(false);policy.setForeground(true);check(!policy.granted(CapturePermissions.MICROPHONE),"one-time expires in background");
    choose(owner,policy,CapturePermissions.CAMERA,"While using app");CapturePermissions reloaded=new CapturePermissions(data,"Capture test",metadata);check(reloaded.granted(CapturePermissions.CAMERA),"durable app grant");reloaded.setForeground(false);check(!reloaded.granted(CapturePermissions.CAMERA),"background never granted");

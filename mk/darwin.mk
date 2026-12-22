@@ -338,7 +338,7 @@ $(MACOS_ART_DEPS_STAMP) .local/lib/libpng16.a .local/include/unicode/ubidi.h:
 $(MACOS_GRAPHICS_ROOT): macos-androidfw-lib-dir-check $(MACOS_OUT)/.dir
 	@echo '$(CURDIR)' | cmp -s - $@ || echo '$(CURDIR)' > $@
 
-$(MACOS_OUT)/libshiraz-text.so: native/text.cpp include/shiraz/compositor.hpp native/darwin/text.exports $(MACOS_TEXT_JAVA) $(MACOS_GRAPHICS_LIB_DEPS) $(MACOS_TEXT_ART_DEPS) $(MACOS_GRAPHICS_ROOT) | fonts
+$(MACOS_OUT)/libshiraz-text.so: native/text.cpp native/font_config.hpp include/shiraz/compositor.hpp native/darwin/text.exports $(MACOS_TEXT_JAVA) $(MACOS_GRAPHICS_LIB_DEPS) $(MACOS_TEXT_ART_DEPS) $(MACOS_GRAPHICS_ROOT) | fonts
 	@$(call MACOS_PKG_MISSING,$(MACOS_TEXT_PACKAGES))
 	@$(MACOS_FONTS_CONF_ROOT_CHECK)
 	@$(call MACOS_EXPORTS_PRECHECK,native/darwin/text.exports,$(MACOS_TEXT_JAVA))

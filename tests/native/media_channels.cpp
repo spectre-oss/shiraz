@@ -2,6 +2,7 @@
 // Only the ioctl responses are simulated. The private socket, descriptor
 // transfer, file mappings, stream management and pixel conversion are real.
 #include "../../native/backends/linux_common/camera_channel.hpp"
+#include "../../native/backends/linux_common/microphone_channel.hpp"
 #include "../../native/backends/linux_common/v4l2_camera.hpp"
 #include <linux/videodev2.h>
 #include <sys/ioctl.h>
@@ -52,6 +53,50 @@ void pixels(const std::vector<std::int32_t>& frame) {
     assert(frame.size() == 6 && frame[0] == 2 && frame[1] == 2);
     assert(uint32_t(frame[2]) == 0xff000000 && uint32_t(frame[3]) == 0xffffffff);
     assert(frame[4] == frame[3] && frame[5] == frame[2]);
+}
+
+void microphone() {
+    using shiraz::audio_capture::MicrophoneChannel;
+    int control[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, control) == 0);
+    char number[24];
+    snprintf(number, sizeof(number), "%d", control[1]);
+    setenv("SHIRAZ_MICROPHONE_FD", number, 1);
+    MicrophoneChannel mic, rival;
+    assert(!mic.open(48000, 0) && !mic.open(48000, 3) && !mic.open(1, 1));
+    std::uint8_t samples[12]{};
+    assert(mic.read(samples, sizeof(samples), 0) == -3);
+    for (unsigned char channels : {2, 1}) {
+        int stream[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, stream) == 0);
+        transfer(control[0], 1, stream[1]);
+        assert(mic.open(48000, channels) && mic.active());
+        assert(!rival.open(48000, 1));
+        unsigned char request[5]{};
+        const unsigned char expected[] = {0x80, 0xbb, 0, 0, channels};
+        assert(recv(control[0], request, sizeof(request), MSG_DONTWAIT) == sizeof(request));
+        assert(!memcmp(request, expected, sizeof(expected)));
+        assert(mic.read(samples, sizeof(samples), 0) == 0);
+        // A short read can split the left or right sample mid-byte. The
+        // consumer must never see a partial frame or bytes from a prior mic.
+        const std::uint8_t input[] = {channels, 2, 3, 4, 5, 6, 7, 8, 99};
+        assert(write(stream[0], input, 1) == 1);
+        assert(mic.read(samples, sizeof(samples), 20) == 0);
+        assert(write(stream[0], input + 1, 8) == 8);
+        assert(mic.read(samples, sizeof(samples), 20) == 8);
+        assert(!memcmp(input, samples, 8));
+        mic.stop();
+        mic.stop();
+        assert(!mic.active() && recv(stream[0], samples, 1, MSG_DONTWAIT) == 0);
+        close(stream[0]);
+    }
+    const unsigned char absent = 0;
+    assert(write(control[0], &absent, 1) == 1);
+    assert(!mic.open(44100, 1) && !mic.active());
+    unsetenv("SHIRAZ_MICROPHONE_FD");
+    close(control[0]);
+    close(control[1]);
+    std::puts("MICROPHONE_CHANNEL_OK");
 }
 } // namespace
 
@@ -112,6 +157,7 @@ extern "C" int __wrap_ioctl(int, unsigned long op, ...) {
 }
 
 int main() {
+    microphone();
     int pair[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
     char text[24];

@@ -144,6 +144,11 @@ SHIRAZ_PIPEWIRE_MIC_TARGET='mic-name' \\
     </div>
     <div class="flow">
       <h3>Check the desktop inputs</h3>
+      <p>
+        The standalone Linux CLI tries the default recording source on your local PulseAudio socket first. This also works with PipeWire’s PulseAudio interface.
+        For silent voice notes, check the selected input and its level in your desktop sound settings. A source ending in <code>.monitor</code> captures speaker output.
+      </p>
+      <Command text="pactl get-default-source" label="Copy microphone check command" />
       <p>On PipeWire with WirePlumber, list the devices available to the desktop. Under Audio and Video, look for Sources. The asterisk marks the default.</p>
       <Command text="wpctl status -n" label="Copy device list command" />
       <p>

@@ -68,6 +68,7 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
     private long lastInput;
     private long lease;
     private volatile boolean released;
+    private boolean interruptedByFocusLoss;
     private final CapturePermissions permissions;
     private boolean privacySensitive;
     private int markerPosition;
@@ -115,10 +116,13 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
             opened = NativeCapture.microphoneOpen(rate, channels);
             silentBytes = 0;
             lastInput = android.os.SystemClock.uptimeMillis();
+            final long recording = opened;
+            interruptedByFocusLoss = false;
             handle = opened;
+            notifyAll();
             lease = permissions.begin(CapturePermissions.MICROPHONE, new Runnable() {
                 public void run() {
-                    stop();
+                    stopForPolicy(recording);
                 }
             });
         } catch (RuntimeException e) {
@@ -134,13 +138,26 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
     }
 
     public void stop() throws IllegalStateException {
+        closeRecording(0, false, false);
+    }
+
+    private void stopForPolicy(long recording) {
+        closeRecording(recording, !permissions.canRequest(CapturePermissions.MICROPHONE), false);
+    }
+
+    private void closeRecording(long expected, boolean focusLost, boolean release) {
         long old;
         long id;
         synchronized (this) {
+            // A late read or lease callback must not close a newer recording.
+            if (expected != 0 && handle != expected) return;
+            if (release) released = true;
+            interruptedByFocusLoss = focusLost;
             old = handle;
             handle = 0;
             id = lease;
             lease = 0;
+            notifyAll();
         }
         try {
             if (old != 0) NativeCapture.close(old);
@@ -150,10 +167,25 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
     }
 
     public void release() {
-        stop();
-        synchronized (this) {
-            released = true;
+        closeRecording(0, false, true);
+    }
+
+    // A window can lose focus before the app's asynchronous stop reaches its
+    // encoder. Let that encoder finish a blocking read with zero bytes and
+    // queue its end-of-stream marker. Never retain or reopen the microphone.
+    // Pace retries at the requested buffer duration so they cannot busy-loop.
+    private synchronized int interruptedRead(int size) {
+        if (!interruptedByFocusLoss || handle != 0 || released) return ERROR_INVALID_OPERATION;
+        if (size >= channels * 2) {
+            long durationMs = 1000L * size / (rate * channels * 2);
+            try {
+                wait(Math.max(1L, Math.min(100L, durationMs)));
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                return ERROR_INVALID_OPERATION;
+            }
         }
+        return 0;
     }
 
     @Override
@@ -166,24 +198,20 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
             return ERROR_BAD_VALUE;
         }
         long id = handle;
-        if (id == 0) return ERROR_INVALID_OPERATION;
-        if (NativeCapture.isRevoked(id)) {
-            stop();
-            return ERROR_INVALID_OPERATION;
-        }
-        if (!permissions.granted(CapturePermissions.MICROPHONE)) {
-            stop();
-            return ERROR_INVALID_OPERATION;
+        if (id == 0) return interruptedRead(size);
+        if (NativeCapture.isRevoked(id) || !permissions.granted(CapturePermissions.MICROPHONE)) {
+            stopForPolicy(id);
+            return interruptedRead(size);
         }
         try {
             // A buffer too small for a frame must not stop a live recording.
             int aligned = size - size % (channels * 2);
             if (aligned == 0) return 0;
             int n = NativeCapture.microphoneRead(id, bytes, offset, aligned);
-            if (handle != id) return ERROR_INVALID_OPERATION;
+            if (handle != id) return interruptedRead(size);
             if (n < 0) {
                 permissions.failure(CapturePermissions.MICROPHONE);
-                stop();
+                closeRecording(id, false, false);
                 return n == ERROR_DEAD_OBJECT ? ERROR_DEAD_OBJECT : ERROR_INVALID_OPERATION;
             }
             if (n > 0) {
@@ -201,17 +229,17 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
                 }
             } else if (android.os.SystemClock.uptimeMillis() - lastInput > 3000) {
                 permissions.failure(CapturePermissions.MICROPHONE);
-                stop();
+                closeRecording(id, false, false);
                 return ERROR_DEAD_OBJECT;
             }
             return n;
         } catch (SecurityException revoked) {
-            stop();
-            return ERROR_INVALID_OPERATION;
+            stopForPolicy(id);
+            return interruptedRead(size);
         } catch (IllegalStateException failure) {
-            if (handle == 0) return ERROR_INVALID_OPERATION;
+            if (handle != id) return interruptedRead(size);
             permissions.failure(CapturePermissions.MICROPHONE);
-            stop();
+            closeRecording(id, false, false);
             return ERROR_DEAD_OBJECT;
         }
     }
@@ -284,7 +312,7 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
         long id = handle;
         if (id == 0) return RECORDSTATE_STOPPED;
         if (NativeCapture.isRevoked(id)) {
-            stop();
+            stopForPolicy(id);
             return RECORDSTATE_STOPPED;
         }
         return RECORDSTATE_RECORDING;
@@ -444,7 +472,7 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
             timestamp.nanoTime = value[1];
             return SUCCESS;
         } catch (SecurityException denied) {
-            stop();
+            stopForPolicy(current);
             return ERROR_INVALID_OPERATION;
         } catch (IllegalStateException stopped) {
             return ERROR_DEAD_OBJECT;

@@ -13,6 +13,10 @@ pub mod diagnostics;
 pub mod error;
 #[cfg(target_os = "linux")]
 mod file_picker;
+#[cfg(target_os = "linux")]
+mod media_channel;
+#[cfg(target_os = "linux")]
+mod microphone;
 pub mod native_payload;
 #[cfg(target_os = "linux")]
 mod private_files;
@@ -40,6 +44,8 @@ pub use diagnostics::{
 pub use error::{ArtError, Result};
 #[cfg(target_os = "linux")]
 pub use file_picker::attach_file_picker;
+#[cfg(target_os = "linux")]
+pub use microphone::attach_microphone;
 pub use native_payload::{ExtractedNativeLib, RESERVED, extract_native};
 pub use profile::{
     native_build_environment, profile_environment, read_version, selected_device_profile,

@@ -32,12 +32,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libogg-dev libopus-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgles2 \
+            pipewire-bin pipewire-pulse wireplumber libspa-0.2-modules \
             binutils gcc-aarch64-linux-gnu libc6-dev-arm64-cross
       - name: Tests
         env:
           EGL_PLATFORM: surfaceless
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: cargo test --manifest-path rust/Cargo.toml --workspace
+      - name: Record synthetic audio from a private PipeWire-Pulse server
+        run: python3 scripts/pipewire_smoke.py
       - name: Rust NDK API coverage and binding checks
         run: make rust-ndk-audit
       - name: WASM target checks

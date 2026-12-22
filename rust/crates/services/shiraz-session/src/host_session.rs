@@ -1278,7 +1278,12 @@ impl HostSessionInner {
                                 package,
                                 &report.manifest.permissions,
                             )?;
-                            (inherited, (picker, camera))
+                            let microphone = shiraz_art::attach_microphone(
+                                &mut prep.env,
+                                &mut inherited,
+                                &report.manifest.permissions,
+                            )?;
+                            (inherited, (picker, camera, microphone))
                         };
                         #[cfg(not(target_os = "linux"))]
                         let inherited = [broker_fd.as_raw_fd()];

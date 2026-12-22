@@ -10,8 +10,9 @@
 #include FT_MULTIPLE_MASTERS_H
 #include <vector>
 #include <algorithm>
+#include <array>
 #include <hb-ft.h>
-#include <fontconfig/fontconfig.h>
+#include "font_config.hpp"
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -54,16 +55,12 @@ FcConfig* sharedFontConfig(const std::string& fontDirectory) {
     static FcConfig* cachedConfig = nullptr;
     if (cachedConfig && cachedDir == fontDirectory)
         return cachedConfig;
-    FcConfig* next = FcInitLoadConfigAndFonts();
+    auto next = shiraz::fonts::loadConfig(fontDirectory.c_str());
     if (!next)
-        throw std::bad_alloc();
-    if (!FcConfigAppFontAddDir(next, reinterpret_cast<const FcChar8*>(fontDirectory.c_str()))) {
-        FcConfigDestroy(next);
-        throw std::runtime_error("Cannot load private fallback fonts");
-    }
+        throw std::runtime_error("Cannot initialize fallback fonts");
     if (cachedConfig)
         FcConfigDestroy(cachedConfig);
-    cachedConfig = next;
+    cachedConfig = next.release();
     cachedDir = fontDirectory;
     return cachedConfig;
 }
@@ -857,8 +854,33 @@ Java_shiraz_runtime_NativeText_metricsVariable(JNIEnv* env, jclass, jfloat size,
     }
     return nullptr;
 }
+// A glyph mask can be drawn into a transparent GPU cache or directly onto
+// the app surface. Use the same foreground-based coverage in both cases.
+// The Android HWUI text gamma is 1.45. Preserve a little stem contrast for
+// dark text, particularly the fine vertical strokes at small UI sizes.
+using Coverage = std::array<uint8_t, 256>;
+static const Coverage& textCoverage(uint32_t color) {
+    static const auto tables = [] {
+        std::array<Coverage, 17> rows{};
+        constexpr double exponent = 1.0 / 1.45;
+        for (size_t i = 0; i < 256; ++i) {
+            double a = double(i) / 255.0;
+            double dark = 1 - std::pow(1 - (a + 0.25 * a * (1 - a)), exponent);
+            double light = std::pow(a, exponent);
+            for (int l = 0; l <= 16; ++l) {
+                double weight = std::abs(l - 8) / 8.0;
+                double corrected = a + weight * ((l < 8 ? dark : light) - a);
+                rows[l][i] = uint8_t(std::lround(255 * corrected));
+            }
+        }
+        return rows;
+    }();
+    unsigned luma = 54 * ((color >> 16) & 255) + 183 * ((color >> 8) & 255) + 19 * (color & 255);
+    return tables[(luma + 2048) >> 12];
+}
+
 static void loadTextGlyph(Font& face, unsigned glyphId, float skew, float scaleX, int paintStyle,
-                          int hinting, bool fakeBold) {
+                          int hinting, bool fakeBold, bool subpixel) {
     if (FT_HAS_COLOR(face.face)) {
         if (auto failure = FT_Load_Glyph(face.face, glyphId, FT_LOAD_COLOR))
             throw std::runtime_error(
@@ -866,10 +888,16 @@ static void loadTextGlyph(Font& face, unsigned glyphId, float skew, float scaleX
                 face.filename.substr(face.filename.find_last_of('/') + 1) + ")");
         return;
     }
-    if (FT_Load_Glyph(
-            face.face, glyphId,
-            (skew == 0 && scaleX == 1 && paintStyle == 0 ? FT_LOAD_DEFAULT : FT_LOAD_NO_BITMAP) |
-                (hinting == 0 ? FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP : 0)))
+    // HarfBuzz places successive glyphs at fractional horizontal advances.
+    // Hint the vertical edges without snapping the width of each letter
+    // independently. Bounds and rasterization must load the same outlines.
+    FT_Int32 flags = skew == 0 && scaleX == 1 && paintStyle == 0 && !subpixel ? FT_LOAD_DEFAULT
+                                                                              : FT_LOAD_NO_BITMAP;
+    if (!hinting)
+        flags |= FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP;
+    else if (subpixel)
+        flags |= FT_LOAD_TARGET_LIGHT;
+    if (FT_Load_Glyph(face.face, glyphId, flags))
         throw std::runtime_error("Cannot load text glyph");
     // Embolden the selected glyph, preserving HarfBuzz layout advances and the chosen typeface.
     if (fakeBold && !(face.face->style_flags & FT_STYLE_FLAG_BOLD)) {
@@ -1056,6 +1084,7 @@ static void drawText(JNIEnv* env, jclass, jintArray pixels, jint width, jint hei
         // copying a potentially 128 MiB map for each label under the shared font lock.
         std::map<int, std::vector<jint>> output;
         const int rowWidth = cr - cl;
+        const Coverage* mask = aa && subpixel ? &textCoverage(uint32_t(color)) : nullptr;
         double penX = x, penY = y;
         uint64_t work = 0;
         for (unsigned i = 0; i < count; ++i) {
@@ -1066,7 +1095,7 @@ static void drawText(JNIEnv* env, jclass, jintArray pixels, jint width, jint hei
                 glyphColor = (glyphColor & 0xff000000u) | 0x00ffcc4du;
             }
             loadTextGlyph(glyphFace, glyphs[i].codepoint, skew, scaleX,
-                          (canvasMatrix || subpixel) ? 1 : paintStyle, hinting, fakeBold);
+                          canvasMatrix ? 1 : paintStyle, hinting, fakeBold, subpixel);
             struct Glyph {
                 FT_Glyph value = nullptr;
                 ~Glyph() {
@@ -1270,6 +1299,8 @@ static void drawText(JNIEnv* env, jclass, jintArray pixels, jint width, jint hei
                             return;
                     }
                     auto& pixel = found->second[static_cast<size_t>(px - cl)];
+                    if (mask && bitmap.pixel_mode == FT_PIXEL_MODE_GRAY)
+                        coverage = (*mask)[coverage];
                     pixel = jint(shiraz::over(glyphColor, uint32_t(pixel), coverage));
                 }
             }
@@ -1349,8 +1380,8 @@ static jintArray textBounds(JNIEnv* env, jclass, jstring text, jfloat size, jstr
             double penX = 0, penY = 0;
             for (unsigned i = 0; i < count; i++) {
                 Font& glyphFace = *run.faces[i];
-                loadTextGlyph(glyphFace, glyphs[i].codepoint, skew, scaleX, subpixel ? 1 : 0,
-                              hinting, fakeBold);
+                loadTextGlyph(glyphFace, glyphs[i].codepoint, skew, scaleX, 0, hinting, fakeBold,
+                              subpixel);
                 if (glyphFace.face->glyph->format == FT_GLYPH_FORMAT_BITMAP &&
                     !FT_IS_SCALABLE(glyphFace.face)) {
                     double x = std::floor(penX + scaleX * positions[i].x_offset / 64.0 -

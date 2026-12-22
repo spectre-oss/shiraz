@@ -1266,7 +1266,12 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         ) {
         let camera =
             crate::attach_camera(&mut env, &mut inherited, &package, &manifest.permissions)?;
-        Some((camera, crate::attach_file_picker(&mut env, &mut inherited)?))
+        let microphone = crate::attach_microphone(&mut env, &mut inherited, &manifest.permissions)?;
+        Some((
+            camera,
+            microphone,
+            crate::attach_file_picker(&mut env, &mut inherited)?,
+        ))
     } else {
         None
     };

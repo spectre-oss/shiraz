@@ -214,9 +214,14 @@ This works offline, including with `--no-network`.
 
 ### Record voice on Linux
 
-Grant microphone access in Shiraz, then check the default recording input
-and mute switch in the desktop sound settings. A permission grant cannot
-supply an absent input. If several sources are available, use `wpctl status -n`
+Grant microphone access in Shiraz and check the recording input and mute
+switch in the desktop sound settings. The standalone Linux CLI can record
+from the default source on the local PulseAudio socket, including PipeWire
+desktops with a PulseAudio-compatible server. Use `pactl get-default-source`
+to check that the source is a microphone. The CLI asks the server for the
+app's sample rate and channels. It also supports direct PipeWire and ALSA.
+
+If several sources are available, use `wpctl status -n`
 to find a microphone node name. Set `SHIRAZ_PIPEWIRE_MIC_TARGET` to that
 name for one launch. Shiraz reports an unavailable device if it cannot use
 the selected source. For a non-default PipeWire session, the CLI honors

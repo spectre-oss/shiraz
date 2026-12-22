@@ -5,6 +5,7 @@
 #include "backends/common/resource_lease.hpp"
 #include "backends/common/webm_opus_muxer.hpp"
 #include "backends/linux_common/pipewire_capture.hpp"
+#include "backends/linux_common/microphone_channel.hpp"
 #include "backends/linux_common/pipewire_camera.hpp"
 #include "backends/linux_common/camera_channel.hpp"
 #include "backends/linux_common/v4l2_camera.hpp"
@@ -37,6 +38,7 @@ using shiraz::video_capture::cameraPixels;
 struct Capture {
     std::mutex mutex;
     snd_pcm_t* pcm = nullptr;
+    shiraz::audio_capture::MicrophoneChannel desktop;
     std::shared_ptr<shiraz::audio_capture::PipeWireCaptureStream> pw;
 #ifdef SHIRAZ_HAVE_PIPEWIRE
     std::unique_ptr<shiraz::video_capture::PipeWireCamera> camera;
@@ -66,6 +68,7 @@ struct Capture {
 #ifdef SHIRAZ_HAVE_PIPEWIRE
         camera.reset();
 #endif
+        desktop.stop();
         if (pw) {
             pw->stop();
             pw.reset();
@@ -187,7 +190,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativeCapture_microphoneO
         c->rate = rate;
 
         std::string deviceLabel;
-        if (shiraz::audio_capture::PipeWireCaptureStream::shouldPreferPipeWire()) {
+        // The desktop server can route a default source even when a native
+        // PipeWire stream has no session manager to connect it. The launcher
+        // withholds this channel when a different input was explicitly selected.
+        if (c->desktop.open(rate, channels)) {
+            deviceLabel = "pulse:default";
+        } else if (shiraz::audio_capture::PipeWireCaptureStream::shouldPreferPipeWire()) {
             auto pw = std::make_shared<shiraz::audio_capture::PipeWireCaptureStream>();
             if (pw->open(rate, channels)) {
                 deviceLabel = pw->deviceLabel();
@@ -195,11 +203,13 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativeCapture_microphoneO
             }
         }
 
-        if (!c->pw) {
+        if (!c->pw && !c->desktop.active()) {
             const char* target = std::getenv("SHIRAZ_PIPEWIRE_MIC_TARGET");
             if (target && *target)
                 throw std::runtime_error("Requested PipeWire microphone is unavailable");
             const char* device = std::getenv("SHIRAZ_CAPTURE_AUDIO_DEVICE");
+            if (device && std::strcmp(device, "pulse") == 0 && std::getenv("SHIRAZ_MICROPHONE_FD"))
+                throw std::runtime_error("Desktop microphone is unavailable");
             if (!device || !*device)
                 device = "default";
             deviceLabel = std::string("alsa:") + device;
@@ -262,9 +272,20 @@ extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativeCapture_microphoneRe
             return got;
         }
         std::lock_guard<std::mutex> lock(c->mutex);
-        if (c->closed || !c->pcm || (c->revoked && c->revoked->load(std::memory_order_acquire)))
+        if (c->closed || (c->revoked && c->revoked->load(std::memory_order_acquire)))
             return -3;
         std::vector<jbyte> bytes(static_cast<size_t>(length), 0);
+        if (c->desktop.active()) {
+            int got =
+                c->desktop.read(reinterpret_cast<std::uint8_t*>(bytes.data()), bytes.size(), 150);
+            if (c->revoked && c->revoked->load(std::memory_order_acquire))
+                return -3;
+            if (got > 0)
+                env->SetByteArrayRegion(array, offset, got, bytes.data());
+            return got;
+        }
+        if (!c->pcm)
+            return -3;
         snd_pcm_sframes_t n = 0;
         for (int attempt = 0; attempt < 10; attempt++) {
             if (c->revoked && c->revoked->load(std::memory_order_acquire))

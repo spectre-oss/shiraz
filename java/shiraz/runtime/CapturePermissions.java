@@ -335,15 +335,70 @@ public final class CapturePermissions {
   dialog.show();
   return dialog;
  }
+ // Use the same fractional advances, font and bounds for drawing and hit testing.
+ private static final class Indicator {
+  static final int HEIGHT=26;
+  final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+  final RectF bounds;
+  final int baseline;
+  final float textLeft;
+  final int width,height;
+  final String text;
+
+  Indicator(String text,int width,int height){
+   this.width=width;
+   this.height=height;
+   this.text=text;
+   paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+   paint.setTextSize(14);
+   float advance=paint.measureText(text);
+   int room=Math.max(1,width-24);
+   if(advance>room){
+    paint.setTextSize(14f*room/advance);
+    advance=paint.measureText(text);
+   }
+   // Clear the usual app bar so titles, Back and menu actions stay visible.
+   // Short windows have room for only the indicator itself at the top.
+   int top=height>=192?64:0;
+   int w=Math.min(width,(int)Math.ceil(advance)+24);
+   int left=(width-w)/2;
+   bounds=new RectF(left,top,left+w,top+HEIGHT);
+   textLeft=left+Math.max(0,(w-advance)*.5f);
+   Paint.FontMetrics metrics=paint.getFontMetrics();
+   baseline=top+Math.round((HEIGHT-metrics.ascent-metrics.descent)*.5f);
+  }
+ }
+ private Indicator indicator;
+ private Indicator indicator(String text,int width,int height){
+  if(indicator==null||width!=indicator.width||height!=indicator.height||!text.equals(indicator.text))
+   indicator=new Indicator(text,width,height);
+  return indicator;
+ }
  private boolean indicatorPointer;
- public boolean pointer(int action,float x,float y,int width,Activity owner){
-  if(action==android.view.MotionEvent.ACTION_DOWN){String text=activeSummary();Paint paint=new Paint();paint.setTextSize(14);int w=Math.min(width,Math.round(paint.measureText(text))+24);indicatorPointer=!text.isEmpty()&&y>=0&&y<26&&x>=(width-w)/2&&x<(width+w)/2;}
-  boolean owned=indicatorPointer;if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){indicatorPointer=false;if(owned&&action==android.view.MotionEvent.ACTION_UP)showPrivacy(owner);}return owned;
+ public boolean pointer(int action,float x,float y,int width,int height,Activity owner){
+  if(action==android.view.MotionEvent.ACTION_DOWN){
+   String text=activeSummary();
+   indicatorPointer=!text.isEmpty()&&indicator(text,width,height).bounds.contains(x,y);
+  }
+  boolean owned=indicatorPointer;
+  if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){
+   indicatorPointer=false;
+   if(owned&&action==android.view.MotionEvent.ACTION_UP)showPrivacy(owner);
+  }
+  return owned;
  }
  private static int consentDp(android.content.Context context,int value){return Math.round(value*context.getResources().getDisplayMetrics().density);}
  private static android.graphics.drawable.GradientDrawable consentShape(int radius,int color){android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();shape.setColor(color);shape.setCornerRadius(radius);return shape;}
  private static android.widget.TextView consentText(android.content.Context context,String text,int size,int color,int top,int bottom){android.widget.TextView view=new android.widget.TextView(context);view.setText(text);view.setTextSize(size);view.setTextColor(color);view.setGravity(android.view.Gravity.CENTER);view.setPadding(0,consentDp(context,top),0,consentDp(context,bottom));return view;}
  public static void styleDialog(AlertDialog dialog){styleView(dialog.getWindow().getDecorView());}
  private static void styleView(android.view.View view){if(view instanceof android.widget.TextView)((android.widget.TextView)view).setTextColor(0xfff5f5f5);if(view instanceof android.widget.Button)view.setBackgroundColor(0xff365b6b);else if(view instanceof android.view.ViewGroup)view.setBackgroundColor(0xff20252b);if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++)styleView(group.getChildAt(i));}}
- public void draw(Canvas canvas,int width){String text=activeSummary();if(text.isEmpty())return;Paint paint=new Paint();paint.setTextSize(14);int w=Math.min(width,Math.round(paint.measureText(text))+24),x=(width-w)/2;paint.setColor(0xff116b39);canvas.drawRect(x,0,x+w,26,paint);paint.setColor(0xffffffff);canvas.drawText(text,x+12,19,paint);}
+ public void draw(Canvas canvas,int width,int height){
+  String text=activeSummary();
+  if(text.isEmpty())return;
+  Indicator badge=indicator(text,width,height);
+  badge.paint.setColor(0xff116b39);
+  canvas.drawRoundRect(badge.bounds,Indicator.HEIGHT/2f,Indicator.HEIGHT/2f,badge.paint);
+  badge.paint.setColor(0xffffffff);
+  canvas.drawText(text,badge.textLeft,badge.baseline,badge.paint);
+ }
 }

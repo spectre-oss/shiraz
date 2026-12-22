@@ -13,7 +13,7 @@
 #include <type_traits>
 #include <unistd.h>
 #else
-#include <fontconfig/fontconfig.h>
+#include "font_config.hpp"
 #endif
 #include <cstdlib>
 #include <memory>
@@ -276,15 +276,12 @@ std::shared_ptr<const std::vector<AFont>> catalog() {
     std::lock_guard<std::mutex> lock(mutex);
     if (saved)
         return saved;
-    auto config = std::unique_ptr<FcConfig, decltype(&FcConfigDestroy)>(FcInitLoadConfigAndFonts(),
-                                                                        FcConfigDestroy);
-    if (!config)
-        return {};
     const char* directory = std::getenv("SHIRAZ_FONT_DIR");
     if (!directory)
         directory = std::getenv("SHIRAZ_ANDROID_FONT_DIR");
-    if (directory && directory[0] == '/')
-        FcConfigAppFontAddDir(config.get(), reinterpret_cast<const FcChar8*>(directory));
+    auto config = shiraz::fonts::loadConfig(directory && directory[0] == '/' ? directory : nullptr);
+    if (!config)
+        return {};
     auto pattern = std::unique_ptr<FcPattern, decltype(&FcPatternDestroy)>(FcPatternCreate(),
                                                                            FcPatternDestroy);
     auto objects = std::unique_ptr<FcObjectSet, decltype(&FcObjectSetDestroy)>(

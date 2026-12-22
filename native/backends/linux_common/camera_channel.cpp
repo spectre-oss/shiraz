@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "camera_channel.hpp"
 
-#include <cerrno>
-#include <climits>
-#include <cstdlib>
-#include <cstring>
+#include "media_channel.hpp"
 #include <mutex>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 namespace shiraz::video_capture {
 namespace {
@@ -18,13 +12,7 @@ bool disconnected = false;
 } // namespace
 
 CameraChannel::CameraChannel() {
-    const char* text = std::getenv("SHIRAZ_CAMERA_FD");
-    if (!text || !*text || std::strspn(text, "0123456789") != std::strlen(text))
-        return;
-    char* end = nullptr;
-    long value = std::strtol(text, &end, 10);
-    if (!*end && value >= 3 && value < INT_MAX)
-        socket_ = int(value);
+    socket_ = media_channel::socketFromEnv("SHIRAZ_CAMERA_FD");
 }
 
 // One byte and optionally a single open descriptor. Serialize callers so an
@@ -42,59 +30,9 @@ int CameraChannel::request(unsigned char command, int& fd) const {
     }
     if (disconnected)
         return 0;
-    ssize_t sent;
-    do {
-        sent = ::send(socket_, &command, 1, MSG_NOSIGNAL | MSG_DONTWAIT);
-    } while (sent < 0 && errno == EINTR);
-    if (sent != 1) {
-        disconnected = true;
-        return 0;
-    }
-    pollfd input{socket_, POLLIN, 0};
-    int ready;
-    do {
-        ready = ::poll(&input, 1, command == probe ? 1600 : 95000);
-    } while (ready < 0 && errno == EINTR);
-    if (ready != 1 || !(input.revents & POLLIN)) {
-        // Never reuse a channel after timing out with a response outstanding.
-        disconnected = true;
-        return 0;
-    }
-
     unsigned char result = 0;
-    iovec data{&result, 1};
-    alignas(cmsghdr) unsigned char storage[CMSG_SPACE(sizeof(int))]{};
-    msghdr message{};
-    message.msg_iov = &data;
-    message.msg_iovlen = 1;
-    message.msg_control = storage;
-    message.msg_controllen = sizeof(storage);
-    ssize_t bytes;
-    do {
-        bytes = recvmsg(socket_, &message, MSG_CMSG_CLOEXEC | MSG_DONTWAIT);
-    } while (bytes < 0 && errno == EINTR);
-    if (bytes != 1) {
-        disconnected = true;
-        return 0;
-    }
-    bool valid = !(message.msg_flags & (MSG_CTRUNC | MSG_TRUNC));
-    for (auto* part = CMSG_FIRSTHDR(&message); part; part = CMSG_NXTHDR(&message, part)) {
-        if (part->cmsg_level != SOL_SOCKET || part->cmsg_type != SCM_RIGHTS) {
-            valid = false;
-            continue;
-        }
-        for (size_t offset = 0; CMSG_LEN(offset + sizeof(int)) <= part->cmsg_len;
-             offset += sizeof(int)) {
-            int value;
-            std::memcpy(&value, CMSG_DATA(part) + offset, sizeof(value));
-            if (fd >= 0) {
-                close(value);
-                valid = false;
-            } else {
-                fd = value;
-            }
-        }
-    }
+    bool valid =
+        media_channel::exchange(socket_, &command, 1, command == probe ? 1600 : 95000, result, fd);
     bool expected = command == probe || command == approve
                         ? result <= (command == probe ? 2 : 1) && fd < 0
                         : (result == 0 && fd < 0) ||

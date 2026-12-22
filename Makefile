@@ -61,7 +61,7 @@ build/test-linux-zero-copy: tests/native/linux_zero_copy.cpp build/libandroid.so
 .PHONY: linux-zero-copy-smoke
 linux-zero-copy-smoke: build/test-linux-zero-copy
 	SHIRAZ_EGL_ZERO_COPY=require ./build/test-linux-zero-copy
-build/libandroid.so: native/native_window.cpp native/linux/window_queue.inc include/shiraz/linux/window_queue.h include/shiraz/window_queue_common.hpp include/shiraz/vsync_phase.hpp native/shared_frame.cpp native/from_surface.cpp native/surface_texture.cpp native/shared_memory.cpp native/hardware_buffer.cpp native/sync_fence.cpp native/image_reader.cpp native/media_crypto.cpp native/media_ndk.cpp native/system_fonts.cpp native/looper.cpp native/choreographer.cpp native/sensors.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp native/trace.cpp native/ndk_configuration.cpp native/ndk_input.cpp native/ndk_native_activity.cpp native/ndk_assets.cpp native/ndk_surface_control.cpp native/ndk_imagedecoder.cpp native/ndk_system_services.cpp include/shiraz/shared_frame.hpp include/shiraz/native_window.h include/shiraz/hardware_buffer.h include/shiraz/window_frames.hpp include/shiraz/image_reader.h include/shiraz/media_crypto.h include/shiraz/ndk/configuration.h include/shiraz/ndk/input.h include/shiraz/ndk/native_activity.h include/shiraz/ndk/asset_manager.h include/shiraz/ndk/surface_control.h include/shiraz/ndk/imagedecoder.h include/shiraz/ndk/system_services.h
+build/libandroid.so: native/native_window.cpp native/linux/window_queue.inc include/shiraz/linux/window_queue.h include/shiraz/window_queue_common.hpp include/shiraz/vsync_phase.hpp native/shared_frame.cpp native/from_surface.cpp native/surface_texture.cpp native/shared_memory.cpp native/hardware_buffer.cpp native/sync_fence.cpp native/image_reader.cpp native/media_crypto.cpp native/media_ndk.cpp native/system_fonts.cpp native/font_config.hpp native/looper.cpp native/choreographer.cpp native/sensors.cpp native/backends/common/resource_lease.cpp native/backends/common/resource_lease.hpp native/trace.cpp native/ndk_configuration.cpp native/ndk_input.cpp native/ndk_native_activity.cpp native/ndk_assets.cpp native/ndk_surface_control.cpp native/ndk_imagedecoder.cpp native/ndk_system_services.cpp include/shiraz/shared_frame.hpp include/shiraz/native_window.h include/shiraz/hardware_buffer.h include/shiraz/window_frames.hpp include/shiraz/image_reader.h include/shiraz/media_crypto.h include/shiraz/ndk/configuration.h include/shiraz/ndk/input.h include/shiraz/ndk/native_activity.h include/shiraz/ndk/asset_manager.h include/shiraz/ndk/surface_control.h include/shiraz/ndk/imagedecoder.h include/shiraz/ndk/system_services.h
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(IMAGE_CFLAGS) -fPIC -shared -Wl,-z,defs native/native_window.cpp native/shared_frame.cpp native/from_surface.cpp native/surface_texture.cpp native/shared_memory.cpp native/hardware_buffer.cpp native/sync_fence.cpp native/image_reader.cpp native/media_crypto.cpp native/media_ndk.cpp native/system_fonts.cpp native/looper.cpp native/choreographer.cpp native/sensors.cpp native/backends/common/resource_lease.cpp native/trace.cpp native/ndk_configuration.cpp native/ndk_input.cpp native/ndk_native_activity.cpp native/ndk_assets.cpp native/ndk_surface_control.cpp native/ndk_imagedecoder.cpp native/ndk_system_services.cpp -o $@ -pthread -ldl -lgbm -lGLESv2 $(IMAGE_LIBS) $(shell pkg-config --cflags --libs fontconfig)
 
@@ -268,7 +268,7 @@ fonts: scripts/bootstrap_fonts.py
 	python3 scripts/bootstrap_fonts.py
 	@mkdir -p build
 
-build/libshiraz-text.so: native/text.cpp include/shiraz/compositor.hpp | fonts
+build/libshiraz-text.so: native/text.cpp native/font_config.hpp include/shiraz/compositor.hpp | fonts
 	@pkg-config --exists freetype2 harfbuzz fontconfig icu-uc || { echo 'Text rendering requires FreeType, HarfBuzz and Fontconfig development files.'; exit 1; }
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(TEXT_CFLAGS) -DSHIRAZ_FONT_DIR='"$(CURDIR)/.local/share/shiraz/fonts"' -fPIC -shared -Wl,-z,defs native/text.cpp -o $@ $(TEXT_LIBS) -pthread
@@ -1208,8 +1208,8 @@ CAPTURE_SOURCES := native/capture.cpp native/backends/common/resource_lease.cpp 
 	native/backends/common/webm_opus_muxer.cpp native/backends/common/amr_encoder.cpp \
 	native/backends/linux_common/pipewire_capture.cpp native/backends/linux_common/pipewire_camera.cpp \
 	native/backends/linux_common/camera_frame.cpp native/backends/linux_common/camera_channel.cpp \
-	native/backends/linux_common/v4l2_camera.cpp
-build/libshiraz-capture.so: $(CAPTURE_SOURCES) $(patsubst %.cpp,%.hpp,$(filter-out native/capture.cpp,$(CAPTURE_SOURCES))) include/shiraz/pipewire_socket.hpp | capture-codec
+	native/backends/linux_common/microphone_channel.cpp native/backends/linux_common/v4l2_camera.cpp
+build/libshiraz-capture.so: $(CAPTURE_SOURCES) $(patsubst %.cpp,%.hpp,$(filter-out native/capture.cpp,$(CAPTURE_SOURCES))) native/backends/linux_common/media_channel.hpp include/shiraz/pipewire_socket.hpp | capture-codec
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(CAMERA_PW_FLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs $(CAPTURE_SOURCES) -o $@ -L$(CURDIR)/.local/lib -Wl,-rpath,'$$ORIGIN:$(CURDIR)/.local/lib' -lvo-aacenc -lasound -ljpeg -pthread -ldl $(CAMERA_PW_LIBS)
 build: build/libshiraz-capture.so
 
@@ -1221,14 +1221,14 @@ camera-frame-smoke: build/test-camera-frame
 	./build/test-camera-frame
 check: camera-frame-smoke
 ifeq ($(shell uname -s),Linux)
-CAMERA_TEST_BACKENDS := $(addprefix native/backends/linux_common/,camera_channel camera_frame v4l2_camera)
-build/test-camera-device: tests/native/camera_device.cpp $(addsuffix .cpp,$(CAMERA_TEST_BACKENDS)) $(addsuffix .hpp,$(CAMERA_TEST_BACKENDS))
+CAPTURE_TEST_BACKENDS := $(addprefix native/backends/linux_common/,camera_channel camera_frame microphone_channel v4l2_camera)
+build/test-media-channels: tests/native/media_channels.cpp $(addsuffix .cpp,$(CAPTURE_TEST_BACKENDS)) $(addsuffix .hpp,$(CAPTURE_TEST_BACKENDS)) native/backends/linux_common/media_channel.hpp
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(IMAGE_CFLAGS) $(filter %.cpp,$^) -o $@ -pthread -Wl,--wrap=ioctl -ljpeg
-.PHONY: camera-device-smoke
-camera-device-smoke: build/test-camera-device
-	./build/test-camera-device
-check capture-smoke: camera-device-smoke
+.PHONY: capture-device-smoke camera-device-smoke
+capture-device-smoke: build/test-media-channels
+	./build/test-media-channels
+camera-device-smoke check capture-smoke: capture-device-smoke
 endif
 capture-smoke: build framework framework-resources camera-frame-smoke
 	python3 scripts/capture_smoke.py

@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 libc.workspace = true
-rustix.workspace = true
+rustix = { workspace = true, features = ["event"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -25,6 +25,7 @@ thiserror.workspace = true
 zip.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+pulseaudio = "0.3.2"
 shiraz-verify.workspace = true
 ashpd = { version = "0.11.1", default-features = false, features = ["tokio"] }
 tokio.workspace = true
