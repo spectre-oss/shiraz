@@ -5,7 +5,6 @@ import json
 import os
 import platform
 import selectors
-import socket
 import struct
 import subprocess
 import tempfile
@@ -127,7 +126,7 @@ class ServiceLaunchTests(unittest.TestCase):
             # Occupy fd 3 so this verifies the explicit descriptor, not the legacy default.
             with tempfile.TemporaryFile():
                 with tempfile.TemporaryFile():
-                    server, client = socket.socketpair()
+                    server, client = broker_wire.ipc_pair()
                     try:
                         self.assertGreater(client.fileno(), 3)
                         args['service_fd'] = client.fileno()
@@ -216,7 +215,7 @@ class ServiceLaunchTests(unittest.TestCase):
                 )
                 if action == 'trailing':
                     payload += b'bad!'
-                server, client = socket.socketpair()
+                server, client = broker_wire.ipc_pair()
                 try:
                     args['service_fd'] = client.fileno()
                     command, env = runtime.launch_command(platform.system(), **args)
@@ -328,7 +327,7 @@ class ServiceLaunchTests(unittest.TestCase):
                     if action == 'malformed'
                     else json.dumps(definition if action == 'bare-definition' else launch).encode()
                 )
-                server, client = socket.socketpair()
+                server, client = broker_wire.ipc_pair()
                 child = None
                 try:
                     args['service_fd'] = client.fileno()
