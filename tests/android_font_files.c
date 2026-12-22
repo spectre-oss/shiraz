@@ -18,6 +18,8 @@ int main(int argc, char** argv) {
     readable(fopen("/system/fonts/DroidSansMono.ttf", "rb"));
     readable(fopen("/system/fonts/NotoSerif-Regular.ttf", "rb"));
     readable(fopen("/system/fonts/NotoNaskhArabic-Regular.ttf", "rb"));
+    readable(fopen("/system/fonts/NotoSansSymbols-Regular.ttf", "rb"));
+    readable(fopen("/system/fonts/NotoSansSymbols2-Regular.ttf", "rb"));
     readable(fopen(argv[1], "rb")); // Unrelated host paths retain normal stdio behavior.
     const char* modes[] = {"w", "wb", "a", "r+", "r+b"};
     for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {

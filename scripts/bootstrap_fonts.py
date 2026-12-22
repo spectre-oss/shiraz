@@ -32,7 +32,10 @@ FILES = {
     'NotoSansLao-Bold.ttf': 'b6275642ccc7f773b59f67b3240f939342d89ddadc98e0a6c3ebca2e2ce10e19',
     'NotoSans-Regular.ttf': 'b85c38ecea8a7cfb39c24e395a4007474fa5a4fc864f6ee33309eb4948d232d5',
     'NotoSans-Bold.ttf': 'c976e4b1b99edc88775377fcc21692ca4bfa46b6d6ca6522bfda505b28ff9d6a',
+    'NotoSansSymbols-Regular.ttf': '8f02f31959bbdf6061547a188248e13f84dc5fdd940326ec494675f453f072bb',
+    'NotoSansSymbols2-Regular.ttf': '630846d528dbe4c4981370a4d0a9475a1fd1491a129bb411f8e157cdb5de13c6',
     'NotoColorEmoji.ttf': 'c2f19f6a404baa7da7a710b018c2892d7b51386983ddca146811f76aea0b6861',
+    'NotoColorEmoji-LICENSE.txt': '6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2',
     'NotoEmoji-OFL.txt': '500bb1ccf43df7bbb522112f9133a52b16e1c35e809632f5d8609b179152de5b',
     'LICENSE': '0dab92d0544f7b233403f14b84a663bdbfa746982eda629e7f4f9ffe1b036feb',
 }
@@ -65,8 +68,11 @@ def main():
         else:
             path = 'LICENSE' if name == 'LICENSE' else f'hinted/ttf/{name.split("-")[0]}/{name}'
             url = f'https://raw.githubusercontent.com/notofonts/noto-fonts/{REVISION}/{path}'
-            if name == 'NotoColorEmoji.ttf':
-                url = 'https://raw.githubusercontent.com/googlefonts/noto-emoji/v2.042/fonts/NotoColorEmoji.ttf'
+            if name.startswith('NotoColorEmoji'):
+                file = 'LICENSE' if name.endswith('.txt') else name
+                url = (
+                    f'https://raw.githubusercontent.com/googlefonts/noto-emoji/v2.042/fonts/{file}'
+                )
             elif name.startswith('NotoEmoji'):
                 filename = 'OFL.txt' if name.endswith('.txt') else name
                 url = (

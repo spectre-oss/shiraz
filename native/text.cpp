@@ -21,6 +21,7 @@
 #include <map>
 #include <cstdlib>
 #include <unicode/ubidi.h>
+#include <unicode/ubrk.h>
 #include <unicode/uchar.h>
 #include <unicode/utf16.h>
 
@@ -354,38 +355,32 @@ struct Text {
     }
 };
 // All face size/variation and glyph operations are protected by shapingMutex.
-// A fallback is selected for a complete script run, preserving joining context.
-std::shared_ptr<Font> colorEmojiFont() {
-    static std::shared_ptr<Font> cached;
-    static bool checked = false;
-    if (checked)
-        return cached;
-    checked = true;
+std::shared_ptr<Font> bundledFace(const char* name) {
     const char* fontDirectory = std::getenv("SHIRAZ_FONT_DIR");
     if (!fontDirectory || !*fontDirectory)
         fontDirectory = SHIRAZ_FONT_DIR;
-    std::string path = std::string(fontDirectory) + "/NotoColorEmoji.ttf";
     try {
-        auto candidate = std::make_shared<Font>(path, true);
-        if (candidate->face && FT_HAS_COLOR(candidate->face)) {
-            cached = candidate;
-            return cached;
-        }
-    } catch (...) {
+        return std::make_shared<Font>(std::string(fontDirectory) + "/" + name, true);
+    } catch (const std::runtime_error&) {
+        // A custom font directory may omit optional faces. Try fontconfig below.
+        return nullptr;
     }
-    return nullptr;
 }
-std::shared_ptr<Font> fallback(Font& base, const Text& text, int start, int end, int style) {
+std::shared_ptr<Font> fallback(Font& base, const Text& text, int start, int end, int style,
+                               bool symbol) {
     std::vector<UChar32> points;
-    bool wantsEmoji = false;
+    bool wantsEmoji = false, textStyle = false;
     for (int at = start; at < end;) {
         UChar32 cp;
         U16_NEXT(text.chars, at, end, cp);
         if (cp < 0 || (cp >= 0xd800 && cp <= 0xdfff))
             throw std::invalid_argument("Unpaired text surrogate");
-        if (cp >= 0x2000 && (u_hasBinaryProperty(cp, UCHAR_EMOJI) ||
-                             u_hasBinaryProperty(cp, UCHAR_EMOJI_PRESENTATION)))
-            wantsEmoji = true;
+        if (symbol) {
+            if (cp == 0xfe0e)
+                textStyle = true;
+            if (cp == 0xfe0f || cp == 0x20e3 || u_hasBinaryProperty(cp, UCHAR_EMOJI_PRESENTATION))
+                wantsEmoji = true;
+        }
         if (!u_hasBinaryProperty(cp, UCHAR_DEFAULT_IGNORABLE_CODE_POINT) && !u_iscntrl(cp))
             points.push_back(cp);
     }
@@ -395,12 +390,21 @@ std::shared_ptr<Font> fallback(Font& base, const Text& text, int start, int end,
                 return false;
         return true;
     };
-    if (wantsEmoji) {
-        if (auto emoji = colorEmojiFont(); emoji && covers(*emoji))
+    if (wantsEmoji && !textStyle) {
+        static const auto emoji = bundledFace("NotoColorEmoji.ttf");
+        if (emoji && FT_HAS_COLOR(emoji->face) && covers(*emoji))
             return emoji;
     }
     if (covers(base))
         return nullptr;
+    if (symbol) {
+        static const auto marks = bundledFace("NotoSansSymbols2-Regular.ttf");
+        if (marks && covers(*marks))
+            return marks;
+        static const auto symbols = bundledFace("NotoSansSymbols-Regular.ttf");
+        if (symbols && covers(*symbols))
+            return symbols;
+    }
     struct Entry {
         int style;
         std::shared_ptr<Font> font;
@@ -516,48 +520,87 @@ struct Run {
                 ubidi_getVisualRun(bidi.get(), visual, &start, &length);
                 directions.push_back({start, length, ubidi_getLevelAt(bidi.get(), start)});
             }
+        // Keep joining scripts in one run, but choose the font of each symbol independently.
+        // ICU keeps flags, skin tones, keycaps and ZWJ sequences together. Ordinary text
+        // does not need to allocate a break iterator.
+        std::unique_ptr<UBreakIterator, decltype(&ubrk_close)> breaks(nullptr, ubrk_close);
         for (const auto& direction : directions) {
-            int start = direction.start, length = direction.length;
-            bool backwards = direction.level & 1;
+            const int start = direction.start, end = start + direction.length;
+            const bool backwards = direction.level & 1;
             struct Segment {
                 int start, end;
                 hb_script_t script;
+                Font* face;
             };
             std::vector<Segment> segments;
+            auto append = [&](int from, int to, hb_script_t script, bool symbol = false) {
+                if (from == to)
+                    return;
+                auto extra = fallback(owner, text, from, to, style, symbol);
+                Font* face = extra ? extra.get() : &owner;
+                if (!segments.empty() && segments.back().script == script &&
+                    segments.back().face == face) {
+                    segments.back().end = to;
+                    return;
+                }
+                segments.push_back({from, to, script, face});
+                if (extra)
+                    retained.push_back(std::move(extra));
+            };
+            int runStart = start;
             hb_script_t previous = HB_SCRIPT_INVALID;
-            for (int at = start; at < start + length;) {
+            for (int at = start; at < end;) {
                 int begin = at;
                 UChar32 cp;
-                U16_NEXT(text.chars, at, start + length, cp);
+                U16_NEXT(text.chars, at, end, cp);
                 auto script = hb_unicode_script(hb_unicode_funcs_get_default(), cp);
-                bool neutral =
-                    script == HB_SCRIPT_INHERITED || u_hasBinaryProperty(cp, UCHAR_JOIN_CONTROL);
-                if (neutral)
-                    script = previous;
-                if ((u_charType(cp) == U_OTHER_SYMBOL && cp >= 0x2000) ||
-                    (cp >= 0x2000 && (u_hasBinaryProperty(cp, UCHAR_EMOJI) ||
-                                      u_hasBinaryProperty(cp, UCHAR_EMOJI_PRESENTATION))))
-                    script = HB_SCRIPT_UNKNOWN;
-                if (segments.empty())
-                    segments.push_back({begin, at, script});
-                else if (script == previous || script == HB_SCRIPT_INVALID)
-                    segments.back().end = at;
-                else if (previous == HB_SCRIPT_INVALID) {
-                    segments.back().end = at;
-                    segments.back().script = script;
-                } else
-                    segments.push_back({begin, at, script});
+                const bool variant =
+                    at < end && (text.chars[at] == 0xfe0e || text.chars[at] == 0xfe0f ||
+                                 text.chars[at] == 0x20e3);
+                const bool symbol =
+                    (cp >= 0x2000 &&
+                     (u_charType(cp) == U_OTHER_SYMBOL ||
+                      (script == HB_SCRIPT_COMMON && u_charType(cp) == U_MATH_SYMBOL))) ||
+                    ((cp >= 0x2000 || variant) && u_hasBinaryProperty(cp, UCHAR_EMOJI));
+                if (symbol) {
+                    append(runStart, begin, previous);
+                    if (at < end && text.chars[at] >= 0x80) {
+                        if (!breaks) {
+                            UErrorCode code = U_ZERO_ERROR;
+                            breaks.reset(ubrk_open(UBRK_CHARACTER, "root",
+                                                   reinterpret_cast<const UChar*>(text.chars),
+                                                   text.length, &code));
+                            if (U_FAILURE(code) || !breaks)
+                                throw std::runtime_error("Cannot resolve symbol boundaries");
+                        }
+                        int boundary = ubrk_current(breaks.get()) == begin
+                                           ? ubrk_next(breaks.get())
+                                           : ubrk_following(breaks.get(), begin);
+                        if (boundary > at)
+                            at = std::min(boundary, end);
+                    }
+                    append(begin, at, HB_SCRIPT_UNKNOWN, true);
+                    runStart = at;
+                    previous = HB_SCRIPT_INVALID;
+                    continue;
+                }
+                if (script == HB_SCRIPT_INHERITED || script == HB_SCRIPT_INVALID ||
+                    u_hasBinaryProperty(cp, UCHAR_JOIN_CONTROL))
+                    continue;
+                if (previous != HB_SCRIPT_INVALID && previous != script) {
+                    append(runStart, begin, previous);
+                    runStart = begin;
+                }
                 previous = script;
             }
+            append(runStart, end, previous);
             if (backwards)
                 std::reverse(segments.begin(), segments.end());
             for (const auto& segment : segments) {
-                auto extra = fallback(owner, text, segment.start, segment.end, style);
-                Font& selected = extra ? *extra : owner;
-                if (extra) {
+                Font& selected = *segment.face;
+                if (&selected != &owner) {
                     selected.variations(text.env, nullptr, nullptr);
                     selected.size(size);
-                    retained.push_back(extra);
                 }
                 hb_font_t* shapedFont = selected.shaping();
                 std::unique_ptr<hb_buffer_t, decltype(&hb_buffer_destroy)> buffer(

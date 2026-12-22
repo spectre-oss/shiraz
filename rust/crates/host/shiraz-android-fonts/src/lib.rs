@@ -23,7 +23,7 @@ use std::sync::OnceLock;
 /// Maximum permitted font or XML file size (64 MiB), matching `native/android_font_files.c`.
 const MAX_FONT_BYTES: u64 = 64 * 1024 * 1024;
 
-/// The 18 standard Android bundled fonts from `native/android_font_files.c:23-35`.
+/// Bundled Android font names shared with `native/android_font_files.c`.
 const STANDARD_ANDROID_FONTS: &[&str] = &[
     "Roboto-Regular.ttf",
     "DroidSansMono.ttf",
@@ -41,6 +41,8 @@ const STANDARD_ANDROID_FONTS: &[&str] = &[
     "NotoSansHebrew-Bold.ttf",
     "NotoSansLao-Regular.ttf",
     "NotoSansLao-Bold.ttf",
+    "NotoSansSymbols-Regular.ttf",
+    "NotoSansSymbols2-Regular.ttf",
     "NotoColorEmoji.ttf",
     "NotoEmoji[wght].ttf",
 ];
@@ -99,7 +101,7 @@ fn has_allowed_font_extension(name: &str) -> bool {
 
 /// Validates a font or font-config basename strictly.
 ///
-/// Allows the 18 standard Android fonts, `android-fonts.xml`, and safe
+/// Allows the bundled Android fonts, `android-fonts.xml`, and safe
 /// `.ttf`/`.otf`/`.ttc` basenames without path separators, NULs, control
 /// characters, leading dots, or `..` traversal segments.
 pub(crate) fn is_allowed_font_basename(name: &str) -> bool {
@@ -810,8 +812,8 @@ mod tests {
     }
 
     #[test]
-    fn allows_all_18_standard_android_fonts_and_xml() {
-        assert_eq!(STANDARD_ANDROID_FONTS.len(), 18);
+    fn allows_all_standard_android_fonts_and_xml() {
+        assert_eq!(STANDARD_ANDROID_FONTS.len(), 20);
         for name in STANDARD_ANDROID_FONTS {
             assert!(
                 is_allowed_font_basename(name),

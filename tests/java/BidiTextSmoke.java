@@ -32,6 +32,7 @@ public final class BidiTextSmoke {
   uniformStyledView();
   TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);paint.setTextSize(30);
   shape("Hafez حافظ ۱۲۳ (Shiraz)",paint);shape("abc אבג 123 (xyz)",paint);shape("حَافِظ",paint);shape("A😀B",paint);
+  shape("Saved – شیراز ✓",paint);shape("چت ✓👩‍💻✘ تایید",paint);shape("אבג ✓😀✘",paint);
   // U+10FFFF has no assigned glyph. Missing coverage must render the font's
   // .notdef outline consistently across measure/bounds/draw, not kill map rendering.
   String missing="\udbff\udfff";shape(missing,paint);shape("Map "+missing+" حافظ",paint);

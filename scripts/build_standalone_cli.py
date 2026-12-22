@@ -152,6 +152,10 @@ def check_runtime(root):
         lib / LOADER,
         root / '.local/share/espeak-ng-data/phondata',
         root / '.local/share/shiraz/fonts/NotoColorEmoji.ttf',
+        root / '.local/share/shiraz/fonts/NotoColorEmoji-LICENSE.txt',
+        root / '.local/share/shiraz/fonts/LICENSE',
+        root / '.local/share/shiraz/fonts/NotoSansSymbols-Regular.ttf',
+        root / '.local/share/shiraz/fonts/NotoSansSymbols2-Regular.ttf',
     ):
         if not path.is_file():
             raise RuntimeError(f'Missing runtime input {path.relative_to(root)}')

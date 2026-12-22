@@ -10,13 +10,44 @@ public final class FontFeaturesSmoke {
         if (!value) throw new AssertionError(message);
     }
     private static int[] render(Paint paint) {
+        return render(paint, "ffi");
+    }
+    private static int[] render(Paint paint, String text) {
         Bitmap bitmap = Bitmap.createBitmap(300, 100, Bitmap.Config.ARGB_8888);
-        new Canvas(bitmap).drawText("ffi", 10, 75, paint);
+        new Canvas(bitmap).drawText(text, 10, 75, paint);
         int[] pixels = new int[300 * 100];
         bitmap.getPixels(pixels, 0, 300, 0, 0, 300, 100);
+        bitmap.recycle();
         return pixels;
     }
+    private static boolean hasColor(int[] pixels) {
+        for (int p : pixels) if ((p & 0x00ffffff) != 0) return true;
+        return false;
+    }
+    private static void symbolFallback() {
+        Paint regular = new Paint(Paint.ANTI_ALIAS_FLAG);
+        regular.setTextSize(34);
+        regular.setColor(0xff000000);
+        Paint direct = new Paint(regular);
+        direct.setTypeface(android.graphics.Typeface.createFromFile(
+                ".local/share/shiraz/fonts/NotoSansSymbols2-Regular.ttf"));
+        int[] mark = render(regular, "✓");
+        require(Arrays.equals(mark, render(direct, "✓")), "check mark must use the bundled glyph");
+        require(!Arrays.equals(mark, render(regular, "✘")), "distinct symbols must not turn into boxes");
+        require(!hasColor(render(regular, "✔\ufe0e")), "text selector must retain the paint color");
+        require(hasColor(render(regular, "✔\ufe0f")), "emoji selector must choose the color face");
+        for (String emoji : new String[]{"😀", "👩‍💻", "🇦🇹", "👍🏽", "1\ufe0f\u20e3"}) {
+            String mixed = "✓" + emoji + "✘";
+            float separate = regular.measureText("✓") + regular.measureText(emoji) + regular.measureText("✘");
+            require(Math.abs(regular.measureText(mixed) - separate) < .02f, "fallback advance " + emoji);
+            float[] clusters = regular.shirazTextClusters(mixed);
+            require(clusters.length == 15 && clusters[5] == 1 && clusters[6] == 1 + emoji.length(),
+                    "keep the emoji cluster intact " + emoji);
+            require(hasColor(render(regular, mixed)), "mixed symbol and color emoji " + emoji);
+        }
+    }
     public static void main(String[] args) {
+        symbolFallback();
         Paint enabled = new Paint(Paint.ANTI_ALIAS_FLAG);
         enabled.setTypeface(android.graphics.Typeface.createFromFile(".local/share/shiraz/fonts/NotoSerif-Regular.ttf"));
         enabled.setTextSize(64);

@@ -55,6 +55,8 @@ public final class PlayFontsSmoke {
             }
             query(client, "name=Noto%20Sans%20Arabic&weight=700", 0);
             query(client, "Noto Color Emoji", 0);
+            query(client, "Noto Sans Symbols", 0);
+            query(client, "Noto Sans Symbols2", 0);
             query(client, "name=../private.txt", 1);
             query(client, "name=Noto+Sans&italic=1&besteffort=false", 1);
             query(client, "name=Roboto&weight=5000", 3);

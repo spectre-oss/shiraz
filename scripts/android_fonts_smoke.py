@@ -21,6 +21,8 @@ with tempfile.TemporaryDirectory(prefix='files-', dir=work) as temporary:
         'DroidSansMono.ttf',
         'NotoSerif-Regular.ttf',
         'NotoNaskhArabic-Regular.ttf',
+        'NotoSansSymbols-Regular.ttf',
+        'NotoSansSymbols2-Regular.ttf',
         'unrelated',
     ):
         (directory / name).write_bytes(b'FONT fixture\n')

@@ -221,8 +221,11 @@ BUNDLED_FONTS = (
     'NotoSansHebrew-Bold.ttf',
     'NotoSans-Regular.ttf',
     'NotoSans-Bold.ttf',
+    'NotoSansSymbols-Regular.ttf',
+    'NotoSansSymbols2-Regular.ttf',
     'NotoColorEmoji.ttf',
     'LICENSE',
+    'NotoColorEmoji-LICENSE.txt',
     'NotoEmoji-OFL.txt',
 )
 # Written by scripts/bootstrap_darwin_graphics.py; libshiraz-text reads it.

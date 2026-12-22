@@ -26,7 +26,8 @@ public final class PlayFonts {
         "NotoNaskhArabic-Regular", "NotoNaskhArabic-Bold",
         "NotoSansArabic-Regular", "NotoSansArabic-Bold",
         "NotoSansHebrew-Regular", "NotoSansHebrew-Bold",
-        "NotoSansLao-Regular", "NotoSansLao-Bold"
+        "NotoSansLao-Regular", "NotoSansLao-Bold",
+        "NotoSansSymbols-Regular", "NotoSansSymbols2-Regular"
     };
 
     private PlayFonts() {}
@@ -90,6 +91,8 @@ public final class PlayFonts {
                 case "notosansarabic": id = bold ? 13 : 12; break;
                 case "notosanshebrew": id = bold ? 15 : 14; break;
                 case "notosanslao": id = bold ? 17 : 16; break;
+                case "notosanssymbols": id = 18; break;
+                case "notosanssymbols2": id = 19; break;
                 default: result = Columns.RESULT_CODE_FONT_NOT_FOUND; return;
             }
             if (id == 1) {

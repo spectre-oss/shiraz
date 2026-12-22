@@ -21,13 +21,16 @@ static void initialize(void) {
 }
 #endif
 static const char* font_name(const char* path) {
-    static const char* names[] = {
-        "Roboto-Regular.ttf",          "DroidSansMono.ttf",          "NotoSerif-Regular.ttf",
-        "NotoSerif-Bold.ttf",          "NotoSerif-Italic.ttf",       "NotoSerif-BoldItalic.ttf",
-        "NotoNaskhArabic-Regular.ttf", "NotoNaskhArabic-Bold.ttf",   "NotoSans-Regular.ttf",
-        "NotoSans-Bold.ttf",           "NotoSansArabic-Regular.ttf", "NotoSansArabic-Bold.ttf",
-        "NotoSansHebrew-Regular.ttf",  "NotoSansHebrew-Bold.ttf",    "NotoSansLao-Regular.ttf",
-        "NotoSansLao-Bold.ttf",        "NotoColorEmoji.ttf",         "NotoEmoji[wght].ttf"};
+    static const char* names[] = {"Roboto-Regular.ttf",          "DroidSansMono.ttf",
+                                  "NotoSerif-Regular.ttf",       "NotoSerif-Bold.ttf",
+                                  "NotoSerif-Italic.ttf",        "NotoSerif-BoldItalic.ttf",
+                                  "NotoNaskhArabic-Regular.ttf", "NotoNaskhArabic-Bold.ttf",
+                                  "NotoSans-Regular.ttf",        "NotoSans-Bold.ttf",
+                                  "NotoSansArabic-Regular.ttf",  "NotoSansArabic-Bold.ttf",
+                                  "NotoSansHebrew-Regular.ttf",  "NotoSansHebrew-Bold.ttf",
+                                  "NotoSansLao-Regular.ttf",     "NotoSansLao-Bold.ttf",
+                                  "NotoSansSymbols-Regular.ttf", "NotoSansSymbols2-Regular.ttf",
+                                  "NotoColorEmoji.ttf",          "NotoEmoji[wght].ttf"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
         if (!strcmp(path, names[i]))
             return names[i];

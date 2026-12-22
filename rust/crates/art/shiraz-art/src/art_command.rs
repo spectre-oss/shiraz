@@ -39,15 +39,18 @@ pub const JARS: [&str; 5] = [
     "wolfssljni-hostdex.jar",
 ];
 
-pub const BUNDLED_FONTS: [&str; 9] = [
+pub const BUNDLED_FONTS: [&str; 12] = [
     "NotoSansArabic-Regular.ttf",
     "NotoSansArabic-Bold.ttf",
     "NotoSansHebrew-Regular.ttf",
     "NotoSansHebrew-Bold.ttf",
     "NotoSans-Regular.ttf",
     "NotoSans-Bold.ttf",
+    "NotoSansSymbols-Regular.ttf",
+    "NotoSansSymbols2-Regular.ttf",
     "NotoColorEmoji.ttf",
     "LICENSE",
+    "NotoColorEmoji-LICENSE.txt",
     "NotoEmoji-OFL.txt",
 ];
 
