@@ -237,7 +237,7 @@
       {:else if format === 'macos'}
         <label class="builder-checkbox" for="macos-sandbox"><input id="macos-sandbox" type="checkbox" bind:checked={sandboxMac} /><span>Enable macOS Seatbelt sandbox by default</span></label>
       {/if}
-      <div class="builder-base"><strong>{releaseVersion}</strong><p>{releaseDetail}</p></div>
+      <div class="builder-base"><strong>{releaseVersion}</strong><p>{releaseDetail}</p>{#if format === 'appimage'}<a class="builder-storage" href={resolve('/storage/')}>Where does my AppImage save data?</a>{/if}</div>
       <details><summary>{format === 'flatpak' ? 'Use a local Flatpak base' : format === 'macos' ? 'Use a local macOS base (.zip)' : 'Use a local base AppImage'}</summary><label for="base">{format === 'flatpak' ? 'Shiraz Flatpak base (.flatpak-base)' : format === 'macos' ? 'Shiraz macOS base archive (.zip)' : 'Shiraz browser base (.AppImage)'}</label><input id="base" type="file" accept={format === 'flatpak' ? '.flatpak-base' : format === 'macos' ? '.zip' : '.AppImage'} bind:files={baseFile} bind:this={baseInput} /></details>
       <label for="apk">Android™ APK</label><input id="apk" type="file" accept=".apk" bind:files={apkFile} />
       <button class="button primary" id="assemble" type="submit">{busy ? 'Building…' : format === 'flatpak' ? 'Build Flatpak' : format === 'macos' ? 'Build macOS ZIP' : 'Build AppImage'}<svg class="icon" data-icon="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 4.5 21 12m0 0-7.5 7.5"/><path d="M21 12H3"/></svg></button>

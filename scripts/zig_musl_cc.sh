@@ -6,7 +6,7 @@ set -eu
 for arg do
     shift
     case "$arg" in
-        --target=x86_64-unknown-linux-musl|-nostartfiles|-nodefaultlibs|-Wl,-O1) ;;
+        --target=x86_64-unknown-linux-musl|--target=aarch64-unknown-linux-musl|-nostartfiles|-nodefaultlibs|-Wl,-O1) ;;
         -static-pie) set -- "$@" -static -pie ;;
         *) case "${arg##*/}" in
             rcrt1.o|crti.o|crtbeginS.o|crtendS.o|crtn.o) ;;
@@ -14,4 +14,4 @@ for arg do
         esac ;;
     esac
 done
-exec zig cc -target x86_64-linux-musl -O2 "$@"
+exec zig cc -target "${SHIRAZ_MUSL_ARCH:-$(uname -m)}-linux-musl" -O2 "$@"

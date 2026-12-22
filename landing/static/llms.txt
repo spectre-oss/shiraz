@@ -2,7 +2,7 @@
 
 > Shiraz is an open-source (GPL-3.0-only), GTK-free Android compatibility layer that runs supported Android APKs directly on Linux, Apple Silicon macOS (experimental), and Windows (experimental foundation) using standalone ART, SDL2, and native graphics/audio/OS bridges — without booting an Android system image, virtual machine, container, or kernel binder module.
 
-Snapshot version: v0.372.0 (data updated 2026-12-06).
+Snapshot version: v0.374.5 (data updated 2026-12-06).
 
 ## Core Facts
 
@@ -26,6 +26,10 @@ Snapshot version: v0.372.0 (data updated 2026-12-06).
 - 32-bit ARM (`armeabi-v7a`) native libraries are unsupported; Digitalis ARM64 translation on `x86_64` Linux works in CLI runs and CLI `--digitalis` AppImage/Flatpak builds (not yet in prebuilt browser bases).
 
 ## Website Pages
+
+- [Store](https://shiraz.foo/store/) covers Komi Store discovery, GitHub APK versions and updates in the Linux CLI.
+- [Storage](https://shiraz.foo/storage/) lists XDG paths for app profiles, logs, settings and disposable files.
+- [Releases](https://shiraz.foo/releases/) has Linux CLI downloads, checksums, version history and build logs.
 
 - [Home & Browser Builder](https://shiraz.foo/): Architecture overview, Shiraz Web (WebRTC), macOS Launcher, and in-browser AppImage/Flatpak APK packager.
 - [Run APK in Browser](https://shiraz.foo/run/): 100% client-side in-browser Android APK runner powered by Shiraz (aarch64 Linux runtime) inside [pithings/unkernel](https://github.com/pithings/unkernel) (Linux 7.3 + kwemu on WebAssembly). Zero backend compute.

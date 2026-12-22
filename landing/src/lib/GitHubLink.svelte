@@ -6,7 +6,7 @@
   // Baked at build time; null when the build could not reach GitHub.
   let stars = $state(__SHIRAZ_STARS__);
   const compact = count => count < 1000 ? String(count) : (count / 1000).toFixed(count < 10000 ? 1 : 0).replace(/\.0$/, '') + 'k';
-  const label = $derived(stars === null ? 'GitHub repository' : `GitHub repository, ${stars} ${stars === 1 ? 'star' : 'stars'}`);
+  const label = $derived(stars === null ? 'GitHub repository' : `GitHub ${compact(stars)}, repository with ${stars} ${stars === 1 ? 'star' : 'stars'}`);
   onMount(() => {
     // Refresh once per browser session. Any failure keeps the baked value.
     let cancelled = false;

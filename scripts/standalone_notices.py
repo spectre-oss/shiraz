@@ -3,6 +3,7 @@
 
 import hashlib
 import os
+import platform
 from pathlib import Path, PurePosixPath
 import subprocess
 import tarfile
@@ -49,7 +50,7 @@ def rust_notices(manifest, programs, dest):
         '--manifest-path',
         str(manifest),
         '--target',
-        'x86_64-unknown-linux-musl',
+        f'{platform.machine()}-unknown-linux-musl',
         '--edges',
         'normal',
         '--prefix',

@@ -79,6 +79,7 @@ p { margin: 0; }
 /* GitHub mark and star count: filled glyphs, unlike the stroked icon set. */
 .site-header nav .github-link, .compat-header nav .github-link { gap: 8px; margin-left: 6px; padding-inline: 12px 14px; border: 1px solid var(--line); color: var(--ink); }
 .site-header nav .github-link:hover, .compat-header nav .github-link:hover { border-color: var(--line-strong); }
+.builder-storage { color: var(--saffron); text-decoration: underline; text-underline-offset: 4px; }
 .github-mark { width: 19px; height: 19px; fill: currentColor; flex-shrink: 0; }
 .github-stars { display: inline-flex; align-items: center; gap: 4px; padding-left: 9px; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 .github-star { width: 14px; height: 14px; fill: var(--saffron); flex-shrink: 0; }
@@ -147,7 +148,7 @@ p { margin: 0; }
 .experimental-notice { padding-block: clamp(48px, 7vw, 88px); background: var(--wine-deep); border-block: 1px solid var(--line); }
 .experimental-inner { width: min(100% - 2 * var(--gutter), var(--page)); margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 16px clamp(32px, 6vw, 96px); align-items: start; }
 .experimental-notice h2 { grid-row: span 3; font-size: clamp(2.2rem, 4.4vw, 4rem); color: var(--saffron); }
-.experimental-notice p { max-width: 62ch; font-size: 17px; color: var(--ink); }
+.experimental-notice p { overflow-wrap: anywhere; max-width: 62ch; font-size: 17px; color: var(--ink); }
 .experimental-notice p.experimental-macos, .experimental-notice p.experimental-security { color: var(--ink-soft); font-size: 16px; }
 
 /* Shared section headings: left-aligned, one ink. */
@@ -271,7 +272,7 @@ li:nth-child(5).is-active > .slab::after { opacity: 1; }
 .builder-panel details label { margin-top: 10px; }
 .builder-base { margin-bottom: 12px; padding: 14px 16px; border-radius: 14px; background: var(--wine); }
 .builder-base strong { font-family: var(--display); font-stretch: 78%; font-size: 22px; font-weight: 700; }
-.builder-base p, .builder-note { font-size: 14px; color: var(--ink-soft); }
+.builder-base p, .builder-note { overflow-wrap: anywhere; font-size: 14px; color: var(--ink-soft); }
 .builder-panel button { border: 0; }
 .builder-panel #assemble { width: 100%; }
 .builder-panel :disabled { cursor: wait; opacity: .65; }
@@ -1127,7 +1128,9 @@ body.pip-body { display: block; }
 }
 @media (max-width: 450px) {
   .github-word { display: none; }
-  .site-header nav :is(.nav-run, .nav-builder, .nav-compare), .compat-header nav :is(.nav-run, .nav-builder, .nav-compare) { display: none; }
+  .packaging-path p { font-size: min(7.7vw, 30px); }
+  .hero-release { gap: 7px; padding-inline: 10px; font-size: 13px; }
+  .hero-release .icon { display: none; }
   .architecture-cards, .format-cards, .runner-option-grid { grid-template-columns: 1fr; }
   .verse-line { min-height: 64px; padding-inline: 4px; }
   .limitations-dialog { padding: 26px 22px; }

@@ -3,6 +3,8 @@ import { test, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import catalog from '../src/lib/compatibility.json' with {type:'json'};
 import media from '../src/lib/media.json' with {type:'json'};
+import hosts from '../src/lib/host-platforms.json' with {type:'json'};
+import inventory from '../src/lib/android-inventory.json' with {type:'json'};
 import { existsSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 
@@ -16,7 +18,7 @@ test('header links to GitHub with its mark and a star count that refreshes once 
   await page.route('https://api.github.com/repos/spectre-oss/shiraz', route => { calls++; return route.fulfill({json:{stargazers_count:1234}}); });
   for (const path of ['/', '/compatibility/']) {
     await page.goto(path);
-    const link = page.getByRole('link', {name:'GitHub repository, 1234 stars'});
+    const link = page.getByRole('link', {name:'GitHub 1.2k, repository with 1234 stars'});
     await expect(link).toHaveAttribute('href', 'https://github.com/spectre-oss/shiraz');
     await expect(link.locator('.github-stars')).toHaveText('1.2k');
     await expect(link.locator('.github-mark')).toBeVisible();
@@ -28,7 +30,7 @@ test('GitHub link stays usable when the star count cannot be refreshed', async (
   await page.goto('/');
   const link = page.locator('.site-header .github-link');
   await expect(link).toHaveAttribute('href', 'https://github.com/spectre-oss/shiraz');
-  await expect(link).toHaveAccessibleName(/^GitHub repository/);
+  await expect(link).toHaveAccessibleName(/^GitHub .*repository/);
   await page.setViewportSize({width: 320, height: 700});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const box = await link.boundingBox();
@@ -218,7 +220,7 @@ test('compatibility directory filters recorded evidence and handles empty search
   await page.goto('/compatibility/');
   await expect(page.locator('.compat-table tbody tr')).toHaveCount(catalog.applications.length);
   await page.getByRole('button',{name:'Blocked',exact:true}).click();
-  await expect(page.locator('.compat-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('.compat-table tbody tr')).toHaveCount(catalog.applications.filter(app => app.status === 'Blocked').length);
   await page.getByRole('group',{name:'Filter by recorded status'}).getByRole('button',{name:'All',exact:true}).click();
   await page.getByLabel('Framework',{exact:true}).selectOption('Flutter');
   await expect(page.locator('.compat-table tbody tr')).toHaveCount(2);
@@ -267,11 +269,15 @@ test('compatibility visualizations render progress tiles, engine chips, domain m
   await expect(page.locator('.compat-table tbody tr')).toHaveCount(catalog.applications.length);
   // Host OS progress cards expose audited checklist counts and expandable areas.
   const macCard = page.locator('.host-platform-card', {hasText: 'macOS'});
-  await expect(macCard).toContainText('48/91 verified');
+  function verified(id) {
+    const { verified, partial, open } = hosts.platforms.find(platform => platform.id === id).progress;
+    return `${verified}/${verified + partial + open} verified`;
+  }
+  await expect(macCard).toContainText(verified('macos'));
   await macCard.locator('.host-breakdown summary').click();
   await expect(macCard.locator('.area-bars li')).toHaveCount(8);
   const winCard = page.locator('.host-platform-card', {hasText: 'Windows'});
-  await expect(winCard).toContainText('32/37 verified');
+  await expect(winCard).toContainText(verified('windows'));
   // 5-domain API 35 mosaic & 15-library NDK bar landscape render all tracked data.
   await expect(page.locator('.domain-card')).toHaveCount(5);
   await expect(page.locator('.ndk-bars > li')).toHaveCount(15);
@@ -290,8 +296,8 @@ test('compare page renders visual heatmap, runtime pipelines, head-to-head sync 
   await page.setViewportSize({width: 1280, height: 844});
   await page.goto('/compare/');
   await expect(page.locator('.heatmap tbody tr')).toHaveCount(9);
-  await expect(page.locator('.pipeline-row')).toHaveCount(7);
-  await expect(page.locator('.pillar-col')).toHaveCount(7);
+  await expect(page.locator('.pipeline-row')).toHaveCount(8);
+  await expect(page.locator('.pillar-col')).toHaveCount(8);
   // Selecting a peer from the heatmap updates the head-to-head comparison and scorecard.
   await page.locator('.heatmap').getByRole('button', {name: 'Mac.apk', exact: true}).click();
   await expect(page.locator('.duel-scorecard')).toContainText('Mac.apk');
@@ -323,7 +329,7 @@ test('limitations dialog can reverse an interrupted close and honors reduced mot
   await expect(page.locator('dialog')).not.toBeVisible();
 });
 
-test('Android tracker separates class inventory, subsystem support and historical probe results', async ({page}) => {
+test('Android tracker separates class inventory, subsystem support and recorded probe results', async ({page}) => {
   await page.goto('/compatibility/');
   await page.getByRole('link',{name:'Android coverage tracker',exact:true}).click();
   const coverage=page.locator('#android-tracker');
@@ -335,7 +341,7 @@ test('Android tracker separates class inventory, subsystem support and historica
   await coverage.getByLabel('Search Android support').fill('microphone');
   const table=coverage.getByRole('region',{name:'Android subsystem coverage'});
   await expect(table.getByRole('rowheader',{name:'Microphone and camera'})).toBeVisible();
-  await expect(table).toContainText('Hardware unverified');
+  await expect(table).toContainText('physical capture unverified');
   await coverage.getByLabel('Support status').selectOption('Unsupported');
   await expect(table).toContainText('No matching subsystems.');
   await coverage.getByRole('button',{name:'Reset support filters'}).click();
@@ -344,7 +350,7 @@ test('Android tracker separates class inventory, subsystem support and historica
   await expect(table.getByRole('rowheader',{name:'Video recording',exact:true})).toBeVisible();
   await expect(table.getByRole('rowheader',{name:'Files and preferences',exact:true})).toHaveCount(0);
   await coverage.getByLabel('Support status').selectOption('Partial');
-  await expect(table.getByRole('rowheader',{name:'VideoToolbox hardware decode',exact:true})).toBeVisible();
+  await expect(table.getByRole('rowheader',{name:'VideoToolbox & libvpx decode',exact:true})).toBeVisible();
   await expect(table.getByRole('rowheader',{name:'Signed macOS .app bundle builder',exact:true})).toBeVisible();
   await coverage.getByLabel('Host scope').selectOption('Windows x64 / ARM64');
   await expect(table.getByRole('rowheader',{name:'Windows Win32 host primitives and IPC',exact:true})).toBeVisible();
@@ -353,9 +359,9 @@ test('Android tracker separates class inventory, subsystem support and historica
   const hostMatrix = coverage.getByRole('region',{name:'Host OS capability matrix'});
   await expect(hostMatrix).toContainText('VideoToolbox');
   await expect(hostMatrix).toContainText('WASAPI');
-  await expect(coverage.getByRole('heading',{name:'Historical targeted network run'})).toBeVisible();
+  await expect(coverage.getByRole('heading',{name:inventory.probeSnapshot.label})).toBeVisible();
   await expect(coverage.getByRole('list',{name:'Recorded probe status totals'})).toContainText('NOT RUN');
-  await expect(coverage.getByRole('region',{name:'Historical probe results'})).toContainText('Network');
+  await expect(coverage.getByRole('region',{name:inventory.probeSnapshot.label + ' results'})).toContainText('Network');
 });
 
 test('unknown addresses get the site error page with a way back', async ({ page }) => {
@@ -424,12 +430,12 @@ test('comparison shows six approaches and reveals the rest on request', async ({
 });
 
 test('every route shares one navigation and marks the current page', async ({page}) => {
-  for (const [path, current] of [['/', null], ['/run/', 'Run'], ['/compatibility/', 'Compatibility'], ['/compare/', 'Compare']]) {
+  for (const [path, current] of [['/', null], ['/run/', 'Run'], ['/store/', 'Store'], ['/releases/', 'Releases'], ['/storage/', 'Storage'], ['/compatibility/', 'Compatibility'], ['/compare/', 'Compare']]) {
     await page.goto(path);
     const nav = page.getByRole('navigation', {name: 'Main navigation'});
-    for (const name of ['Run', 'Builder', 'Compatibility', 'Compare']) await expect(nav.getByRole('link', {name, exact: true})).toHaveCount(1);
-    if (current) await expect(nav.locator('[aria-current=page]')).toHaveText(current);
-    else await expect(nav.locator('[aria-current=page]')).toHaveCount(0);
+    for (const name of ['Run', 'Builder', 'Store', 'Releases', 'Storage', 'Compatibility', 'Compare']) await expect(nav.getByRole('link', {name, exact: true})).toHaveCount(1);
+    if (current) await expect(nav.locator('[aria-current=page]:visible')).toHaveText(current);
+    else await expect(nav.locator('[aria-current=page]:visible')).toHaveCount(0);
   }
 });
 

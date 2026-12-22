@@ -21,7 +21,7 @@ from standalone_notices import rust_notices
 ROOT = runtime.ROOT
 HOST = runtime.HOST
 MAGIC = b'SHIRAZ-LINUX-01!'
-LOADER = 'ld-linux-x86-64.so.2'
+LOADERS = {'x86_64': 'ld-linux-x86-64.so.2', 'aarch64': 'ld-linux-aarch64.so.1'}
 TOOLS = ('shiraz-cli', 'shiraz-daemon', 'shiraz-sandbox-exec')
 ALIASES = ('shiraz', 'shiraz-ctl', 'shiraz-install-apk', 'shiraz-launch')
 # Only production build targets belong here. In particular never glob build/, which
@@ -60,8 +60,15 @@ LOCAL_LIBS = (
 )
 
 
+def host_architecture():
+    arch = platform.machine()
+    if sys.platform != 'linux' or arch not in LOADERS:
+        raise RuntimeError('The standalone CLI requires a native Linux x86-64 or ARM64 builder')
+    return arch
+
+
 def static_tool(source, dest):
-    runtime.require_architecture(source, 'x86_64')
+    runtime.require_architecture(source, host_architecture())
     dynamic = subprocess.check_output(['readelf', '-d', source], text=True)
     if '(NEEDED)' in dynamic:
         raise RuntimeError(f'{source.name} must be statically linked for Linux musl')
@@ -71,6 +78,8 @@ def static_tool(source, dest):
 
 
 def stage(work, binaries):
+    arch = host_architecture()
+    multiarch = f'{arch}-linux-gnu'
     root = work / 'runtime'
     for tool in TOOLS:
         static_tool(binaries / tool, root / 'bin' / tool)
@@ -91,7 +100,7 @@ def stage(work, binaries):
     # Keep the CLI's source-layout paths while using the same dependency resolver,
     # graphics drivers, library ABI checks, and public roots as AppImage packaging.
     libraries = runtime.Libraries(work)
-    runtime.select_unwind(libraries, 'x86_64-linux-gnu')
+    runtime.select_unwind(libraries, multiarch)
     art = root / HOST.relative_to(ROOT)
     for name in ('dalvikvm64', 'dex2oat'):
         source = HOST / 'bin' / name
@@ -111,7 +120,7 @@ def stage(work, binaries):
         source = ROOT / 'build' / name
         runtime.copy_file(source, root / 'build' / name)
         libraries.scan(source)
-    runtime.package_display(libraries, 'x86_64-linux-gnu')
+    runtime.package_display(libraries, multiarch)
     runtime.package_media(libraries)
     runtime.package_bionic_libc(libraries)
     share = work / 'usr/share'
@@ -122,9 +131,11 @@ def stage(work, binaries):
         ROOT / 'packaging/android-fonts.xml', share / 'shiraz/fonts/android-fonts.xml'
     )
     runtime.package_fontconfig(share / 'shiraz')
-    cache = ROOT / '.deps/appimage-tools/x86_64'
+    cache = ROOT / '.deps/appimage-tools' / arch
     cache.mkdir(parents=True, exist_ok=True)
-    runtime.package_trust_store(work, share / 'shiraz', runtime.fetch('mozilla-ca.pem', cache))
+    runtime.package_trust_store(
+        work, share / 'shiraz', runtime.fetch('mozilla-ca.pem', cache, arch)
+    )
     runtime.notices(share / 'shiraz', libraries, standalone_cli=True)
     (work / 'usr').rename(root / '.local')
 
@@ -134,7 +145,7 @@ def stage(work, binaries):
     for folder in (root / 'build', art, root / '.local/lib'):
         for path in folder.rglob('*'):
             if path.is_file() and not path.is_symlink() and runtime.elf(path):
-                runtime.require_architecture(path, 'x86_64')
+                runtime.require_architecture(path, arch)
                 path.chmod(path.stat().st_mode | 0o200)
                 subprocess.run([patchelf, '--remove-rpath', path], check=True)
                 subprocess.run(['strip', '--strip-unneeded', path], check=True)
@@ -143,13 +154,14 @@ def stage(work, binaries):
 
 
 def check_runtime(root):
+    loader = LOADERS[host_architecture()]
     art = root / HOST.relative_to(ROOT)
     lib = root / '.local/lib'
     for path in (
         art / 'lib64/libandroidfw.so',
         art / 'lib64/libart-compiler.so',
         art / 'lib64/libwolfssljni.so',
-        lib / LOADER,
+        lib / loader,
         root / '.local/share/espeak-ng-data/phondata',
         root / '.local/share/shiraz/fonts/NotoColorEmoji.ttf',
         root / '.local/share/shiraz/fonts/NotoColorEmoji-LICENSE.txt',
@@ -162,7 +174,7 @@ def check_runtime(root):
     search = os.pathsep.join(map(str, (lib, art / 'lib64', root / 'build')))
     for name in ('dalvikvm64', 'dex2oat'):
         result = subprocess.check_output(
-            [lib / LOADER, '--library-path', search, '--list', art / 'bin' / name],
+            [lib / loader, '--library-path', search, '--list', art / 'bin' / name],
             text=True,
             env={'LC_ALL': 'C'},
         )
@@ -171,6 +183,29 @@ def check_runtime(root):
                 resolved = Path(line.split(' => ', 1)[1].rsplit(' (', 1)[0])
                 if not resolved.is_relative_to(root):
                     raise RuntimeError(f'Unbundled {name} dependency: {line.strip()}')
+
+
+def check_release_runtime(root):
+    """dlopen dependencies aren't verified by the normal executable checks."""
+    capture = root / 'build/libshiraz-capture.so'
+    dynamic = subprocess.check_output(['readelf', '-d', capture], text=True)
+    if '(NEEDED)' not in dynamic or '[libpipewire-0.3.so.0]' not in dynamic:
+        raise RuntimeError(
+            'Release needs PipeWire camera support. Install libpipewire-0.3-dev before make build.'
+        )
+    for relative in (
+        'lib/libpipewire-0.3.so.0',
+        'lib/pipewire-0.3/libpipewire-module-protocol-native.so',
+        'lib/spa-0.2/audioconvert/libspa-audioconvert.so',
+        'lib/alsa-lib/libasound_module_pcm_pipewire.so',
+        'share/pipewire/client.conf',
+        'share/alsa/alsa.conf',
+        'share/alsa/alsa.conf.d/50-pipewire.conf',
+        'share/shiraz/licenses/Rust.txt',
+    ):
+        path = root / '.local' / relative
+        if not path.is_file() or not path.stat().st_size:
+            raise RuntimeError(f'Missing release dependency {relative}')
 
 
 def write_archive(root, out):
@@ -226,8 +261,7 @@ def install_bundle(stub, output):
 
 
 def package(binaries, output, release_manifest=None):
-    if sys.platform != 'linux' or platform.machine() != 'x86_64':
-        raise RuntimeError('The standalone CLI currently targets Linux x86-64')
+    host_architecture()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output, prefix='.package-') as tmp:
         work = Path(tmp)
@@ -240,6 +274,7 @@ def package(binaries, output, release_manifest=None):
                 ('shiraz-standalone', *TOOLS),
                 root / '.local/share/shiraz/licenses/Rust.txt',
             )
+            check_release_runtime(root)
         with stub.open('r+b') as out:
             offset = out.seek(0, os.SEEK_END)
             size = write_archive(root, out)

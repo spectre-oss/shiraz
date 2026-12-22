@@ -31,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
-from build_apk_fixture import TOOLS, aapt2_jar, tools  # noqa: E402
+from build_apk_fixture import TOOLS, aapt2_jar, fixture_resource_jar, tools  # noqa: E402
 
 from shiraz.apk import inspect_apk  # noqa: E402
 from shiraz.host_layout import host_out_dir  # noqa: E402
@@ -232,7 +232,8 @@ def main():
             '--manifest',
             str(source / 'AndroidManifest.xml'),
             '-I',
-            str(android_jar),
+            # Ubuntu ARM's aapt2 cannot link the newer framework resource table.
+            str(fixture_resource_jar() if args.fixture == 'standalone' else android_jar),
             *(['-A', str(asset_dir)] if assets else []),
             *compiled_resources,
         ],

@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { test, expect } from '@playwright/test';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+
+test.beforeEach(async ({ page }) => {
+  await page.route('https://api.github.com/**', route => route.fulfill({ json: { stargazers_count: 70 } }));
+});
+
+test('the store builds commands locally, quotes search terms and keeps tags exact', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+  const requests = [];
+  page.on('request', request => {
+    if (request.url().includes('github-store.org')) requests.push(request.url());
+  });
+  await page.goto('/store/');
+  await page.getByLabel('Search term').fill("kid's $(date)");
+  await page.getByLabel('Search the downloaded catalog').check();
+  await page.getByRole('button', { name: 'Copy generated command' }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("./shiraz store search 'kid'\\''s $(date)' --offline");
+  await page.getByRole('combobox').selectOption('install');
+  const repo = page.getByLabel('GitHub owner/repository');
+  await repo.fill('test/foo; echo unsafe');
+  await expect(page.getByRole('button', { name: 'Copy generated command' })).toHaveCount(0);
+  await repo.fill('example/Project');
+  await page.getByLabel('Exact release tag').fill('v2.1.0');
+  await page.getByLabel('Use the ARM64 filename').check();
+  await expect(page.locator('.panel code').first()).toHaveText("./shiraz-aarch64 store install example/Project --version 'v2.1.0'");
+  expect(requests).toEqual([]);
+});
+
+test('release search and version pages point to their own GitHub assets and log', async ({ page, request }) => {
+  await page.goto('/releases/');
+  const rows = page.locator('.row-list li');
+  const count = await rows.count();
+  if (!count) {
+    await expect(page.getByText('Browse releases on GitHub')).toBeVisible();
+    return;
+  }
+  const first = rows.first().locator('.version a');
+  const tag = await first.innerText();
+  await page.getByLabel('Search releases').fill('unknown.version');
+  await expect(page.getByRole('status')).toContainText('0 versions');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(rows).toHaveCount(count);
+  await first.click();
+  await expect(page).toHaveURL('/releases/' + tag + '/');
+  await expect(page.getByRole('heading', { name: tag, level: 1, exact: true })).toBeVisible();
+  const sitemap = await request.get('/releases/sitemap.xml');
+  expect(await sitemap.text()).toContain('https://shiraz.foo/releases/' + tag + '/');
+  for (const link of await page.locator('a.filename').all()) {
+    const name = await link.textContent();
+    await expect(link).toHaveAttribute('href', 'https://github.com/spectre-oss/shiraz/releases/download/' + tag + '/' + encodeURIComponent(name));
+  }
+  const log = page.getByRole('link', { name: 'Build log', exact: true });
+  if (await log.count()) await expect(log).toHaveAttribute('href', /^https:\/\/github\.com\/spectre-oss\/shiraz\/actions\/runs\/\d+$/);
+  if (count > 1) {
+    await page.getByRole('link', { name: /Older ·/ }).click();
+    await expect(page.getByRole('link', { name: 'Newer · ' + tag })).toBeVisible();
+  }
+});
+
+test('mobile menu reaches storage and closes with Escape', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await nav.getByText('Menu').click();
+  await expect(nav.getByRole('link', { name: 'Storage' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(nav.getByRole('link', { name: 'Storage' })).not.toBeVisible();
+  await nav.getByText('Menu').click();
+  await nav.getByRole('link', { name: 'Storage' }).click();
+  await expect(page.getByRole('heading', { name: 'App data and logs' })).toBeVisible();
+  for (const key of ['DATA', 'STATE', 'CACHE', 'CONFIG']) await expect(page.getByText('XDG_' + key + '_HOME', { exact: true })).toBeVisible();
+});
+
+for (const path of ['/releases/', '/store/', '/storage/']) {
+  test(path + ' is accessible and fits small windows', async ({ page }) => {
+    await page.goto(path);
+    await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 820 });
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      const issues = await page.evaluate(async () =>
+        (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } })).violations.map(v => [v.id, v.nodes[0].target])
+      );
+      expect(issues).toEqual([]);
+    }
+  });
+}

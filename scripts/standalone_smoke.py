@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import json
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -14,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def smoke(binary, fixture, probe, base):
+def smoke(binary, fixture, probe, base, pipewire_probe=None):
     # Registered app launches add a process hash to the native library path.
     # Exercise the same >256-byte paths on a direct run without a signing key.
     home = base / ('test home ' + 'x' * 72)
@@ -29,7 +30,8 @@ def smoke(binary, fixture, probe, base):
     selected = downloads / 'Selected test.txt'
     selected.write_bytes(b'ok')
     with zipfile.ZipFile(apk, 'a') as archive:
-        archive.write(probe, 'lib/x86_64/' + probe.name)
+        abi = {'x86_64': 'x86_64', 'aarch64': 'arm64-v8a'}[platform.machine()]
+        archive.write(probe, f'lib/{abi}/{probe.name}')
     original = hashlib.sha256(apk.read_bytes()).hexdigest()
     env = {
         'HOME': str(home),
@@ -54,6 +56,10 @@ def smoke(binary, fixture, probe, base):
     if f'Exec="{exe}" "run"' not in desktop.read_text():
         raise RuntimeError('Desktop entry does not point to the copied executable')
     (runtime,) = (home / '.cache/shiraz/standalone').iterdir()
+    if pipewire_probe:
+        from pipewire_smoke import test_runtime
+
+        test_runtime(runtime, pipewire_probe.resolve())
     vm = runtime / 'context/art_standalone/out/host/linux-x86/bin/dalvikvm64'
     inode = vm.stat().st_ino
     runs = runtime / 'build/runs' / original
@@ -67,6 +73,7 @@ def smoke(binary, fixture, probe, base):
     env['SHIRAZ_INPUT_SCRIPT'] = str(replay)
     env['SHIRAZ_FRAME_STATS'] = str(metrics)
     settings = home / '.config/shiraz/config.json'
+    seen_logs = set()
     for count, (name, enabled) in enumerate(
         [(apk.name, False), ('./' + apk.name, True), (apk.name, False), (apk.name, True)], start=1
     ):
@@ -112,6 +119,8 @@ def smoke(binary, fixture, probe, base):
             cmd.append('--enable-google-services')
         elif count == 3:
             cmd.append('--disable-google-services')
+        state = home / ('.local/state' if count <= 2 else 'state override')
+        env['XDG_STATE_HOME'] = 'relative' if count <= 2 else str(state)
         result = subprocess.run(
             cmd,
             cwd=downloads,
@@ -122,8 +131,16 @@ def smoke(binary, fixture, probe, base):
         if len(profiles) != 1:
             raise RuntimeError('Expected exactly one private working directory')
         work = profiles[0]
+        new_logs = set(state.glob('shiraz/*/runs/run-*')) - seen_logs
+        if len(new_logs) != 1:
+            raise RuntimeError(f'Expected one new log directory on invocation {count}')
+        logs = new_logs.pop()
+        seen_logs.add(logs)
+        for path in (logs, logs / 'stdout.log', logs / 'stderr.log'):
+            if path.stat().st_mode & 0o077:
+                raise RuntimeError('Non-private activity log')
         if result.returncode:
-            stderr = work / 'stderr.log'
+            stderr = logs / 'stderr.log'
             if stderr.exists():
                 print(stderr.read_text(errors='replace')[-3000:])
             raise RuntimeError(f'Standalone launch failed on invocation {count}')
@@ -131,7 +148,19 @@ def smoke(binary, fixture, probe, base):
         plan = json.loads((work / 'sandbox-plan.json').read_text())
         for grant in plan['read_only_paths'] + plan['read_write_paths']:
             path = Path(grant)
-            if path in {private, selected, downloads, apk, home, runtime, runs, work, Path('/tmp')}:
+            if path in {
+                private,
+                selected,
+                downloads,
+                apk,
+                home,
+                runtime,
+                runs,
+                work,
+                state,
+                logs,
+                Path('/tmp'),
+            }:
                 raise RuntimeError('Unexpected host directory or document in guest mounts')
         if (
             report['exit_status']
@@ -140,8 +169,10 @@ def smoke(binary, fixture, probe, base):
             or report['sandbox']['allow_network']
         ):
             raise RuntimeError(f'Unexpected launch report {report}')
-        stdout = (work / 'stdout.log').read_text().splitlines()
-        if 'cannot be preloaded' in (work / 'stderr.log').read_text(errors='replace'):
+        if logs.parent.parent.name != report['package'] or (work / 'stdout.log').exists():
+            raise RuntimeError('Standalone logs must use per-package state')
+        stdout = (logs / 'stdout.log').read_text().splitlines()
+        if 'cannot be preloaded' in (logs / 'stderr.log').read_text(errors='replace'):
             raise RuntimeError('Missing preloaded Android library')
         markers = [
             'SHIRAZ_STANDALONE_LIBRARY_OK',
@@ -183,13 +214,14 @@ def smoke(binary, fixture, probe, base):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, default=ROOT / 'dist/rust-cli/bin/shiraz')
+    parser.add_argument('--pipewire-probe', type=Path)
     parser.add_argument('--fixture', type=Path, default=ROOT / 'build/standalone-apk/fixture.apk')
     parser.add_argument(
         '--probe', type=Path, default=ROOT / 'build/standalone-apk/libshiraz-bionic-probe.so'
     )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='shiraz-standalone-') as tmp:
-        smoke(args.binary, args.fixture, args.probe, Path(tmp))
+        smoke(args.binary, args.fixture, args.probe, Path(tmp), args.pipewire_probe)
 
 
 if __name__ == '__main__':

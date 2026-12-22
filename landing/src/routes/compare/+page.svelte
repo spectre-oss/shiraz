@@ -1050,7 +1050,7 @@
   .fineprint { margin-top: 16px; font-size: 14px; color: var(--ink-faint); }
 
   .stand { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  .stand > div { padding: 28px; border: 1px solid var(--line); border-radius: 20px; background: var(--wine-deep); }
+  .stand > div { min-width: 0; overflow-wrap: anywhere; padding: 28px; border: 1px solid var(--line); border-radius: 20px; background: var(--wine-deep); }
   .stand h3 { display: flex; align-items: center; gap: 12px; }
   .stand h3::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--glass-emerald); box-shadow: 0 0 12px var(--glass-emerald); }
   .stand .trail h3::before { border-radius: 1px; background: var(--glass-rose); box-shadow: none; transform: rotate(45deg) scale(.85); }

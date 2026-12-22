@@ -16,6 +16,27 @@ import standalone_notices as notices  # noqa: E402
 
 
 class StandaloneArchiveTests(unittest.TestCase):
+    def test_native_build_targets_and_media_requirements(self):
+        for arch in ('x86_64', 'aarch64'):
+            with (
+                mock.patch.object(standalone.sys, 'platform', 'linux'),
+                mock.patch.object(standalone.platform, 'machine', return_value=arch),
+            ):
+                self.assertEqual(standalone.host_architecture(), arch)
+        with mock.patch.object(standalone.platform, 'machine', return_value='unknown'):
+            with self.assertRaisesRegex(RuntimeError, 'native Linux'):
+                standalone.host_architecture()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(standalone.subprocess, 'check_output') as dynamic,
+        ):
+            dynamic.return_value = '(NEEDED) Shared library: [libc.so.6]'
+            with self.assertRaisesRegex(RuntimeError, 'PipeWire camera support'):
+                standalone.check_release_runtime(Path(tmp))
+            dynamic.return_value = '(NEEDED) Shared library: [libpipewire-0.3.so.0]'
+            with self.assertRaisesRegex(RuntimeError, 'Missing release dependency lib/libpipewire'):
+                standalone.check_release_runtime(Path(tmp))
+
     def test_checksum_covers_launcher_and_payload_and_replaces_old_links(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp)
@@ -70,10 +91,12 @@ class StandaloneArchiveTests(unittest.TestCase):
             graph = 'shiraz-cli v0.1.0 (/private)\nwidget v1.0.0\nwidget v1.0.0 (*)\n'
             with (
                 mock.patch.dict('os.environ', CARGO_HOME=tmp),
+                mock.patch.object(notices.platform, 'machine', return_value='aarch64'),
                 mock.patch.object(notices.subprocess, 'check_output', return_value=graph) as query,
             ):
                 notices.rust_notices(manifest, ('shiraz-cli',), dest)
                 self.assertIn('--offline', query.call_args.args[0])
+                self.assertIn('aarch64-unknown-linux-musl', query.call_args.args[0])
                 self.assertIn('--locked', query.call_args.args[0])
             texts = dest.read_text()
             self.assertEqual(texts.count('LICENSE-MIT'), 1)

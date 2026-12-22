@@ -4,7 +4,18 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { github, releases } from './releases.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
+// SvelteKit loads vite.config.js for sync, diagnostics and several build
+// phases. Take a single snapshot so all routes see the same published set.
+const [repository, archive] = process.env.npm_lifecycle_event === 'predev'
+  ? [null, await releases(null, false)]
+  : await Promise.all([github(''), releases()]);
+const stars = Number.isInteger(repository?.stargazers_count) ? repository.stargazers_count : null;
+const cache = `${root}landing/node_modules/.cache/shiraz`;
+mkdirSync(cache, { recursive: true });
+writeFileSync(`${cache}/releases.json`, JSON.stringify({ stars, archive }));
+console.log(`Prepared ${archive.length} release pages`);
 const wasm = `${root}go-wasm/shiraz-assemble.wasm`;
 if (process.env.SHIRAZ_PREBUILT_WASM !== '1') {
   execFileSync('go', ['build', '-o', wasm, '.'], {cwd: `${root}go-wasm`, env: {...process.env, GOOS:'js', GOARCH:'wasm'}, stdio:'inherit'});

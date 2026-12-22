@@ -26,6 +26,7 @@ User-agent: Applebot
 Allow: /
 
 Sitemap: https://shiraz.foo/sitemap.xml
+Sitemap: https://shiraz.foo/releases/sitemap.xml
 # AI-readable project summaries:
 # https://shiraz.foo/llms.txt
 # https://shiraz.foo/llms-full.txt

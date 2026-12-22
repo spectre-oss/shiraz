@@ -1033,7 +1033,7 @@ packaging-tools:
 appimage osmand-appimage flatpak: packaging-tools
 HOST_ARCH := $(shell uname -m)
 OSMAND_APK := context/apks/net.osmand.plus_$(if $(filter aarch64,$(HOST_ARCH)),541003,541002).apk
-build/shiraz-app: packaging/app_run.cpp packaging/desktop_install.h packaging/offline.h native/sandbox_linux.cpp include/shiraz/sandbox.hpp
+build/shiraz-app: packaging/app_run.cpp packaging/desktop_install.h packaging/offline.h native/sandbox_linux.cpp include/shiraz/sandbox.hpp include/shiraz/pipewire_socket.hpp
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) packaging/app_run.cpp native/sandbox_linux.cpp -o $@
 appimage: build framework build/shiraz-app build/libEGL_shim.so
@@ -1209,7 +1209,7 @@ CAPTURE_SOURCES := native/capture.cpp native/backends/common/resource_lease.cpp 
 	native/backends/linux_common/pipewire_capture.cpp native/backends/linux_common/pipewire_camera.cpp \
 	native/backends/linux_common/camera_frame.cpp native/backends/linux_common/camera_channel.cpp \
 	native/backends/linux_common/v4l2_camera.cpp
-build/libshiraz-capture.so: $(CAPTURE_SOURCES) $(patsubst %.cpp,%.hpp,$(filter-out native/capture.cpp,$(CAPTURE_SOURCES))) | capture-codec
+build/libshiraz-capture.so: $(CAPTURE_SOURCES) $(patsubst %.cpp,%.hpp,$(filter-out native/capture.cpp,$(CAPTURE_SOURCES))) include/shiraz/pipewire_socket.hpp | capture-codec
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) $(CAMERA_PW_FLAGS) -I$(CURDIR)/.local/include -fPIC -shared -Wl,-z,defs $(CAPTURE_SOURCES) -o $@ -L$(CURDIR)/.local/lib -Wl,-rpath,'$$ORIGIN:$(CURDIR)/.local/lib' -lvo-aacenc -lasound -ljpeg -pthread -ldl $(CAMERA_PW_LIBS)
 build: build/libshiraz-capture.so
 
@@ -2166,7 +2166,9 @@ rust-release:
 	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace --release
 
 # Copyable Linux CLI. Keep the Cargo-only developer build independent of ART.
-RUST_STANDALONE_TARGET := x86_64-unknown-linux-musl
+RUST_STANDALONE_TARGET := $(HOST_ARCH)-unknown-linux-musl
+RUST_MUSL_CC := CC_$(subst -,_,$(RUST_STANDALONE_TARGET))
+RUST_MUSL_LINKER := CARGO_TARGET_$(shell echo $(RUST_STANDALONE_TARGET) | tr 'a-z-' 'A-Z_')_LINKER
 RUST_STANDALONE_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),rust/target)
 .PHONY: rust-standalone rust-standalone-bins rust-standalone-package rust-standalone-smoke rust-standalone-release
 rust-standalone:
@@ -2176,10 +2178,18 @@ rust-standalone:
 
 rust-standalone-bins:
 	@set -e; \
-	if ! command -v musl-gcc >/dev/null && command -v zig >/dev/null; then \
-		export CC_x86_64_unknown_linux_musl="$${CC_x86_64_unknown_linux_musl:-$(CURDIR)/scripts/zig_musl_cc.sh}"; \
-		export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$${CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER:-$(CURDIR)/scripts/zig_musl_cc.sh}"; \
+	compiler=$$(command -v musl-gcc || true); \
+	if [ -z "$$compiler" ] && command -v zig >/dev/null; then \
+		compiler="$(CURDIR)/scripts/zig_musl_cc.sh"; \
+		export SHIRAZ_MUSL_ARCH="$(HOST_ARCH)"; \
+		if [ "$(HOST_ARCH)" = aarch64 ]; then \
+			export $(RUST_MUSL_LINKER)="$${$(RUST_MUSL_LINKER):-rust-lld}"; \
+		fi; \
 		export ZIG_GLOBAL_CACHE_DIR="$${ZIG_GLOBAL_CACHE_DIR:-$(abspath $(RUST_STANDALONE_DIR))/zig-cache}"; \
+	fi; \
+	if [ -n "$$compiler" ]; then \
+		export $(RUST_MUSL_CC)="$${$(RUST_MUSL_CC):-$$compiler}"; \
+		export $(RUST_MUSL_LINKER)="$${$(RUST_MUSL_LINKER):-$$compiler}"; \
 	fi; \
 	$(CARGO) build --manifest-path $(RUST_MANIFEST) --locked --release --bins \
 		--target $(RUST_STANDALONE_TARGET) --target-dir "$(RUST_STANDALONE_DIR)" \
@@ -2194,12 +2204,15 @@ rust-standalone-release:
 	$(MAKE) rust-standalone-smoke
 	cd dist/rust-cli/bin && sha256sum --check shiraz.sha256
 
-rust-standalone-smoke:
+build/test-pipewire-capture: tests/native/pipewire_capture.cpp build/libshiraz-capture.so
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@ -Lbuild -lshiraz-capture
+
+rust-standalone-smoke: $(if $(filter yes,$(TEST_PIPEWIRE)),build/test-pipewire-capture)
 	python3 scripts/build_macos_fixture.py --fixture standalone
 	$(CC) -shared -fPIC -nostdlib -Wl,-z,defs $(JNI_CFLAGS) tests/bionic_load.c -o build/standalone-apk/libshiraz-bionic-probe.so
 	# Require Android libc so a host dlopen fallback cannot mask a broken guest loader.
 	$(if $(wildcard .local/bin/patchelf),.local/bin/patchelf,patchelf) --add-needed libc.so build/standalone-apk/libshiraz-bionic-probe.so
-	python3 scripts/standalone_smoke.py
+	python3 scripts/standalone_smoke.py $(if $(filter yes,$(TEST_PIPEWIRE)),--pipewire-probe build/test-pipewire-capture)
 
 rust-check:
 	$(CARGO) check --manifest-path $(RUST_MANIFEST) --workspace --all-targets

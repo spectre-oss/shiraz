@@ -14,7 +14,7 @@
   // source version, linked to the release list because its tag may not exist.
   const releaseTag = __SHIRAZ_RELEASE_TAG__;
   const release = releaseTag ?? `v${__SHIRAZ_VERSION__}`;
-  const releaseUrl = 'https://github.com/spectre-oss/shiraz/releases' + (releaseTag ? `/tag/${releaseTag}` : '');
+  const releaseUrl = resolve('/releases/') + (releaseTag ? `${releaseTag}/` : '');
   // True only when the build holds the film and poster that media.json pins.
   const film = __SHIRAZ_FILM__;
   let translatePoem = $state(false);

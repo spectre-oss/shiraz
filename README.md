@@ -70,19 +70,30 @@ Shiraz executes Android DEX bytecode with a standalone host build of **ART** (An
 
 ## Get started
 
-### Download the standalone CLI on Linux x86-64
+### Download the standalone CLI on Linux
 
-Download `shiraz` and `shiraz.sha256` from the same [GitHub release](https://github.com/spectre-oss/shiraz/releases).
-In the download directory, run
+[Shiraz releases](https://shiraz.foo/releases/) lists the downloads, checksums,
+changes and build log for each published version. Download the executable and
+its matching SHA-256 file from the same release. The files are hosted on
+[GitHub](https://github.com/spectre-oss/shiraz/releases).
+
+| Linux CPU (`uname -m`) | Executable | Checksum |
+| --- | --- | --- |
+| x86_64 | `shiraz` | `shiraz.sha256` |
+| aarch64 | `shiraz-aarch64` | `shiraz-aarch64.sha256` |
+
+In the download directory, set `bin=shiraz-aarch64` on ARM64 or use the
+following commands on x86-64.
 
 ```sh
-sha256sum --check shiraz.sha256
-chmod +x shiraz
-./shiraz --version
-./shiraz run /absolute/path/application.apk
+bin=shiraz
+sha256sum --check "$bin.sha256" &&
+  chmod +x "$bin" &&
+  ./"$bin" --version &&
+  ./"$bin" run /absolute/path/application.apk
 ```
 
-Only `shiraz` is needed after verification. Run it as your normal user. The
+Only the executable is needed after verification. Run it as your normal user. The
 [sandbox](SECURITY.md) requires Linux user and mount namespaces, Landlock
 and seccomp. Use `--no-network` for offline apps. Shiraz's local Play services
 are off by default. See [webcam setup](#use-a-webcam-or-scan-an-image) for
@@ -99,7 +110,7 @@ desktop permission prompts and QR scanning without a webcam.
 make build
 make run APK=/absolute/path/application.apk
 
-# Build a single-file Rust CLI for Linux x86-64
+# Build a single-file Rust CLI for the native Linux CPU
 make rust-standalone
 make rust-standalone-smoke
 dist/rust-cli/bin/shiraz run /absolute/path/application.apk
@@ -112,8 +123,10 @@ make flatpak APK=/absolute/path/application.apk
 python3 -m shiraz install-desktop /absolute/path/application.apk
 ```
 
-The standalone build needs the Linux runtime and packaging prerequisites, Rust's
-`x86_64-unknown-linux-musl` target, and either musl GCC or Zig. Copy just
+The standalone build needs the Linux runtime and packaging prerequisites,
+Rust's `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` target,
+and either musl GCC or Zig. Install the PipeWire development headers before
+building the native capture library. Copy just
 `dist/rust-cli/bin/shiraz` to the destination machine. It includes the CLI, daemon,
 sandbox helper, ART, Android framework, fonts and native bridges. The first launch
 unpacks a private runtime under `$XDG_CACHE_HOME/shiraz/standalone` (default
@@ -121,12 +134,15 @@ unpacks a private runtime under `$XDG_CACHE_HOME/shiraz/standalone` (default
 (default `~/.local/share/shiraz/data/apps`). The cache can be removed while Shiraz
 is stopped. A regular Cargo build still uses the source tree's runtime.
 Graphical apps need a Linux desktop, and APKs with native libraries need compatible
-x86-64 code. Android API coverage remains experimental.
+code for the host CPU. Android API coverage remains experimental.
 
 For distribution, `make rust-standalone-release` includes license texts from
 the locked Rust dependencies, runs the standalone smoke test and verifies
 `shiraz.sha256`. Keep Cargo's cached crates available for this offline step.
 The unpacked runtime carries notices under `.local/share/shiraz/licenses`.
+With PipeWire, its CLI tools, test-source plugins and WirePlumber installed,
+`make rust-standalone-smoke TEST_PIPEWIRE=yes` checks the bundled camera
+and audio libraries against isolated, generated inputs.
 
 The Linux standalone uses ART's JIT by default. Set `SHIRAZ_ART_MODE=interpreter`
 to diagnose compiler issues. On Wayland, the app follows the compositor's window
@@ -138,6 +154,30 @@ FileChooser portal backend or one of these tools. With the default sandbox,
 selecting a local regular file gives the app a read-only Android URI for a copy
 of that file (up to 512 MiB). Browsing and canceling do not grant directory access.
 Shiraz removes its temporary copy on normal shutdown. The app can keep its own copy.
+
+### Find app data and logs
+
+The [storage guide](https://shiraz.foo/storage/) covers these locations,
+overrides and backups. On Linux, an unset, empty or relative XDG value uses
+the [freedesktop default](https://specifications.freedesktop.org/basedir/latest/).
+
+| Contents | Directory relative to its XDG base | Default base |
+| --- | --- | --- |
+| Standalone APK profile | `$XDG_DATA_HOME/shiraz/data/apps/<package>/` | `~/.local/share` |
+| AppImage profile | `$XDG_DATA_HOME/shiraz-apps/<package>/` | `~/.local/share` |
+| Store library and profiles | `$XDG_DATA_HOME/shiraz/store/` | `~/.local/share` |
+| CLI settings | `$XDG_CONFIG_HOME/shiraz/config.json` | `~/.config` |
+| Standalone logs | `$XDG_STATE_HOME/shiraz/<package>/runs/` | `~/.local/state` |
+| AppImage logs | `$XDG_STATE_HOME/shiraz-apps/<package>/runs/` | `~/.local/state` |
+| Runtime and store cache | `$XDG_CACHE_HOME/shiraz/` | `~/.cache` |
+| AppImage cache | `$XDG_CACHE_HOME/shiraz-apps/<package>/` | `~/.cache` |
+
+Every AppImage launch prints the actual data, cache and log paths. A desktop
+launch shows the profile directory in the window. Press **Ctrl+Shift+P** to see
+it again, or run `./MyApp.AppImage --diagnose` to check paths without opening
+the app. The standalone CLI prints the profile and run log location. Logs
+can contain app content. Check them before sharing. Previous releases may
+have left older logs in the cache.
 
 ### Use a webcam or scan an image
 
@@ -163,7 +203,20 @@ and 16 megapixels. The preview expires when the last camera user releases it
 or the app leaves the foreground. An app can keep a copy of the pixels.
 This works offline, including with `--no-network`.
 
+### Record voice on Linux
+
+Grant microphone access in Shiraz, then check the default recording input
+and mute switch in the desktop sound settings. A permission grant cannot
+supply an absent input. If several sources are available, use `wpctl status -n`
+to find a microphone node name. Set `SHIRAZ_PIPEWIRE_MIC_TARGET` to that
+name for one launch. Shiraz reports an unavailable device if it cannot use
+the selected source. For a non-default PipeWire session, the CLI honors
+`PIPEWIRE_REMOTE` for names such as `pipewire-1` under the runtime directory.
+
 ### Browse Komi Store and run a GitHub release
+
+The [store guide](https://shiraz.foo/store/) builds commands for search,
+version selection, installs, launches and updates.
 
 The Rust CLI uses [Komi Store](https://github.com/komi-store/komi-store) for
 Android discovery and [GitHub Releases](https://docs.github.com/en/rest/releases/releases)
