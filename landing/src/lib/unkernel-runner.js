@@ -3,6 +3,9 @@
 // running inside pithings/unkernel (Linux 7.3 + kwemu aarch64 on WebAssembly).
 // Nothing is uploaded: the APK stays in browser memory and runs locally.
 
+import { followDisplay } from './runner-display.js';
+import { finishWithin, launchActivity } from './runner-activity.js';
+
 let unkernelPromise = null;
 function loadUnkernel() {
   unkernelPromise ??= import('unkernel/web').catch(error => {
@@ -15,12 +18,12 @@ function loadUnkernel() {
 export const DATA_DISK_NAME = 'shiraz-data';
 export const DATA_DISK_VERSION = 'v1';
 const OPFS_SNAPSHOT_DIR = 'shiraz-vm-snapshots';
-const SNAPSHOT_SCHEMA = 'v1';
+const SNAPSHOT_SCHEMA = 'v2';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-// Reusable booted & mounted Linux VM pool for instant repeat launches / APK switches.
+// Only reuse a mounted VM for the same APK, runtime and settings.
 let warmPool = null;
 
 /** Check whether this browser supports WebAssembly JSPI required by unkernel. */
@@ -35,7 +38,7 @@ export function getIsolationCapabilities() {
   const sab = typeof SharedArrayBuffer === 'function';
   const cores = Math.max(1, Number(globalThis.navigator?.hardwareConcurrency) || 1);
   const smpReady = isolated && sab;
-  const recommendedCpus = smpReady ? Math.min(4, Math.max(2, Math.floor(cores / 2))) : 1;
+  const recommendedCpus = smpReady ? Math.min(4, Math.max(1, Math.floor(cores / 2))) : 1;
   return { isolated, sharedArrayBuffer: sab, hardwareConcurrency: cores, smpReady, recommendedCpus };
 }
 
@@ -50,6 +53,23 @@ export function resolveCpuCount(cpuSetting, useWorker) {
   const parsed = Number.parseInt(String(cpuSetting), 10);
   if (!Number.isFinite(parsed) || parsed <= 1) return 1;
   return Math.min(4, Math.max(1, parsed));
+}
+
+// The published EROFS packs startup libraries near the front of the disk.
+// Coalesce the first reads on fast links. Keep metered, unknown, low-memory
+// and custom images on demand, without fetching a speculative prefix.
+export function runtimeReadPlan(source, { connection, deviceMemory } = navigator) {
+  const mib = 1024 * 1024;
+  const demand = { chunkSize: mib / 4, prefetch: false };
+  if (
+    source.format !== 'erofs' || !(source.size >= 80 * mib) ||
+    !connection || connection.saveData ||
+    (connection.effectiveType && connection.effectiveType !== '4g') ||
+    !(connection.downlink >= 5) || (deviceMemory && deviceMemory < 4)
+  ) return demand;
+  return connection.downlink >= 10
+    ? { chunkSize: mib / 2, prefetch: 64 * mib }
+    : { chunkSize: mib / 4, prefetch: 36 * mib };
 }
 
 function semverAtLeast(version, major, minor, patch = 0) {
@@ -114,6 +134,27 @@ export function decodePpmToRgba(bytes, reuseBuffer) {
   return { width, height, data: rgba };
 }
 
+// A local object URL lets the kernel worker read ranges without copying the
+// image through the UI thread. Probe a two-byte Blob first. Browsers without
+// support keep the read-only sliced File adapter.
+let rangeSupport;
+export function localDiskWorkerSupported() {
+  rangeSupport ??= (async () => {
+    let url;
+    try {
+      url = URL.createObjectURL(new Blob(['ab']));
+      const response = await fetch(url, { headers: { range: 'bytes=1-1' } });
+      return response.status === 206 && response.headers.get('content-range') === 'bytes 1-1/2' &&
+        await response.text() === 'b';
+    } catch {
+      return false;
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  })();
+  return rangeSupport;
+}
+
 /**
  * Wrap a local browser File/Blob as a read-only unkernel BlockDevice.
  * Only the 4 KiB sectors actually read by Linux/ART are sliced from the File.
@@ -143,94 +184,59 @@ export function createBlobBlockDevice(file, readOnlyFlag = 1) {
   };
 }
 
-let goWasmPromise = null;
-
-/** Load Shiraz's Go/WASM APK inspector once per page lifetime. */
-export function ensureApkInspector(base) {
-  goWasmPromise ??= (async () => {
-    if (!globalThis.Go) {
-      await new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = `${base}/wasm_exec.js`;
-        script.onload = resolve;
-        script.onerror = () => {
-          script.remove();
-          reject(new Error('Cannot load Shiraz APK inspector runtime.'));
-        };
-        document.head.append(script);
-      });
-    }
-    const go = new globalThis.Go();
-    const response = await fetch(`${base}/shiraz-assemble.wasm`);
-    if (!response.ok) throw new Error(`Inspector WASM download failed: HTTP ${response.status}`);
-    const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
-    go.run(instance).catch(() => {});
-    if (typeof globalThis.shirazPrepareBrowserApk !== 'function' && typeof globalThis.shirazInspectApk !== 'function') {
-      throw new Error('Shiraz APK inspector did not initialize.');
-    }
-  })().catch(error => {
-    goWasmPromise = null;
-    throw error;
-  });
-  return goWasmPromise;
-}
-
 async function sha256Hex(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-/**
- * Inspect an APK locally in WebAssembly and produce launch.properties + application.properties
- * for Shiraz's aarch64 Linux runtime.
- */
-export async function inspectApkForBrowser(base, apkBytes, runtimeVersion) {
-  if (!apkBytes || apkBytes.byteLength < 4 || apkBytes[0] !== 80 || apkBytes[1] !== 75) {
-    throw new Error('Select a valid Android APK (ZIP archive).');
+/** Discard the worker and its Go heap on completion, failure or Stop. */
+export async function inspectApkForBrowser(base, file, runtimeVersion, signal) {
+  signal.throwIfAborted();
+  const worker = new Worker(new URL('./apk-inspector.worker.js', import.meta.url), { type: 'module' });
+  let cancel;
+  try {
+    return await new Promise((resolve, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener('abort', cancel, { once: true });
+      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);
+      worker.onerror = event => reject(new Error(event.message || 'Could not start the APK inspector.'));
+      worker.postMessage({ base, file, runtimeVersion });
+    });
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    worker.terminate();
   }
-  await ensureApkInspector(base);
-  const version = /^\d+\.\d+\.\d+$/.test(runtimeVersion || '') ? runtimeVersion : '0.363.0';
-  if (typeof globalThis.shirazPrepareBrowserApk === 'function') {
-    const raw = globalThis.shirazPrepareBrowserApk(apkBytes, version);
-    if (raw && typeof raw === 'object' && raw.error) throw new Error(raw.error);
-    return JSON.parse(raw);
+}
+
+// Compile the browser kernel while Go inspects the APK. The result can be
+// cloned to new workers without downloading or compiling again on restart.
+let kernelCache;
+export function prepareKernel(base, cpuCount, signal, onProgress) {
+  const smp = cpuCount > 1;
+  const url = new URL(`${base}/unkernel/unkernel.wasm`, location.href).href;
+  if (kernelCache?.url === url && kernelCache.smp === smp && !kernelCache.signal?.aborted) {
+    return kernelCache.promise;
   }
-  const raw = globalThis.shirazInspectApk(apkBytes, version, 'aarch64');
-  if (raw && typeof raw === 'object' && raw.error) throw new Error(raw.error);
-  const meta = JSON.parse(raw);
-  const digest = await sha256Hex(apkBytes);
-  const launchProperties = [
-    `activity=${meta.activity}`,
-    'aot=false',
-    `application=${meta.application}`,
-    'digitalis=false',
-    'native=false',
-    `package=${meta.package}`,
-    `sha256=${digest}`,
-    `version=${version}`
-  ].join('\n') + '\n';
-  return {
-    architecture: 'aarch64',
-    package: meta.package,
-    label: meta.label || meta.package,
-    application: meta.application,
-    activity: meta.activity,
-    version,
-    sha256: digest,
-    native: false,
-    native_libs: [],
-    launch_properties: launchProperties,
-    application_properties: meta.application_properties
-  };
+  const promise = loadUnkernel().then(({ loadKernelModule }) => {
+    signal.throwIfAborted();
+    return loadKernelModule(url, { smp, signal, onProgress });
+  });
+  kernelCache = { url, smp, promise, signal };
+  promise.then(() => {
+    if (kernelCache?.promise === promise) kernelCache.signal = null;
+  }, () => {
+    if (kernelCache?.promise === promise) kernelCache = null;
+  });
+  return promise;
 }
 
 /** Resolve a DOM KeyboardEvent into a Shiraz SHIRAZ_LIVE_INPUT command line, if supported. */
 export function keyboardEventToLiveCommands(event, isDown) {
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return [];
   const special = {
     Escape: 'Escape',
     Enter: 'Return',
     Backspace: 'Backspace',
-    Tab: 'Tab',
     Delete: 'Delete',
     ArrowUp: 'Up',
     ArrowDown: 'Down',
@@ -242,16 +248,15 @@ export function keyboardEventToLiveCommands(event, isDown) {
     PageDown: 'PageDown',
     ' ': 'Space'
   };
-  const sdlName = special[event.key];
+  const sdlName = Object.hasOwn(special, event.key) && special[event.key];
   if (sdlName) {
-    return [`${isDown ? 'keydown' : 'keyup'} "${sdlName}"\n`];
+    return [`${isDown ? 'keydown' : 'keyup'} "${sdlName}"`];
   }
-  if (isDown && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
-    const bytes = encoder.encode(event.key);
-    if (bytes.length > 0 && bytes.length < 31) {
-      const escaped = event.key.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
-      return [`text "${escaped}"\n`];
-    }
+  // The writer supplies the newline. A second one is an empty command
+  // that terminates the guest input parser. Leave Tab for browser focus.
+  if (isDown && typeof event.key === 'string' && /^[^\p{Cc}\p{Cs}]$/u.test(event.key)) {
+    const escaped = event.key.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+    return [`text "${escaped}"`];
   }
   return [];
 }
@@ -346,32 +351,62 @@ async function clearServiceWorkerBlockCache() {
   }
 }
 
-/** Stop and release any warm reusable Linux VM kept in memory. */
-export async function disposeWarmVm() {
-  const pool = warmPool;
-  warmPool = null;
+// The IndexedDB data disk requires a single writer, including during
+// snapshot restore and clear. Release the lock when the worker goes away.
+function lockDataDisk() {
+  if (!navigator.locks) return Promise.resolve(() => {});
+  return new Promise((resolve, reject) => {
+    navigator.locks.request(DATA_DISK_NAME, { ifAvailable: true }, lock => {
+      if (!lock) {
+        reject(new Error('Shiraz app storage is in use. Close the other runner tab or turn off persistence.'));
+        return;
+      }
+      return new Promise(release => resolve(release));
+    }).catch(reject);
+  });
+}
+
+async function disposePool(pool) {
   if (!pool) return;
+  if (pool === warmPool) warmPool = null;
+  pool.alive = false;
+  pool.display?.stop();
+  pool.display = null;
+  pool.onExit = null;
   try {
-    pool.vm?.stop?.();
-  } catch {
-    // Ignore if already stopped.
-  }
-  try {
-    pool.audio?.close?.();
-  } catch {
-    // Ignore if already closed.
+    pool.vm?.stop();
+    if (pool.vm) await finishWithin(pool.vm.exited, 1200);
+  } finally {
+    if (pool.diskUrl) URL.revokeObjectURL(pool.diskUrl);
+    pool.diskUrl = null;
+    pool.unlock?.();
+    pool.unlock = null;
+    // Some browsers reject close() on an already closed AudioContext.
+    try {
+      await pool.audio?.close?.();
+    } catch {
+      // The VM and its storage have already been released.
+    }
   }
 }
 
-/** Clear IndexedDB app storage, OPFS warm snapshots, SW runtime block cache, and warm VM. */
+export function disposeWarmVm() {
+  return disposePool(warmPool);
+}
+
 export async function clearPersistentStorage() {
   await disposeWarmVm();
   const { resetDataDisk } = await loadUnkernel();
-  await Promise.all([
-    resetDataDisk({ name: DATA_DISK_NAME, version: DATA_DISK_VERSION }),
-    clearVmSnapshots(),
-    clearServiceWorkerBlockCache()
-  ]);
+  const release = await lockDataDisk();
+  try {
+    await Promise.all([
+      resetDataDisk({ name: DATA_DISK_NAME, version: DATA_DISK_VERSION }),
+      clearVmSnapshots(),
+      clearServiceWorkerBlockCache()
+    ]);
+  } finally {
+    release();
+  }
 }
 
 /** Stream arbitrary bytes into a guest path via sh stdin (requires zero 9p mounts). */
@@ -398,7 +433,7 @@ async function writeGuestFile(vm, guestPath, bytes) {
 }
 
 /** Probe mounted Shiraz runtime capabilities inside the guest (fast single exec). */
-async function probeGuestRuntimeCapabilities(vm) {
+async function probeGuestRuntimeCapabilities(vm, knownFb) {
   const probe = await vm.exec('sh', [
     '-c',
     `
@@ -408,19 +443,25 @@ if [ -f /opt/shiraz/usr/art/framework/arm64/boot.art ] && [ -f /opt/shiraz/usr/s
 elif [ -f /tmp/shiraz/usr/art/framework/arm64/boot.art ] && [ -f /tmp/shiraz/usr/share/shiraz/oat/arm64/shiraz-framework.odex ]; then
   AOT=1
 fi
-FB=0
-if grep -qa SHIRAZ_PRESENT_FB /tmp/shiraz/usr/lib/libshiraz-jni.so 2>/dev/null; then
-  FB=1
-fi
-AOT_MODE=0
-if grep -qa SHIRAZ_ART_INIT_HEAP_MB /tmp/shiraz/usr/bin/shiraz-app 2>/dev/null; then
-  AOT_MODE=1
+if [ -f /tmp/shiraz/shiraz-browser-features ]; then
+  cat /tmp/shiraz/shiraz-browser-features
+else
+  # Older disks and AppImages predate the build-time feature list.
+  if [ "${knownFb ? '1' : '0'}" = 1 ] || grep -Fqa SHIRAZ_PRESENT_FB /tmp/shiraz/usr/lib/libshiraz-jni.so 2>/dev/null; then
+    echo FB=1
+  fi
+  if grep -Fqa SHIRAZ_ART_INIT_HEAP_MB /tmp/shiraz/usr/bin/shiraz-app 2>/dev/null; then
+    echo AOT_MODE=1
+  fi
+  if grep -Fqa SHIRAZ_BROWSER_RUNTIME /tmp/shiraz/usr/bin/shiraz-app 2>/dev/null; then
+    echo CONSOLE=1
+  fi
 fi
 DRI=0
 if [ -f /tmp/shiraz/usr/lib/swrast_dri.so ] || [ -f /tmp/shiraz/usr/lib/dri/virtio_gpu_dri.so ]; then
   DRI=1
 fi
-echo "AOT=$AOT FB=$FB AOT_MODE=$AOT_MODE DRI=$DRI"
+echo "AOT=$AOT DRI=$DRI"
 `
   ]);
   const text = probe.stdout || '';
@@ -428,19 +469,9 @@ echo "AOT=$AOT FB=$FB AOT_MODE=$AOT_MODE DRI=$DRI"
     hasBootArt: text.includes('AOT=1'),
     hasDirectFb: text.includes('FB=1'),
     hasAotLauncher: text.includes('AOT_MODE=1'),
-    hasMesaDri: text.includes('DRI=1')
+    hasMesaDri: text.includes('DRI=1'),
+    directConsole: text.includes('CONSOLE=1')
   };
-}
-
-/** Fast non-cryptographic frame signature for inline /dev/fb0 change detection. */
-function sampleFrameDigest(data) {
-  let hash = 2166136261;
-  const step = Math.max(4, Math.floor(data.length / 2048) & ~3);
-  for (let i = 0; i < data.length; i += step) {
-    hash ^= data[i] | (data[i + 1] << 8) | (data[i + 2] << 16);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
 }
 
 /**
@@ -449,15 +480,35 @@ function sampleFrameDigest(data) {
  *
  * Supported runtime sources:
  *   - { kind: 'http-image', url, format: 'erofs' | 'ext4', version?, sha256?, features? }
- *       Streams 4 KiB blocks lazily over HTTP Range requests inside a Web Worker (SW block-cached).
+ *       Streams aligned byte ranges on demand inside a Web Worker (SW block-cached).
  *   - { kind: 'local-image', file, format: 'erofs' | 'ext4' }
- *       Reads 4 KiB sectors directly from a local File via BlobBlockDevice (zero extraction).
+ *       Reads a local File in the worker, falling back to BlobBlockDevice if needed.
  *   - { kind: 'http-appimage', url, sha256, size }
  *       Fallback for releases shipping only Shiraz-Browser-Base-*-aarch64.AppImage.
  *   - { kind: 'local-appimage', file }
  *       Fallback when the user selects a local Shiraz-Browser-Base-*-aarch64.AppImage.
  */
-export async function startShirazBrowserSession({
+export async function startShirazBrowserSession(options) {
+  const signal = options.signal ?? new AbortController().signal;
+  signal.throwIfAborted();
+  let owned;
+  const abort = () => owned?.vm?.stop();
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    const session = await openSession({ ...options, signal }, pool => { owned = pool; });
+    signal.throwIfAborted();
+    return session;
+  } catch (error) {
+    await disposePool(owned);
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+async function openSession({
+  signal,
+  kernel,
   base,
   runtimeSource,
   apkBytes,
@@ -479,7 +530,7 @@ export async function startShirazBrowserSession({
   onRuntimeInfo = () => {},
   onLog = () => {},
   onExit = () => {}
-}) {
+}, own) {
   const report = (step, label, detail = '', percent = null) => {
     onStage(detail || label);
     onProgress({ step, label, detail: detail || label, percent });
@@ -494,14 +545,15 @@ export async function startShirazBrowserSession({
     decodeSnapshot,
     encodeSnapshot
   } = await loadUnkernel();
+  signal.throwIfAborted();
   const support = await checkSupport();
+  signal.throwIfAborted();
   if (!support.ok) {
     throw new Error(`This browser cannot run unkernel yet: ${support.problems.join('; ')}`);
   }
 
   // Strictly same-origin unkernel & optional virgl WebGL2 renderer bundles.
   // We never connect to unkernel.dev or pass `net`, so zero telemetry occurs.
-  const kernelUrl = new URL(`${base}/unkernel/unkernel.wasm`, window.location.href).href;
   const virglUrl = new URL(`${base}/unkernel/virgl.mjs`, window.location.href).href;
 
   let useWorker = false;
@@ -519,13 +571,13 @@ export async function startShirazBrowserSession({
       kind: 'http',
       url: fullUrl,
       readOnly: true,
-      prefetch: false
+      ...runtimeReadPlan(runtimeSource)
     });
   } else if (runtimeSource.kind === 'local-image') {
-    useWorker = false;
+    useWorker = await localDiskWorkerSupported();
     fsType = runtimeSource.format === 'erofs' ? 'erofs' : 'ext4';
     runtimeId = `local:${runtimeSource.file.name}:${runtimeSource.file.size}:${runtimeSource.file.lastModified}`;
-    disks.push(createBlobBlockDevice(runtimeSource.file, F_RO));
+    if (!useWorker) disks.push(createBlobBlockDevice(runtimeSource.file, F_RO));
   } else if (runtimeSource.kind === 'http-appimage' || runtimeSource.kind === 'local-appimage') {
     runtimeMode = 'appimage';
     useWorker = true;
@@ -543,8 +595,7 @@ export async function startShirazBrowserSession({
       template: 'bundled',
       name: DATA_DISK_NAME,
       version: DATA_DISK_VERSION,
-      mode: 'persistent',
-      optional: true
+      mode: 'persistent'
     });
   }
 
@@ -561,7 +612,8 @@ export async function startShirazBrowserSession({
     persistData,
     enableGpu,
     enableAudio,
-    useZeroMounts
+    useZeroMounts,
+    apk: prepared.sha256
   });
 
   const snapshotFilename = canUseOpfsSnapshot
@@ -570,45 +622,36 @@ export async function startShirazBrowserSession({
         effectiveMemoryMiB,
         effectiveCpus,
         persistData,
-        enableAudio
+        enableAudio,
+        apk: prepared.sha256
       })
     : null;
 
-  let vm = null;
-  let vmAlive = true;
-  let audio = null;
-  let sessionFs = null;
-  let runtimeCaps = null;
-  let bootKind = 'cold'; // 'cold' | 'warm-reuse' | 'opfs-snapshot'
-  let displayAttached = false;
-  let displayChangeHandler = null;
-
-  if (warmPool && warmPool.key === poolKey && warmPool.alive) {
-    // Reuse already-booted Linux VM + mounted /opt/shiraz overlay + warm page cache!
-    vm = warmPool.vm;
-    vmAlive = warmPool.alive;
-    audio = warmPool.audio;
-    sessionFs = warmPool.sessionFs;
-    runtimeCaps = warmPool.runtimeCaps;
-    displayAttached = warmPool.displayAttached;
-    warmPool.setDisplayHandler(mode => {
-      displayAttached = Boolean(mode);
-      if (warmPool) warmPool.displayAttached = displayAttached;
-      displayChangeHandler?.(mode);
-    });
+  signal.throwIfAborted();
+  let bootKind = 'cold';
+  let pool = warmPool;
+  if (pool?.key === poolKey && pool.alive && pool.localFile === runtimeSource.file) {
+    own(pool);
     bootKind = 'warm-reuse';
-    report('mount', 'Reusing warm Linux VM', 'Linux kernel & runtime already mounted (page cache hot)…', 70);
-    onLog(
-      `[unkernel] Reusing warm Linux VM (${effectiveMemoryMiB} MiB RAM, ${effectiveCpus} CPU${effectiveCpus > 1 ? 's' : ''}, page cache hot)\n`
-    );
+    report('mount', 'Reusing warm Linux VM', 'Reusing the running Linux kernel and mounted runtime…', 70);
+    onLog('[unkernel] Reusing warm Linux VM.\n');
   } else {
-    if (warmPool) {
-      await disposeWarmVm();
+    await disposeWarmVm();
+    signal.throwIfAborted();
+    pool = { key: poolKey, alive: true, localFile: runtimeSource.file };
+    own(pool);
+    if (useWorker && runtimeSource.kind === 'local-image') {
+      pool.diskUrl = URL.createObjectURL(runtimeSource.file);
+      disks.unshift({ kind: 'http', url: pool.diskUrl, readOnly: true, prefetch: false });
     }
-
+    if (persistData) pool.unlock = await lockDataDisk();
+    signal.throwIfAborted();
+    let vm;
+    let audio;
+    let sessionFs;
     if (enableAudio) {
       try {
-        audio = createAudioOut();
+        audio = pool.audio = createAudioOut();
       } catch {
         audio = null;
       }
@@ -626,7 +669,7 @@ export async function startShirazBrowserSession({
       if (runtimeSource.kind === 'local-appimage') {
         appImageBytes = new Uint8Array(await runtimeSource.file.arrayBuffer());
       } else {
-        const resp = await fetch(runtimeSource.url);
+        const resp = await fetch(runtimeSource.url, { signal });
         if (!resp.ok) throw new Error(`Runtime AppImage download failed: HTTP ${resp.status}`);
         const totalBytes = runtimeSource.size || Number(resp.headers.get('content-length') || 0);
         let buf;
@@ -672,34 +715,35 @@ export async function startShirazBrowserSession({
       mounts = { ...(mounts || {}), '/mnt/appimage': appImageFs };
     }
 
-    let poolDisplayHandler = mode => {
-      displayAttached = Boolean(mode);
-      if (warmPool) warmPool.displayAttached = displayAttached;
-      displayChangeHandler?.(mode);
-    };
-
+    report('kernel', 'Booting Linux kernel', 'Preparing the WebAssembly kernel…', 24);
     const baseKernelOptions = {
-      kernel: kernelUrl,
+      kernel: await (kernel ?? prepareKernel(base, effectiveCpus, signal)),
+      signal,
       worker: useWorker,
       memoryMiB: effectiveMemoryMiB,
       cpus: effectiveCpus,
       disks,
       display: { width: Math.round(width), height: Math.round(height) },
-      onDisplay: mode => poolDisplayHandler(mode),
+      onDisplay: mode => {
+        pool.attached = Boolean(mode);
+        pool.display?.mode(mode);
+      },
       ...(mounts ? { mounts } : {}),
       ...(audio ? { sound: audio } : {}),
       ...(enableGpu ? { gpu: true, gl: { module: virglUrl } } : {})
     };
 
+    signal.throwIfAborted();
     // Try fast OPFS warm snapshot restore before cold booting when eligible.
     if (snapshotFilename) {
       const snapBytes = await loadOpfsSnapshot(snapshotFilename);
+      signal.throwIfAborted();
       if (snapBytes) {
         const restoreStarted = performance.now();
         report('kernel', 'Restoring VM snapshot', 'Restoring warm Linux snapshot from OPFS…', 45);
         try {
           const decoded = decodeSnapshot(snapBytes);
-          vm = await createKernel({
+          vm = pool.vm = await createKernel({
             ...baseKernelOptions,
             restore: decoded
           });
@@ -709,6 +753,7 @@ export async function startShirazBrowserSession({
             `[unkernel] Restored warm Linux snapshot from OPFS in ${restoreMs} ms (${effectiveMemoryMiB} MiB RAM, ${effectiveCpus} CPU${effectiveCpus > 1 ? 's' : ''}, offline)\n`
           );
         } catch (err) {
+          signal.throwIfAborted();
           // Disk generation or kernel mismatch — delete stale snapshot and cold boot cleanly.
           await deleteOpfsSnapshot(snapshotFilename);
           onLog(`[unkernel] Saved OPFS snapshot invalidated (${err?.message || 'disk changed'}); cold booting…\n`);
@@ -722,7 +767,7 @@ export async function startShirazBrowserSession({
       report('kernel', 'Booting Linux kernel', 'Loading local unkernel WebAssembly Linux 7.3 kernel…', 24);
       // Notice: `net` is deliberately omitted so the guest stays offline and unkernel
       // never opens WebSockets to any external Wisp relay or telemetry endpoint.
-      vm = await createKernel({
+      vm = pool.vm = await createKernel({
         ...baseKernelOptions,
         onProgress: p => {
           if (p.stage === 'download' && p.total) {
@@ -784,10 +829,9 @@ ln -sfn /tmp/work/squashfs-root /tmp/shiraz
         66
       );
       const mounted = await vm.exec('sh', ['-c', mountScript]);
+      signal.throwIfAborted();
       if (mounted.exitCode !== 0) {
         const detail = (mounted.stderr || mounted.stdout || '').trim();
-        vm.stop();
-        audio?.close?.();
         if (mounted.exitCode === 42 || detail.includes('SHIRAZ_EROFS_LZ4_UNSUPPORTED')) {
           const err = new Error(
             'This EROFS runtime image uses LZ4/LZ4HC compression, which fails with -ENOMEM in unkernel. Rebuild with zstd compression (--erofs-compress zstd,level=9) or ext4.'
@@ -810,43 +854,36 @@ ln -sfn /tmp/work/squashfs-root /tmp/shiraz
       }
     }
 
-    runtimeCaps = await probeGuestRuntimeCapabilities(vm);
-    const createdPool = {
-      key: poolKey,
-      vm,
-      alive: true,
-      audio,
-      sessionFs,
-      runtimeCaps,
-      displayAttached,
-      setDisplayHandler(fn) {
-        poolDisplayHandler = fn;
-      }
+    pool.runtimeCaps = await probeGuestRuntimeCapabilities(vm, useZeroMounts);
+    pool.sessionFs = sessionFs;
+    const exited = () => {
+      const notify = pool.alive && pool.onExit;
+      pool.alive = false;
+      if (notify) notify({ message: 'The browser runtime stopped unexpectedly.' });
+      pool.unlock?.();
+      pool.unlock = null;
     };
-    warmPool = createdPool;
-    vm.exited
-      .then(() => {
-        createdPool.alive = false;
-        vmAlive = false;
-      })
-      .catch(() => {
-        createdPool.alive = false;
-        vmAlive = false;
-      });
+    void vm.exited.then(exited, exited);
+    warmPool = pool;
   }
 
+  signal.throwIfAborted();
+  const { vm, audio, runtimeCaps, sessionFs } = pool;
   // Stage APK + launch metadata via stdin stream (no /mnt/apk 9p mount needed).
   report('mount', 'Staging APK', `Staging ${prepared.label || prepared.package}…`, 74);
-  await vm.exec('sh', [
+  const staged = await vm.exec('sh', [
     '-c',
-    'rm -rf /tmp/shiraz/usr/android-lib /tmp/shiraz/usr/share/shiraz/oat/arm64/original.* && mkdir -p /tmp/shiraz/usr/android-lib /tmp/home && : > /tmp/input.txt'
+    'rm -rf /tmp/home/.cache/shiraz-apps /tmp/home/.local/state/shiraz-apps /tmp/shiraz/usr/android-lib /tmp/shiraz/usr/share/shiraz/oat/arm64/original.* && mkdir -p /tmp/shiraz/usr/android-lib /tmp/home && : > /tmp/input.txt'
   ]);
+  if (staged.exitCode !== 0) throw new Error('Unable to prepare the Android app directory.');
+  signal.throwIfAborted();
   await Promise.all([
     writeGuestFile(vm, '/tmp/shiraz/usr/share/shiraz/original.apk', apkBytes),
     writeGuestFile(vm, '/tmp/shiraz/usr/share/shiraz/launch.properties', prepared.launch_properties),
     writeGuestFile(vm, '/tmp/shiraz/usr/share/shiraz/application.properties', prepared.application_properties)
   ]);
 
+  signal.throwIfAborted();
   if (prepared.native) {
     const unzipRes = await vm.exec('sh', [
       '-c',
@@ -860,7 +897,7 @@ ln -sfn /tmp/work/squashfs-root /tmp/shiraz
   // Resolve effective ART execution mode and heap settings based on runtime capabilities.
   let effectiveArtMode = artMode;
   if (effectiveArtMode === 'auto') {
-    effectiveArtMode = runtimeCaps.hasBootArt && runtimeCaps.hasAotLauncher ? 'aot' : 'interpreter';
+    effectiveArtMode = runtimeCaps.hasBootArt && runtimeCaps.hasAotLauncher && !pool.interpret ? 'aot' : 'interpreter';
   } else if (effectiveArtMode === 'aot' && !runtimeCaps.hasAotLauncher) {
     effectiveArtMode = 'interpreter';
   } else if (effectiveArtMode !== 'jit' && effectiveArtMode !== 'aot' && effectiveArtMode !== 'interpreter') {
@@ -876,7 +913,7 @@ ln -sfn /tmp/work/squashfs-root /tmp/shiraz
     );
   }
 
-  onRuntimeInfo({
+  const runtimeInfo = {
     bootKind,
     cpus: effectiveCpus,
     transport: runtimeCaps.hasDirectFb ? (useVirgl ? 'virgl+fb0' : 'fb0') : 'ppm',
@@ -884,13 +921,15 @@ ln -sfn /tmp/work/squashfs-root /tmp/shiraz
     hasBootArt: runtimeCaps.hasBootArt,
     hasDirectFb: runtimeCaps.hasDirectFb,
     useVirgl
-  });
+  };
+  onRuntimeInfo(runtimeInfo);
 
   // Optional persistent per-APK dex2oat quicken cache on /data/shiraz/oat/<sha256>/.
   const apkSha = String(prepared.sha256 || '').replace(/[^0-9a-f]/gi, '');
-  if (persistData && runtimeCaps.hasBootArt && apkSha.length === 64) {
+  if (persistData && effectiveArtMode !== 'interpreter' && runtimeCaps.hasBootArt && apkSha.length === 64) {
+    const oatKey = await sha256Hex(encoder.encode(runtimeId));
     const cacheScript = `
-OAT_DIR="/data/shiraz/oat/${apkSha}"
+OAT_DIR="/data/shiraz/oat/${oatKey}/${apkSha}"
 TARGET_DIR="/tmp/shiraz/usr/share/shiraz/oat/arm64"
 if [ -d /data ]; then
   if [ -f "$OAT_DIR/original.odex" ] && [ -f "$OAT_DIR/original.vdex" ]; then
@@ -905,12 +944,11 @@ if [ -d /data ]; then
     BCP="$FW/core-oj-hostdex.jar:$FW/core-libart-hostdex.jar:$FW/okhttp-hostdex.jar:$FW/bouncycastle-hostdex.jar:$FW/wolfssljni-hostdex.jar"
     BLOC="/shiraz/boot/core-oj-hostdex.jar:/shiraz/boot/core-libart-hostdex.jar:/shiraz/boot/okhttp-hostdex.jar:/shiraz/boot/bouncycastle-hostdex.jar:/shiraz/boot/wolfssljni-hostdex.jar"
     ANDROID_ROOT=/tmp/shiraz/usr/art ANDROID_DATA=/tmp/dex2oat-work/android-data BOOTCLASSPATH="$BCP" \
-    /tmp/shiraz/usr/lib/ld-linux-aarch64.so.1 --library-path /tmp/shiraz/usr/lib \
-      /tmp/shiraz/usr/bin/dex2oat \
+    /tmp/shiraz/usr/bin/dex2oat \
       --runtime-arg -Xms32m --runtime-arg -Xmx256m \
       --runtime-arg "-Xbootclasspath:$BCP" \
       --runtime-arg "-Xbootclasspath-locations:$BLOC" \
-      --instruction-set=arm64 \
+      --instruction-set=arm64 --instruction-set-features=-a53,-crc,-lse,-fp16,-dotprod \
       --boot-image="$FW/boot.art" \
       --dex-file="$SH/original.apk" \
       --dex-location=original.apk \
@@ -935,6 +973,8 @@ fi
       onLog('[shiraz] Loaded cached per-APK OAT code from /data.\n');
     } else if ((oatRes.stdout || '').includes('APK_OAT_COMPILED')) {
       onLog('[shiraz] Compiled & cached per-APK OAT code on /data for faster repeat launches.\n');
+    } else if (precompileApk) {
+      onLog('[shiraz] APK optimization unavailable. Loading the original DEX instead.\n');
     }
   }
 
@@ -945,232 +985,101 @@ fi
     82
   );
 
+  signal.throwIfAborted();
   let closed = false;
-  let frameReuse = null;
   let frameSeq = 0;
   let directFbActive = false;
-  let fbRafId = 0;
-  let lastWorkerFrameSeq = -1;
-  let lastInlineDigest = -1;
+  let unsubscribeSessionFs;
+  let ppmBuffer;
+  let bootHint = 0;
 
-  const emitFrame = (decoded, transport) => {
-    frameReuse = decoded.data;
-    frameSeq += 1;
+  const frameReady = () => {
+    frameSeq++;
     if (frameSeq === 1) {
       report('art', 'Running', `${prepared.label || prepared.package} painted its first frame.`, 100);
     }
-    onFrame({ width: decoded.width, height: decoded.height, data: decoded.data, seq: frameSeq, transport });
   };
 
-  // Zero-copy /dev/fb0 (kwfb) & optional WebGL2 virgl scanout frame loop.
-  const stopFbLoop = () => {
-    if (fbRafId) {
-      cancelAnimationFrame(fbRafId);
-      fbRafId = 0;
-    }
-  };
+  const display = followDisplay(vm, {
+    draw(frame) {
+      directFbActive = true;
+      frameReady();
+      onFrame({ ...frame, seq: frameSeq, transport: 'fb0' });
+    },
+    drawGpu: useVirgl && onGpuDraw ? gpu => {
+      if (!onGpuDraw(gpu)) return;
+      directFbActive = true;
+      frameReady();
+    } : null
+  });
+  pool.display = display;
+  display.mode(pool.attached);
 
-  const pollFbFrame = () => {
-    fbRafId = 0;
-    if (closed) return;
-
-    // If WebGL2 virgl 3D scanout is active, draw directly from texture with zero readback.
-    if (useVirgl && vm.gl?.gpu?.scanout && typeof onGpuDraw === 'function') {
-      const drew = onGpuDraw(vm.gl.gpu);
-      if (drew) {
-        directFbActive = true;
-        frameSeq += 1;
-        if (frameSeq === 1) {
-          report('art', 'Running', `${prepared.label || prepared.package} painted its first WebGL2 frame.`, 100);
-        }
-      }
-    } else if (displayAttached) {
-      if (typeof vm.frameSeq === 'number') {
-        // WorkerKernel mode: pull latest decoded frame whenever worker published a new seq.
-        if (vm.frameSeq !== lastWorkerFrameSeq) {
-          const fb = vm.frame(frameReuse);
-          lastWorkerFrameSeq = vm.frameSeq;
-          if (fb && fb.width > 0 && fb.height > 0 && fb.data) {
-            directFbActive = true;
-            emitFrame(fb, 'fb0');
-          }
-        }
-        vm.requestFrame?.();
-      } else {
-        // Inline KernelInstance mode: read directly from Wasm linear memory.
-        const fb = vm.frame(frameReuse);
-        if (fb && fb.width > 0 && fb.height > 0 && fb.data) {
-          const digest = sampleFrameDigest(fb.data);
-          if (digest !== lastInlineDigest) {
-            lastInlineDigest = digest;
-            directFbActive = true;
-            emitFrame(fb, 'fb0');
-          }
-        }
-      }
-    }
-
-    if (!closed) {
-      fbRafId = requestAnimationFrame(pollFbFrame);
-    }
-  };
-
-  displayChangeHandler = mode => {
-    if (closed) return;
-    if (mode && !fbRafId) {
-      vm.requestFrame?.();
-      fbRafId = requestAnimationFrame(pollFbFrame);
-    }
-  };
-  if (displayAttached || useVirgl) {
-    vm.requestFrame?.();
-    fbRafId = requestAnimationFrame(pollFbFrame);
-  }
-
-  // Backwards-compatible fallback listener for runtimes without SHIRAZ_PRESENT_FB.
-  let unsubscribeSessionFs = null;
   if (sessionFs) {
     unsubscribeSessionFs = sessionFs.onChange(change => {
-      if (closed || directFbActive) return;
-      if (change.type === 'rename' && change.to === '/frame.ppm') {
-        try {
-          const raw = sessionFs.readFile('/frame.ppm');
-          const decoded = decodePpmToRgba(raw, frameReuse);
-          if (decoded) {
-            emitFrame(decoded, 'ppm');
-          }
-        } catch {
-          // Ignore transient read race if guest overwrote frame immediately.
-        }
+      if (closed || directFbActive || change.type !== 'rename' || change.to !== '/frame.ppm') return;
+      const decoded = decodePpmToRgba(sessionFs.readFile('/frame.ppm'), ppmBuffer);
+      if (decoded) {
+        ppmBuffer = decoded.data;
+        frameReady();
+        onFrame({ ...decoded, seq: frameSeq, transport: 'ppm' });
       }
     });
   }
 
-  // Persistent input pipe: browser events append directly to /tmp/input.txt.
-  const feeder = await vm.spawn('sh', ['-c', 'cat >> /tmp/input.txt'], { pty: false });
-  feeder.stdout.cancel().catch(() => {});
-  feeder.stderr.cancel().catch(() => {});
-  const feederWriter = feeder.stdin.getWriter();
+  function detach() {
+    closed = true;
+    pool.display = null;
+    pool.onExit = null;
+    display.stop();
+    unsubscribeSessionFs?.();
+  }
 
-  const dataBase = persistData ? '$([ -d /data ] && echo /data/shiraz || echo /tmp/home)' : '/tmp/home';
-  const audioEnv = audio ? '' : 'SHIRAZ_AUDIO_DEVICE=null';
-  const rendererEnv = useVirgl
-    ? `export GALLIUM_DRIVER=virpipe
-export LIBGL_ALWAYS_SOFTWARE=1
-export SHIRAZ_RENDERER=auto
-export SHIRAZ_CANVAS=auto`
-    : `export SDL_VIDEODRIVER=dummy
-export SDL_RENDER_DRIVER=software
-export SHIRAZ_RENDERER=software
-export SHIRAZ_CANVAS=software`;
-
-  const appCmd = `
-DATA_BASE=${dataBase}
-mkdir -p "$DATA_BASE/.local/share" "$DATA_BASE/.cache"
-export HOME=/tmp/home
-export XDG_DATA_HOME="$DATA_BASE/.local/share"
-export XDG_CACHE_HOME=/tmp/home/.cache
-export XDG_STATE_HOME=/tmp/home/.local/state
-${rendererEnv}
-export SHIRAZ_ART_MODE=${effectiveArtMode}
-export SHIRAZ_ART_HEAP_MB=${heapMiB}
-${runtimeCaps.hasAotLauncher ? `export SHIRAZ_ART_INIT_HEAP_MB=${initHeapMiB}` : ''}
-export SHIRAZ_PRESENT_FB=/dev/fb0
-${sessionFs ? 'export SHIRAZ_PRESENT_SNAPSHOT=/mnt/session/frame.ppm' : ''}
-export SHIRAZ_LIVE_INPUT=/tmp/input.txt
-${audioEnv ? `export ${audioEnv}` : ''}
-/tmp/shiraz/usr/lib/ld-linux-aarch64.so.1 \
-  --library-path /tmp/shiraz/usr/lib \
-  /tmp/shiraz/usr/bin/shiraz-app --no-sandbox --width ${Math.round(width)} --height ${Math.round(height)} &
-APP_PID=$!
-echo "$APP_PID" > /tmp/shiraz-app.pid
-# Tail ART stdout/stderr logs live into the browser console while the app runs.
-(
-  sleep 1
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    LOG_DIR=$(ls -dt "$XDG_STATE_HOME"/shiraz-apps/*/runs/run-* "$XDG_CACHE_HOME"/shiraz-apps/*/runs/run-* 2>/dev/null | head -n 1)
-    if [ -n "$LOG_DIR" ] && [ -f "$LOG_DIR/stderr.log" ]; then
-      tail -n +1 -f "$LOG_DIR/stderr.log" "$LOG_DIR/stdout.log" 2>/dev/null &
-      TAIL_PID=$!
-      echo "$TAIL_PID" > /tmp/shiraz-tail.pid
-      while kill -0 "$APP_PID" 2>/dev/null; do sleep 1; done
-      sleep 0.3
-      kill "$TAIL_PID" 2>/dev/null || true
-      wait "$TAIL_PID" 2>/dev/null || true
-      rm -f /tmp/shiraz-tail.pid
-      break
-    fi
-    kill -0 "$APP_PID" 2>/dev/null || break
-    sleep 0.5
-  done
-) &
-TAIL_WATCHER=$!
-wait "$APP_PID"
-STATUS=$?
-wait "$TAIL_WATCHER" 2>/dev/null || true
-if [ "$STATUS" -ne 0 ]; then
-  LOG_DIR=$(ls -dt "$XDG_STATE_HOME"/shiraz-apps/*/runs/run-* "$XDG_CACHE_HOME"/shiraz-apps/*/runs/run-* 2>/dev/null | head -n 1)
-  if [ -n "$LOG_DIR" ] && [ -f "$LOG_DIR/stderr.log" ]; then
-    echo "=== crash log tail ($LOG_DIR/stderr.log) ===" >&2
-    tail -n 60 "$LOG_DIR/stderr.log" >&2
-  fi
-fi
-rm -f /tmp/shiraz-app.pid
-exit "$STATUS"
-`;
-
-  let bootHintStage = 0;
-  const appProc = await vm.spawn('sh', ['-c', appCmd], { pty: false });
-  const pump = async stream => {
-    try {
-      for await (const chunk of stream) {
-        if (closed) break;
-        const text = decoder.decode(chunk, { stream: true });
-        if (text) {
-          onLog(text);
-          if (frameSeq === 0) {
-            if (bootHintStage < 1 && /SHIRAZ|AndroidRuntime|art|boot/i.test(text)) {
-              bootHintStage = 1;
-              report('art', 'Starting ARM64 ART', 'Initializing Android framework classes…', 87);
-            }
-            if (bootHintStage < 2 && /SHIRAZ_FB|onCreate|Activity|Surface|Renderer|onResume/i.test(text)) {
-              bootHintStage = 2;
-              report('art', 'Starting ARM64 ART', 'Launching activity and rendering first frame…', 94);
-            }
-          }
-        }
-      }
-    } catch {
-      // Stream cancelled on stop.
-    }
-  };
-  pump(appProc.stdout);
-  pump(appProc.stderr);
-
-  let writeChain = Promise.resolve();
-  const sendCommand = line => {
+  function ended(info) {
     if (closed) return;
-    const payload = encoder.encode(line.endsWith('\n') ? line : `${line}\n`);
-    writeChain = writeChain
-      .then(() => feederWriter.write(payload))
-      .catch(() => {});
-  };
+    detach();
+    onLog(`\n[shiraz] process ended (${info.type || 'error'} ${info.code ?? info.signal ?? ''})\n`);
+    onExit(info);
+  }
+  pool.onExit = ended;
 
-  appProc.ended
-    .then(async info => {
-      if (closed) return;
-      stopFbLoop();
-      if (typeof unsubscribeSessionFs === 'function') unsubscribeSessionFs();
-      onLog(`\n[shiraz] process ended (${info.type}${info.code !== undefined ? ` ${info.code}` : ''})\n`);
-      if (persistData) {
-        await vm.sync().catch(() => {});
+  const activity = await launchActivity(vm, {
+    mode: effectiveArtMode,
+    auto: artMode === 'auto',
+    signal,
+    runtimeCaps, audio, useVirgl, persistData, sessionFs,
+    heapMiB, initHeapMiB, width, height,
+    // Large APKs and busy machines need more time than a small pure-DEX app.
+    timeout: Math.min(300_000, 90_000 + Math.ceil(apkBytes.length / 1048576) * 1200),
+    hasFrame: () => frameSeq !== 0,
+    onRetry() {
+      pool.interpret = true;
+      bootHint = 0;
+      onRuntimeInfo({ ...runtimeInfo, artMode: 'interpreter' });
+      onLog('[shiraz] Compiled ARM64 code crashed before the first frame. Retrying once in the interpreter.\n');
+      report('art', 'Retrying', 'Restarting Android in interpreter mode…', 82);
+    },
+    onLog(text) {
+      onLog(text);
+      if (frameSeq !== 0) return;
+      if (bootHint < 1 && /[IW]\/dalvikvm|AndroidRuntime|SHIRAZ_RUNTIME/.test(text)) {
+        bootHint = 1;
+        report('art', 'Starting Android', 'Loading Android framework classes…', 87);
       }
-      onExit(info);
-    })
-    .catch(() => {});
+      if (bootHint < 2 && /SHIRAZ_(?:FB|WINDOW|CANVAS|DISPLAY)|onCreate|onResume/.test(text)) {
+        bootHint = 2;
+        report('art', 'Starting Android', 'Rendering the first frame…', 94);
+      }
+    },
+    onExit: ended
+  });
 
   return {
-    sendCommand,
+    sendCommand(line) {
+      if (closed) return;
+      display.wake();
+      activity.sendCommand(line);
+    },
     resumeAudio() {
       audio?.resume?.();
     },
@@ -1178,43 +1087,27 @@ exit "$STATUS"
       if (audio) audio.muted = muted;
     },
     async stop({ keepWarm = true } = {}) {
-      if (closed) return;
-      closed = true;
-      stopFbLoop();
-      displayChangeHandler = null;
-      if (typeof unsubscribeSessionFs === 'function') unsubscribeSessionFs();
-      try {
-        await feederWriter.write(encoder.encode('close\n'));
-        await feederWriter.close();
-      } catch {
-        // Ignore if already closed.
-      }
-      await Promise.race([appProc.ended.catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
-      // Ensure no stray dalvikvm/shiraz-app/tail process holds /dev/fb0 or .session.lock.
-      const stillAlive = vmAlive && (!warmPool || warmPool.vm !== vm || warmPool.alive);
-      if (stillAlive) {
-        await vm
-          .exec('sh', [
-            '-c',
-            'for f in /tmp/shiraz-app.pid /tmp/shiraz-tail.pid; do [ -f "$f" ] && kill -9 "$(cat "$f")" 2>/dev/null || true; rm -f "$f"; done; pkill -9 ld-linux-aarch64 2>/dev/null || true'
-          ])
-          .catch(() => {});
-        if (persistData) {
-          await vm.sync().catch(() => {});
-        }
-        // Refresh OPFS snapshot after clean idle sync so persistent /data generation stays in sync!
-        if (keepWarm && snapshotFilename && persistData) {
-          try {
-            const snap = await vm.snapshot({ stop: false, dropCaches: true });
-            await saveOpfsSnapshot(snapshotFilename, encodeSnapshot(snap));
-          } catch {
-            // Ignore snapshot save failures.
-          }
+      if (!closed) detach();
+      await activity.stop();
+      if (persistData && pool.alive) {
+        if (!await finishWithin(vm.sync(), 3000)) {
+          await disposePool(pool);
+          throw new Error('Android could not confirm that app data was saved.');
         }
       }
-      if (!keepWarm) {
-        await disposeWarmVm();
+      if (!keepWarm || !persistData || !pool.alive) {
+        await disposePool(pool);
+        return false;
       }
+      if (snapshotFilename && persistData && frameSeq > 0) {
+        try {
+          const snap = await vm.snapshot({ stop: false, dropCaches: true });
+          await saveOpfsSnapshot(snapshotFilename, encodeSnapshot(snap));
+        } catch {
+          // A snapshot is optional. The synced data disk remains authoritative.
+        }
+      }
+      return true;
     }
   };
 }

@@ -4,12 +4,13 @@
 //   2. Cross-Origin Isolation (COOP/COEP) headers ONLY on /run/ so SharedArrayBuffer
 //      and multi-core SMP work on static hosts like GitHub Pages without affecting /.
 //   3. Immutable HTTP Range block caching for versioned Shiraz-Browser-Runtime-*.{erofs,img}
-//      disk images so repeat browser sessions reuse downloaded 4 KiB blocks locally.
+//      disk images so repeat browser sessions reuse downloaded ranges locally.
 
 const SHELL_CACHE = 'shiraz-pwa-shell-v2';
 const BLOCK_CACHE = 'shiraz-runtime-blocks-v1';
 const PWA_APPS_CACHE = 'shiraz-pwa-apps-v1';
 const KEEP_CACHES = new Set([SHELL_CACHE, BLOCK_CACHE, PWA_APPS_CACHE]);
+const MANAGED_CACHE = /^shiraz-(?:pwa-shell|runtime-blocks|pwa-apps)-v\d+$/;
 const RUNTIME_IMAGE_RE = /\/Shiraz-Browser-Runtime-[^/]+\.(?:erofs|img)$/i;
 const PWA_APP_ASSET_RE = /^(.*\/)?run\/pwa\/[^/]+\/(manifest\.webmanifest|icon-(?:192|512)\.png)$/i;
 const RUN_ROUTE_RE = /(?:^|\/)run(?:\/(?:index\.html)?)?$/;
@@ -25,7 +26,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(
     caches
       .keys()
-      .then(keys => Promise.all(keys.filter(key => !KEEP_CACHES.has(key)).map(key => caches.delete(key))))
+      .then(keys => Promise.all(keys.filter(key => MANAGED_CACHE.test(key) && !KEEP_CACHES.has(key)).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -112,44 +113,49 @@ async function evictOtherRuntimeVersions(cache, currentPath) {
   }
 }
 
-async function handleRuntimeBlockRange(request, url) {
+function matchesRange(headers, range) {
+  const request = /^bytes=(\d+)-(\d*)$/i.exec(range);
+  const served = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(headers.get('content-range'));
+  if (!request || !served) return false;
+  const last = Number(served[3]) - 1;
+  const end = request[2] ? Math.min(Number(request[2]), last) : last;
+  return Number(request[1]) === Number(served[1]) && Number(served[2]) === end && end >= Number(request[1]);
+}
+
+async function handleRuntimeBlockRange(event, url) {
+  const { request } = event;
   const range = request.headers.get('range');
   const cacheKey = new Request(`${url.origin}${url.pathname}?__range=${encodeURIComponent(range)}`);
+  let cache;
   try {
-    const cache = await caches.open(BLOCK_CACHE);
+    cache = await caches.open(BLOCK_CACHE);
     const hit = await cache.match(cacheKey);
-    if (hit) {
-      const headers = new Headers(hit.headers);
-      headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+    if (hit && matchesRange(hit.headers, range)) {
       return new Response(hit.body, {
         status: 206,
         statusText: 'Partial Content',
-        headers
+        headers: hit.headers
       });
     }
-
-    const response = await fetch(request);
-    if (response.status === 206) {
-      // Cache.put() rejects HTTP 206 responses by spec; store body as 200 with
-      // original Content-Range/ETag headers and reconstruct 206 on cache hit.
-      const toStore = response.clone();
-      toStore
-        .arrayBuffer()
-        .then(buf => {
-          const storeHeaders = new Headers(toStore.headers);
-          storeHeaders.set('Cross-Origin-Resource-Policy', 'same-origin');
-          return cache.put(cacheKey, new Response(buf, { status: 200, headers: storeHeaders }));
-        })
-        .catch(() => {});
-      if (activeRuntimePath !== url.pathname) {
-        activeRuntimePath = url.pathname;
-        evictOtherRuntimeVersions(cache, url.pathname);
-      }
-    }
-    return withSameOriginCorp(response);
   } catch {
-    return fetch(request);
+    // A disabled or full cache must not prevent a single network request.
+    cache = null;
   }
+
+  const response = await fetch(request);
+  if (cache && response.status === 206 && matchesRange(response.headers, range)) {
+    // CacheStorage rejects 206. Preserve the validated headers and stream
+    // the clone into a 200 response without buffering the prefix in JS.
+    const headers = new Headers(response.headers);
+    headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+    const copy = new Response(response.clone().body, { headers });
+    event.waitUntil(cache.put(cacheKey, copy).catch(() => {}));
+    if (activeRuntimePath !== url.pathname) {
+      activeRuntimePath = url.pathname;
+      event.waitUntil(evictOtherRuntimeVersions(cache, url.pathname));
+    }
+  }
+  return withSameOriginCorp(response);
 }
 
 self.addEventListener('fetch', event => {
@@ -183,7 +189,7 @@ self.addEventListener('fetch', event => {
   // Cache immutable HTTP Range blocks for versioned Shiraz browser runtime images.
   if (request.headers.has('range')) {
     if (RUNTIME_IMAGE_RE.test(url.pathname)) {
-      event.respondWith(handleRuntimeBlockRange(request, url));
+      event.respondWith(handleRuntimeBlockRange(event, url));
     }
     return;
   }
@@ -197,7 +203,7 @@ self.addEventListener('fetch', event => {
       .then(async response => {
         if (response.ok) {
           const copy = response.clone();
-          caches.open(SHELL_CACHE).then(cache => cache.put(request, copy)).catch(() => {});
+          event.waitUntil(caches.open(SHELL_CACHE).then(cache => cache.put(request, copy)).catch(() => {}));
         }
         if (!isolate) return response;
         const rewritten = await rewriteRunManifestForApp(response, url);

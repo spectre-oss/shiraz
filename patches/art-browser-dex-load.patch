@@ -1,0 +1,14 @@
+--- a/art/runtime/oat_file_assistant.cc
++++ b/art/runtime/oat_file_assistant.cc
+@@ -212,6 +212,10 @@
+                             resource_name_size, "framework-res.apk") == 0;
+   // The host compiler below requires a boot image. With an imageless JIT
+   // runtime it can only fail, so load the original dex without forking it.
+-  if (!IsUpToDate() && !is_framework_res && Runtime::Current()->GetHeap()->HasBootImageSpace()) {
++  // Shiraz's browser launcher uses -Xcompiler:none to manage APK compilation
++  // explicitly. Keep loading existing boot and framework code in that mode.
++  if (!IsUpToDate() && !is_framework_res &&
++      Runtime::Current()->GetHeap()->HasBootImageSpace() &&
++      Runtime::Current()->GetCompilerExecutable() != "none") {
+     // Compile the dex file.
+     std::vector<std::string> arg_vector;

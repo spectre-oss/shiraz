@@ -305,7 +305,7 @@ export async function saveAppApkRecord({ pkg, label, fileName, iconDataUrl, byte
           label: label || pkg,
           fileName: fileName || `${slug}.apk`,
           iconDataUrl: iconDataUrl || '',
-          bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes),
+          bytes: bytes instanceof Blob ? bytes : new Blob([bytes]),
           savedAt: Date.now()
         });
         tx.oncomplete = resolve;

@@ -508,7 +508,10 @@ public final class ActivityRunner {
                             private void touchMode(boolean value){touchMode=value;android.widget.PopupWindow.shirazWindowState(hostFocused,hostVisible,touchMode);DialogOverlay.touchMode(activity.shirazContentView(),value);}
                             @Override public void onWindowFocus(boolean focused){hostFocused=focused;context.capture.setForeground(focused&&hostVisible);android.widget.PopupWindow.shirazWindowState(hostFocused,hostVisible,touchMode);DialogOverlay.windowFocus(activity.shirazContentView(),focused);}
                             private String lastTitle;
-                            private boolean showStorage = frames < 0 && System.getenv("SHIRAZ_APPDIR") != null;
+                            // The browser runner explains its IndexedDB storage next to the canvas.
+                            // Guest paths would obscure controls and do not exist on the user's desktop.
+                            private boolean showStorage = frames < 0 && System.getenv("SHIRAZ_APPDIR") != null
+                                    && !"1".equals(System.getenv("SHIRAZ_BROWSER_RUNTIME"));
                             private View rendered;
                             private void attach(View view){if(attachedRoot[0]!=view){if(attachedRoot[0]!=null)attachedRoot[0].shirazDetachTree();if(view!=null){view.shirazAttachTree(windowObserver[0]);view.shirazSetWindowVisibility(hostVisible?View.VISIBLE:View.GONE);}attachedRoot[0]=view;((HostWindowManager)context.getSystemService(android.content.Context.WINDOW_SERVICE)).shirazSetRoot(view);}}
                             private void finishNavigation(){if(navigation.isRunning()){if(traceNav&&navDonePending){System.err.println("SHIRAZ_NAV_TIMING phase=transition_done cancelled=1 total_ms="+(android.os.SystemClock.uptimeMillis()-navStartMs));navDonePending=false;}navigation.close();View root=activity.shirazContentView();if(root!=null)root.invalidate();}}

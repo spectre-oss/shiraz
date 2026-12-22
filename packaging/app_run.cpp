@@ -554,12 +554,18 @@ int main(int argc, char** argv) {
         if (!mkdtemp(temp.data()))
             fail(error("create run directory"));
         fs::path work = temp.data();
+        const char* browser = std::getenv("SHIRAZ_BROWSER_RUNTIME");
+        const bool browserRuntime = noSandbox && browser && std::string(browser) == "1";
+        if (!browserRuntime)
+            unsetenv("SHIRAZ_BROWSER_RUNTIME");
         // Keep persistent logs separate from disposable ART files. Only the
         // open log descriptors are inherited by the confined process.
-        directory(state / "runs");
         const auto logs = state / "runs" / work.filename();
-        if (state != cache && !fs::create_directory(logs))
-            fail("Cannot create private log directory");
+        if (!browserRuntime) {
+            directory(state / "runs");
+            if (state != cache && !fs::create_directory(logs))
+                fail("Cannot create private log directory");
+        }
         for (const char* child : {"tmp", "home", "cache", "android-data/dalvik-cache"})
             directory(work / child);
         std::string metadata = readFile(share / "application.properties", 4 * 1024 * 1024);
@@ -671,7 +677,9 @@ int main(int argc, char** argv) {
                 arguments.begin() + 1,
                 {"--preload", "libshiraz-android-fonts.so:libshiraz-android-process.so"});
         }
-        if ((packagedAot || runtimeBaseAot) && mode != "interpreter") {
+        // The browser guest manages its own optional APK cache. When falling
+        // back to -Xint it can still map the pre-initialized boot classes.
+        if ((packagedAot || runtimeBaseAot) && (mode != "interpreter" || browserRuntime)) {
             std::string logical;
             for (const auto& jar : jars) {
                 if (!logical.empty())
@@ -691,7 +699,8 @@ int main(int argc, char** argv) {
             if (std::string(check) == "1")
                 arguments.push_back("-Xcheck:jni");
         for (const auto& arg : std::vector<std::string>{
-                 "-Xcompiler:" + (usr / "bin/dex2oat").string(),
+                 browserRuntime ? "-Xcompiler:none"
+                                : "-Xcompiler:" + (usr / "bin/dex2oat").string(),
                  "-Djava.library.path=" + lib.string() +
                      (packagedNative ? ":" + (usr / "android-lib").string() : ""),
                  "-Dshiraz.frameworkResources=" + (share / "framework-res.apk").string(),
@@ -717,17 +726,23 @@ int main(int argc, char** argv) {
                  properties.string()})
             arguments.push_back(arg);
         std::cerr << "Launching " << facts["package"] << " with Shiraz " << facts["version"]
-                  << "\nApp data: " << data << "\nCache: " << cache << "\nLogs: " << logs << "\n";
-        for (const auto& entry : std::vector<std::pair<int, const char*>>{
-                 {STDOUT_FILENO, "stdout.log"}, {STDERR_FILENO, "stderr.log"}}) {
-            int fd =
-                open((logs / entry.second).c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-            if (fd < 0)
-                fail(error("create log"));
-            if (dup2(fd, entry.first) < 0)
-                fail(error("redirect log"));
-            if (fd != entry.first)
-                close(fd);
+                  << "\nApp data: " << data << "\nCache: " << cache << "\nLogs: ";
+        if (browserRuntime) {
+            // The browser reads the guest pipes directly, including early ART failures.
+            std::cerr << "Browser runtime console\n";
+        } else {
+            std::cerr << logs << "\n";
+            for (const auto& entry : std::vector<std::pair<int, const char*>>{
+                     {STDOUT_FILENO, "stdout.log"}, {STDERR_FILENO, "stderr.log"}}) {
+                int fd = open((logs / entry.second).c_str(),
+                              O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+                if (fd < 0)
+                    fail(error("create log"));
+                if (dup2(fd, entry.first) < 0)
+                    fail(error("redirect log"));
+                if (fd != entry.first)
+                    close(fd);
+            }
         }
         if (chdir(data.c_str()))
             fail(error("enter app data directory"));

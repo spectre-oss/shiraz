@@ -76,6 +76,24 @@ class MakeBrowserRuntimeTest(unittest.TestCase):
             self.assertFalse((dst / 'usr/lib/libgallium-25.2.8.so').exists())
             self.assertFalse((dst / 'usr/lib/swrast_dri.so').exists())
             self.assertFalse((dst / 'usr/share/shiraz/original.apk').exists())
+            self.assertEqual(
+                (dst / 'shiraz-browser-features').read_text(), 'FB=0\nAOT_MODE=0\nCONSOLE=0\n'
+            )
+
+    def test_browser_features_describe_the_staged_binaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'appdir'
+            dst = Path(tmp) / 'staged'
+            self._create_fake_appdir(src)
+            (src / 'shiraz-browser-features').write_text('stale flags')
+            (src / 'usr/lib/libshiraz-jni.so').write_bytes(b'\0SHIRAZ_PRESENT_FB\0')
+            (src / 'usr/bin/shiraz-app').write_bytes(
+                b'\0SHIRAZ_BROWSER_RUNTIME\0SHIRAZ_ART_INIT_HEAP_MB\0'
+            )
+            mbr.stage_tree(src, dst)
+            self.assertEqual(
+                (dst / 'shiraz-browser-features').read_text(), 'FB=1\nAOT_MODE=1\nCONSOLE=1\n'
+            )
 
     def test_main_builds_ext4_and_sha256(self) -> None:
         if not (shutil.which('mke2fs') or shutil.which('mkfs.ext4')):

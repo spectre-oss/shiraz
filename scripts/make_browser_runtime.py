@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Desktop-only runtime payloads not used by the browser software/headless unkernel runner.
 # Dropping libLLVM/libgallium/swrast/libpython shrinks the unpacked runtime by ~182 MiB.
 DROP_EXACT = {
+    'shiraz-browser-features',
     'usr/share/shiraz/original.apk',
     'usr/share/shiraz/launch.properties',
     'usr/share/shiraz/application.properties',
@@ -63,6 +64,27 @@ def should_drop(relative: str, *, keep_gpu: bool = False) -> bool:
         ):
             return True
     return False
+
+
+def write_browser_features(dest: Path) -> None:
+    """Scan once on the build host instead of grepping ELF files in every emulated boot."""
+    root = dest.resolve()
+
+    def binary(name: str) -> bytes:
+        path = (root / name).resolve()
+        if not path.is_relative_to(root):
+            raise RuntimeError(f'Browser runtime binary outside staged image: {name}')
+        return path.read_bytes() if path.is_file() else b''
+
+    launcher = binary('usr/bin/shiraz-app')
+    features = {
+        'FB': b'SHIRAZ_PRESENT_FB' in binary('usr/lib/libshiraz-jni.so'),
+        'AOT_MODE': b'SHIRAZ_ART_INIT_HEAP_MB' in launcher,
+        'CONSOLE': b'SHIRAZ_BROWSER_RUNTIME' in launcher,
+    }
+    with (root / 'shiraz-browser-features').open('x', encoding='ascii') as marker:
+        for key, enabled in features.items():
+            marker.write(f'{key}={int(enabled)}\n')
 
 
 def stage_tree(source: Path, dest: Path, *, keep_gpu: bool = False) -> int:
@@ -108,6 +130,7 @@ def stage_tree(source: Path, dest: Path, *, keep_gpu: bool = False) -> int:
     if missing:
         raise RuntimeError('Trimmed aarch64 runtime missing required files: ' + ', '.join(missing))
 
+    write_browser_features(dest)
     total_bytes = 0
     for entry in dest.rglob('*'):
         if entry.is_file() and not entry.is_symlink():

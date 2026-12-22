@@ -257,6 +257,11 @@ public class TextView extends View {
     private int imeOptions,imeActionId;private CharSequence imeActionLabel;private String privateImeOptions;private android.os.LocaleList imeHintLocales;private OnEditorActionListener editorActionListener;
     public interface OnEditorActionListener {boolean onEditorAction(TextView view,int actionId,android.view.KeyEvent event);}
     public int getInputType(){return inputType;}
+    /** Mutable spans, selection and editing can change independently of the view geometry. */
+    public final boolean shirazCanCacheLabel(){
+        return text instanceof String && !textSelectable && inputType==InputType.TYPE_NULL
+                && !(this instanceof EditText) && (hint==null || hint instanceof String);
+    }
     public void setRawInputType(int value){inputType=value;}
     public void setInputType(int value){
         int kind=value&InputType.TYPE_MASK_CLASS,variation=value&InputType.TYPE_MASK_VARIATION;

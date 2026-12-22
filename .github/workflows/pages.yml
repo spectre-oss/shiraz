@@ -47,11 +47,12 @@ jobs:
           SHIRAZ_RELEASES_REQUIRED: '1'
           GH_TOKEN: ${{ github.token }}
         run: npm --prefix landing run build
-      - name: Check downloads, store commands and storage on desktop and mobile
+      - name: Check downloads, store commands, storage and the browser runner
         working-directory: landing
         run: |
           ./node_modules/.bin/playwright install --with-deps chromium --only-shell
           ./node_modules/.bin/playwright test tests/guides.spec.js
+          ./node_modules/.bin/playwright test tests/site.spec.js -g 'browser APK runner'
       - name: Add latest published runtime with verified checksums
         env:
           GH_TOKEN: ${{ github.token }}

@@ -115,6 +115,9 @@ jobs:
             make build
             make android-tls-smoke
             make apk-fixture
+            if [ "$SHIRAZ_ARCH" = x86_64 ]; then
+              python3 scripts/build_macos_fixture.py --fixture browser
+            fi
             make appimage APK=build/apk-fixture/fixture.apk NAME=Shiraz-CI-Fixture AOT=0
             make flatpak APK=build/apk-fixture/fixture.apk NAME=Shiraz-CI-Fixture AOT=0
           '
@@ -132,7 +135,7 @@ jobs:
             if [ "$SHIRAZ_ARCH" = aarch64 ]; then
               export SHIRAZ_AAPT2=/usr/bin/aapt2
             fi
-            make ndk-build build/libEGL_shiraz.so.1 camera-frame-smoke camera-device-smoke
+            make ndk-build build/libEGL_shiraz.so.1 camera-frame-smoke capture-device-smoke
             export CARGO_TARGET_DIR="$PWD/build/standalone-musl"
             export PATH="$HOME/.cargo/bin:$PATH"
             export CARGO="$(rustup which cargo)"
@@ -258,6 +261,14 @@ jobs:
             '
           done
           (cd dist && sha256sum -c "$(basename "$deb").sha256")
+      - name: Supply a test APK to the browser check only
+        if: matrix.arch == 'x86_64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-tap-fixture
+          path: build/browser-apk/tap.apk
+          retention-days: 1
+          if-no-files-found: error
       - name: Upload run artifact
         uses: actions/upload-artifact@v7
         with:
@@ -333,6 +344,16 @@ jobs:
           '
       - name: Package both architectures for Pages and releases
         run: python3 scripts/package_browser_site.py
+      - uses: actions/download-artifact@v8
+        with:
+          name: browser-tap-fixture
+          path: build/browser-apk
+      - name: Launch and interact with the packaged ARM64 runtime in Chromium
+        timeout-minutes: 10
+        working-directory: landing
+        run: |
+          ./node_modules/.bin/playwright install --with-deps chromium --only-shell
+          node scripts/runner-smoke.mjs ../build/pages-site ../build/browser-apk/tap.apk
       - name: Verify the complete download set
         run: |
           zip="Shiraz-Browser-Builder-$(cat VERSION).zip"

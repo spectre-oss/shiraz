@@ -23,9 +23,13 @@
     disposeWarmVm,
     getIsolationCapabilities,
     inspectApkForBrowser,
+    localDiskWorkerSupported,
+    prepareKernel,
+    resolveCpuCount,
     keyboardEventToLiveCommands,
     startShirazBrowserSession
   } from '#lib/unkernel-runner.js';
+  import { exitMessage } from '#lib/runner-activity.js';
   import '../../styles.css';
 
   const base = resolve('/').replace(/\/$/, '');
@@ -121,18 +125,19 @@
   );
 
   let session = null;
+  let launchController = null;
+  let booting = null;
+  let stopping = Promise.resolve();
   let pipWindow = null;
   let publishedRuntimeReady = Promise.resolve();
   let activePointerId = null;
   let lastSentMove = null;
   let pendingMove = null;
-  let lastMoveSentAt = 0;
-  let pendingFrame = null;
-  let rafId = 0;
+  let moveRaf = 0;
   let activeRunId = 0;
   let bootTimerId = 0;
   let bootStartedAt = 0;
-  const MOVE_COALESCE_MS = 33;
+  let lastProgressAt = 0;
 
   function appendLog(chunk) {
     logText = (logText + chunk).slice(-32000);
@@ -162,10 +167,19 @@
 
   function startBootTimer() {
     stopBootTimer();
-    bootStartedAt = Date.now();
+    bootStartedAt = lastProgressAt = Date.now();
     bootElapsedSec = 0;
     bootTimerId = window.setInterval(() => {
-      bootElapsedSec = Math.max(0, Math.floor((Date.now() - bootStartedAt) / 1000));
+      const now = Date.now();
+      bootElapsedSec = Math.max(0, Math.floor((now - bootStartedAt) / 1000));
+      // The activity has its own first-frame timeout once spawned. Cover
+      // stalled inspection, kernel, mount and staging before it exists.
+      if (document.hidden) lastProgressAt = now;
+      if (!session && now - lastProgressAt >= 180000) {
+        const step = LOAD_STEPS.find(item => item.id === loadStep)?.label || 'Startup';
+        void stopSession(true, false);
+        showLaunchError(`${step} made no progress for 3 minutes. Check the connection and try again.`);
+      }
     }, 500);
   }
 
@@ -177,6 +191,7 @@
   }
 
   function updateLoadProgress(step, detail, percent) {
+    lastProgressAt = Date.now();
     if (step) loadStep = step;
     if (detail) loadDetail = detail;
     if (typeof percent === 'number' && Number.isFinite(percent)) {
@@ -184,24 +199,17 @@
     }
   }
 
-  function paintFrame() {
-    rafId = 0;
-    const frame = pendingFrame;
-    pendingFrame = null;
-    if (!frame || !canvasEl) return;
+  function paintFrame(frame) {
+    if (!canvasEl) return;
+    screenWidth = frame.width;
+    screenHeight = frame.height;
     if (canvasEl.width !== frame.width || canvasEl.height !== frame.height) {
       canvasEl.width = frame.width;
       canvasEl.height = frame.height;
-      screenWidth = frame.width;
-      screenHeight = frame.height;
     }
     const ctx = canvasEl.getContext('2d', { alpha: false });
     if (!ctx) return;
     ctx.putImageData(new ImageData(frame.data, frame.width, frame.height), 0, 0);
-  }
-
-  function queueFrame(frame) {
-    pendingFrame = frame;
     frameCount = frame.seq;
     if (phase === 'booting' || phase === 'inspecting') {
       phase = 'running';
@@ -209,17 +217,17 @@
       stopBootTimer();
       statusMessage = `${apkInfo?.label || apkInfo?.package || 'App'} is running locally in your browser.`;
     }
-    if (!rafId) rafId = requestAnimationFrame(paintFrame);
   }
 
   function drawGpuScanout(gpu) {
     if (!canvasEl || !gpu?.scanout) return false;
     const { width, height } = gpu.scanout;
-    if (width > 0 && height > 0 && (canvasEl.width !== width || canvasEl.height !== height)) {
+    if (!(width > 0 && height > 0)) return false;
+    screenWidth = width;
+    screenHeight = height;
+    if (canvasEl.width !== width || canvasEl.height !== height) {
       canvasEl.width = width;
       canvasEl.height = height;
-      screenWidth = width;
-      screenHeight = height;
     }
     const ctx = canvasEl.getContext('2d', { alpha: false });
     if (!ctx) return false;
@@ -238,7 +246,7 @@
 
   async function loadPublishedRuntime() {
     try {
-      const response = await fetch(`${base}/release.json`, { cache: 'no-store' });
+      const response = await fetch(`${base}/release.json`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (!response.ok) throw new Error('No published release manifest.');
       const data = await response.json();
       if (!/^\d+\.\d+\.\d+$/.test(data.version || '')) throw new Error('Invalid release manifest.');
@@ -265,7 +273,7 @@
           fallback: appImageFallback
         };
         runtimeBadge = `v${data.version} · aarch64 ${releaseManifest.format.toUpperCase()}`;
-        runtimeDetail = `${formatSize(releaseManifest.size)} lazy-streamed over HTTP Range requests and cached locally by block.`;
+        runtimeDetail = `${formatSize(releaseManifest.size)} total. Your browser streams and caches the parts it needs.`;
         return;
       }
       if (appImageFallback) {
@@ -305,8 +313,11 @@
 
   function handleApkSelected(file) {
     if (!file) return;
+    if (clearingData) return;
     apkFile = file;
     apkInfo = null;
+    appIconUrl = '';
+    appPwaMeta = null;
     errorMessage = '';
     installHint = '';
     statusMessage = `Loading ${file.name} (${formatSize(file.size)})…`;
@@ -341,28 +352,59 @@
       handleApkSelected(file);
     } else {
       errorMessage = 'Please drop an Android .apk file.';
-      phase = 'error';
+      if (!session && !launchController) phase = 'error';
     }
   }
 
-  async function stopSession(quiet = false, keepWarm = fastBootMode !== 'cold') {
-    activeRunId += 1;
+  function stopSession(quiet = false, keepWarm = fastBootMode !== 'cold') {
+    const stopId = ++activeRunId;
+    launchController?.abort();
+    launchController = null;
     stopBootTimer();
     const current = session;
+    const starting = booting;
+    booting = null;
     session = null;
-    activePointerId = null;
-    if (current) {
-      await current.stop({ keepWarm });
-    }
+    activePointerId = pendingMove = lastSentMove = null;
+    cancelAnimationFrame(moveRaf);
+    moveRaf = 0;
+    frameCount = 0;
     if (!quiet) {
       phase = 'stopped';
       loadStep = 'idle';
       loadPercent = 0;
       loadDetail = '';
-      statusMessage = keepWarm
-        ? 'Session stopped (Linux VM kept warm for instant relaunch). Drop another APK or click Run APK.'
-        : 'Session stopped. Drop another APK or click Run APK to start again.';
+      errorMessage = '';
+      statusMessage = 'Stopping the app…';
     }
+
+    // A replacement may arrive during inspection, VM startup or a previous
+    // Stop. Finish tearing down that owner before another launch mounts /data.
+    stopping = stopping.then(async () => {
+      const owner = current || await starting?.catch(() => null);
+      if (owner) return owner.stop({ keepWarm: keepWarm && !!current });
+      if (!keepWarm) await disposeWarmVm();
+      return false;
+    }).then(kept => {
+      if (!quiet && stopId === activeRunId) {
+        statusMessage = kept ? 'Session stopped. The runtime is ready for a quick restart.' : 'Session stopped.';
+      }
+    }).catch(error => {
+      if (stopId === activeRunId) {
+        phase = 'error';
+        errorMessage = error.message || 'The runtime could not stop cleanly.';
+      }
+    });
+    return stopping;
+  }
+
+  function showLaunchError(message) {
+    stopBootTimer();
+    phase = 'error';
+    loadStep = 'idle';
+    errorMessage = message;
+    statusMessage = 'Launch did not complete.';
+    appendLog(`\n[error] ${message}\n`);
   }
 
   async function launchApk() {
@@ -377,14 +419,27 @@
       return;
     }
 
-    await stopSession(true);
-    const runId = ++activeRunId;
+    if (!isMinimalWindow && phoneHostEl) {
+      const rect = phoneHostEl.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight) {
+        phoneHostEl.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    }
+    const previous = stopSession(true);
+    const runId = activeRunId;
+    const file = apkFile;
+    const controller = new AbortController();
+    const { signal } = controller;
+    launchController = controller;
     errorMessage = '';
     logText = '';
-    frameCount = 0;
     loadPercent = 0;
     loadStep = 'inspect';
-    loadDetail = 'Inspecting Android manifest and native ABIs in Go WebAssembly…';
+    phase = 'inspecting';
+    startBootTimer();
+    statusMessage = 'Reading the APK on this device…';
+    updateLoadProgress('inspect', statusMessage, 6);
+    runtimeTelemetry = null;
 
     const targetW = orientation === 'landscape' ? 640 : 360;
     const targetH = orientation === 'landscape' ? 360 : 640;
@@ -392,53 +447,77 @@
     screenHeight = targetH;
 
     try {
-      await publishedRuntimeReady;
-      if (runId !== activeRunId) return;
-      phase = 'inspecting';
-      startBootTimer();
-      updateLoadProgress('inspect', 'Inspecting Android manifest and arm64-v8a libraries…', 10);
-      statusMessage = 'Inspecting APK manifest and native ABIs locally in WebAssembly…';
-      const apkBytes = new Uint8Array(await apkFile.arrayBuffer());
-      const prepared = await inspectApkForBrowser(base, apkBytes, runtimeVersion);
-      if (runId !== activeRunId) return;
+      // Reject oversized selections before the inspector allocates the
+      // archive buffer. The Go manifest reader also bounds expanded data.
+      if (file.size > 768 * 1024 * 1024) throw new Error('The browser runner accepts APKs up to 768 MiB.');
+      const [header] = await Promise.all([file.slice(0, 4).arrayBuffer(), previous]);
+      signal.throwIfAborted();
+      const zip = new Uint8Array(header);
+      if (zip.length < 4 || zip[0] !== 80 || zip[1] !== 75) {
+        throw new Error('Select a valid Android APK (ZIP archive).');
+      }
+
+      // Overlap kernel download and compilation with the local manifest
+      // inspection. Selecting a file is the first point we fetch the VM.
+      const useWorker = !localRuntimeFile || /\.appimage$/i.test(localRuntimeFile.name) || await localDiskWorkerSupported();
+      signal.throwIfAborted();
+      const cpuTotal = resolveCpuCount(cpuCount, useWorker);
+      const kernel = prepareKernel(base, cpuTotal, signal, progress => {
+        if (runId !== activeRunId || !progress.total || phase !== 'booting') return;
+        const percent = Math.min(100, Math.round(100 * progress.loaded / progress.total));
+        updateLoadProgress('kernel', `Loading the browser kernel (${percent}%)…`, 24 + Math.round(percent * 0.24));
+      });
+      if (!localRuntimeFile) await publishedRuntimeReady;
+      signal.throwIfAborted();
+      const runtimeSource = resolveRuntimeSource();
+      updateLoadProgress('inspect', 'Checking the manifest and Android libraries…', 10);
+      statusMessage = 'Inspecting the APK locally in WebAssembly…';
+      const { prepared, apkBytes } = await inspectApkForBrowser(base, file, runtimeVersion, signal);
+      signal.throwIfAborted();
       apkInfo = prepared;
-      const pwaMeta = await publishPerAppPwa({
-        base,
-        pkg: prepared.package,
-        label: prepared.label || prepared.package,
-        iconBase64: prepared.icon_base64 || '',
-        iconMime: prepared.icon_mime || ''
-      });
-      if (runId !== activeRunId) return;
-      if (deferredInstallPrompt && installPromptSlug !== pwaMeta.slug) {
-        deferredInstallPrompt = null;
-        installPromptSlug = '';
+      if (persistData) {
+        const pwaMeta = await publishPerAppPwa({
+          base,
+          pkg: prepared.package,
+          label: prepared.label || prepared.package,
+          iconBase64: prepared.icon_base64 || '',
+          iconMime: prepared.icon_mime || ''
+        });
+        if (runId !== activeRunId) return;
+        if (deferredInstallPrompt && installPromptSlug !== pwaMeta.slug) {
+          deferredInstallPrompt = null;
+          installPromptSlug = '';
+        }
+        appPwaMeta = pwaMeta;
+        appIconUrl = pwaMeta.iconDataUrl;
+        syncPipIdentity(pwaMeta.pwaName, pwaMeta.iconDataUrl);
+        if (isStandalone && new URLSearchParams(window.location.search).get('app') !== pwaMeta.slug) {
+          window.history.replaceState(null, '', pwaMeta.standaloneUrl);
+        }
+        // Persist APK locally in IndexedDB so an installed per-app PWA launches directly.
+        void saveAppApkRecord({
+          pkg: prepared.package,
+          label: prepared.label || prepared.package,
+          fileName: file.name || `${pwaMeta.slug}.apk`,
+          iconDataUrl: pwaMeta.iconDataUrl,
+          bytes: file
+        });
+      } else {
+        appPwaMeta = null;
+        appIconUrl = '';
       }
-      appPwaMeta = pwaMeta;
-      appIconUrl = pwaMeta.iconDataUrl;
-      syncPipIdentity(pwaMeta.pwaName, pwaMeta.iconDataUrl);
-      if (isStandalone && new URLSearchParams(window.location.search).get('app') !== pwaMeta.slug) {
-        window.history.replaceState(null, '', pwaMeta.standaloneUrl);
-      }
-      // Persist APK locally in IndexedDB so an installed per-app PWA launches directly.
-      void saveAppApkRecord({
-        pkg: prepared.package,
-        label: prepared.label || prepared.package,
-        fileName: apkFile?.name || `${pwaMeta.slug}.apk`,
-        iconDataUrl: pwaMeta.iconDataUrl,
-        bytes: apkBytes
-      });
       updateLoadProgress('inspect', `Verified ${prepared.label || prepared.package}`, 18);
       appendLog(
         `[shiraz] package=${prepared.package} activity=${prepared.activity} native=${prepared.native} (${prepared.native_libs.length} arm64-v8a libs)\n`
       );
 
-      const runtimeSource = resolveRuntimeSource();
       phase = 'booting';
       runtimeTelemetry = null;
       const startWithSource = source =>
         startShirazBrowserSession({
           base,
+          kernel,
+          signal,
           runtimeSource: source,
           apkBytes,
           prepared,
@@ -451,7 +530,7 @@
           enableSnapshot: fastBootMode === 'snapshot',
           precompileApk,
           enableGpu,
-          enableAudio: !muted,
+          enableAudio: true,
           onStage: msg => {
             if (runId === activeRunId && phase === 'booting') statusMessage = msg;
           },
@@ -460,7 +539,7 @@
             updateLoadProgress(progress.step, progress.detail, progress.percent);
           },
           onFrame: frame => {
-            if (runId === activeRunId) queueFrame(frame);
+            if (runId === activeRunId) paintFrame(frame);
           },
           onGpuDraw: gpu => (runId === activeRunId ? drawGpuScanout(gpu) : false),
           onRuntimeInfo: info => {
@@ -471,11 +550,10 @@
           },
           onExit: info => {
             if (runId !== activeRunId) return;
-            stopBootTimer();
-            session = null;
-            if (info.code && info.code !== 0) {
+            void stopSession(true, false);
+            errorMessage = exitMessage(info);
+            if (errorMessage) {
               phase = 'error';
-              errorMessage = `The app exited with code ${info.code}. Open Runtime console to see the ART output.`;
               logsOpen = true;
             } else {
               phase = 'stopped';
@@ -486,34 +564,32 @@
 
       let started;
       try {
-        started = await startWithSource(runtimeSource);
+        booting = startWithSource(runtimeSource);
+        started = await booting;
       } catch (err) {
         if (err?.code === 'EROFS_LZ4_UNSUPPORTED' && runtimeSource.fallback && runId === activeRunId) {
           appendLog(
             '[shiraz] Published EROFS uses LZ4 compression (unsupported in unkernel); falling back to verified aarch64 AppImage base…\n'
           );
           updateLoadProgress('kernel', 'Switching to verified aarch64 AppImage fallback…', 20);
-          started = await startWithSource(runtimeSource.fallback);
+          booting = startWithSource(runtimeSource.fallback);
+          started = await booting;
         } else {
           throw err;
         }
       }
 
-      if (runId !== activeRunId) {
-        await started.stop();
-        return;
-      }
+      if (runId !== activeRunId) return;
+      booting = null;
       session = started;
       session.setMuted(muted);
       session.resumeAudio();
     } catch (error) {
       if (runId !== activeRunId) return;
-      stopBootTimer();
-      phase = 'error';
-      loadStep = 'idle';
-      errorMessage = error?.message || String(error);
-      statusMessage = 'Launch did not complete.';
-      appendLog(`\n[error] ${errorMessage}\n`);
+      controller.abort();
+      launchController = null;
+      booting = null;
+      showLaunchError(error?.message || String(error));
     }
   }
 
@@ -527,7 +603,7 @@
   }
 
   function onCanvasPointerDown(event) {
-    if (!session || frameCount === 0 || event.button !== 0) return;
+    if (!session || frameCount === 0 || event.button !== 0 || activePointerId !== null) return;
     session.resumeAudio();
     canvasEl?.focus({ preventScroll: true });
     const pt = mapCanvasCoords(event);
@@ -535,50 +611,65 @@
     activePointerId = event.pointerId;
     lastSentMove = pt;
     pendingMove = null;
-    lastMoveSentAt = performance.now();
     canvasEl?.setPointerCapture?.(event.pointerId);
     session.sendCommand(`down ${pt.x} ${pt.y}`);
   }
 
+  function flushMove() {
+    moveRaf = 0;
+    if (!session || activePointerId === null || !pendingMove) return;
+    const pt = pendingMove;
+    pendingMove = null;
+    if (lastSentMove?.x === pt.x && lastSentMove.y === pt.y) return;
+    lastSentMove = pt;
+    session.sendCommand(`move ${pt.x} ${pt.y}`);
+  }
+
   function onCanvasPointerMove(event) {
     if (!session || frameCount === 0 || activePointerId !== event.pointerId) return;
-    const pt = mapCanvasCoords(event);
-    if (!pt) return;
-    if (lastSentMove && pt.x === lastSentMove.x && pt.y === lastSentMove.y) return;
-    const now = performance.now();
-    if (now - lastMoveSentAt < MOVE_COALESCE_MS) {
-      pendingMove = pt;
-      return;
-    }
-    pendingMove = null;
-    lastSentMove = pt;
-    lastMoveSentAt = now;
-    session.sendCommand(`move ${pt.x} ${pt.y}`);
+    pendingMove = mapCanvasCoords(event);
+    if (!moveRaf) moveRaf = requestAnimationFrame(flushMove);
   }
 
   function onCanvasPointerUp(event) {
     if (!session || activePointerId !== event.pointerId) return;
-    activePointerId = null;
-    const pt = mapCanvasCoords(event);
-    if (
-      pendingMove &&
-      (!lastSentMove || pendingMove.x !== lastSentMove.x || pendingMove.y !== lastSentMove.y) &&
-      (!pt || pendingMove.x !== pt.x || pendingMove.y !== pt.y)
-    ) {
-      session.sendCommand(`move ${pendingMove.x} ${pendingMove.y}`);
-    }
-    pendingMove = null;
-    lastSentMove = null;
+    cancelAnimationFrame(moveRaf);
+    const pt = mapCanvasCoords(event) || pendingMove || lastSentMove;
+    if (pendingMove?.x === pt?.x && pendingMove?.y === pt?.y) pendingMove = null;
+    flushMove();
+    activePointerId = pendingMove = lastSentMove = null;
     if (pt) session.sendCommand(`up ${pt.x} ${pt.y}`);
   }
 
+  // This surface can move to another document. Bind directly on the
+  // elements so their events never depend on the original document root.
+  function canvasInput(node) {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    node.addEventListener('pointerdown', onCanvasPointerDown, options);
+    node.addEventListener('pointermove', onCanvasPointerMove, options);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      node.addEventListener(type, onCanvasPointerUp, options);
+    }
+    node.addEventListener('wheel', onCanvasWheel, { ...options, passive: false });
+    node.addEventListener('keydown', event => onCanvasKey(event, true), options);
+    node.addEventListener('keyup', event => onCanvasKey(event, false), options);
+    return { destroy: () => controller.abort() };
+  }
+
+  function windowButton(node, handler) {
+    node.addEventListener('click', handler);
+    return { destroy: () => node.removeEventListener('click', handler) };
+  }
+
   function onCanvasWheel(event) {
-    if (!session || frameCount === 0) return;
+    if (!session || frameCount === 0 || event.ctrlKey) return;
     const pt = mapCanvasCoords(event);
     if (!pt) return;
     event.preventDefault();
-    const dx = Math.max(-12, Math.min(12, -event.deltaX / 40));
-    const dy = Math.max(-12, Math.min(12, -event.deltaY / 40));
+    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? screenHeight : 1;
+    const dx = Math.max(-12, Math.min(12, -event.deltaX * units / 40));
+    const dy = Math.max(-12, Math.min(12, -event.deltaY * units / 40));
     session.sendCommand(`wheel ${pt.x} ${pt.y} ${dx.toFixed(2)} ${dy.toFixed(2)}`);
   }
 
@@ -620,6 +711,7 @@
   }
 
   function toggleRotate() {
+    if (phase === 'booting' || phase === 'inspecting' || activePointerId !== null) return;
     orientation = orientation === 'portrait' ? 'landscape' : 'portrait';
     const nextW = orientation === 'landscape' ? 640 : 360;
     const nextH = orientation === 'landscape' ? 360 : 640;
@@ -679,13 +771,13 @@
     }
   }
 
-  function openStandalonePopup(appSlug = '') {
+  function openInstallPopup(appSlug) {
     const w = Math.max(384, screenWidth + 24);
     const h = Math.max(690, screenHeight + 54);
-    const query = appSlug ? `?standalone=1&app=${encodeURIComponent(appSlug)}` : '?standalone=1';
+    const query = `?standalone=1&install=1&app=${encodeURIComponent(appSlug)}`;
     const popup = window.open(
       `${base}/run/${query}`,
-      appSlug ? `shiraz-app-${appSlug}` : 'shiraz-browser-runner',
+      `shiraz-install-${appSlug}`,
       `popup=yes,width=${w},height=${h},resizable=yes`
     );
     if (!popup) {
@@ -701,35 +793,36 @@
       dockBack();
       return;
     }
-    // Prefer Document Picture-in-Picture when available: moves the live app canvas
-    // into a clean black floating always-on-top window without restarting unkernel.
-    const canPip =
-      typeof window !== 'undefined' &&
-      'documentPictureInPicture' in window &&
-      typeof window.documentPictureInPicture?.requestWindow === 'function' &&
-      phoneFrameEl;
-    if (canPip) {
-      try {
-        const width = Math.min(Math.max(screenWidth + 24, 384), 760);
-        const height = Math.min(Math.max(screenHeight + 54, 520), 860);
-        const pip = await window.documentPictureInPicture.requestWindow({ width, height });
-        pip.document.title = minimalAppTitle;
-        pip.document.documentElement.classList.add('is-pip-window');
-        pip.document.documentElement.style.background = '#000';
-        pip.document.body.style.background = '#000';
-        copyDocumentStyles(pip.document);
-        pip.document.body.classList.add('pip-body');
-        pip.document.body.append(phoneFrameEl);
-        pipWindow = pip;
-        poppedOut = true;
-        syncPipIdentity(minimalAppTitle, appIconUrl);
-        pip.addEventListener('pagehide', dockBack, { once: true });
-        return;
-      } catch {
-        // Fall through to standard standalone popup window.
-      }
+    // Move the same surface in both cases. Launching another runner would
+    // lose transient app state and compete for the same IndexedDB disk.
+    const width = Math.min(Math.max(screenWidth + 24, 384), 760);
+    const height = Math.min(Math.max(screenHeight + 54, 520), 860);
+    let pip;
+    try {
+      pip = await window.documentPictureInPicture?.requestWindow({ width, height });
+    } catch {
+      // A regular same-origin window also works without Document PiP.
     }
-    openStandalonePopup(appPwaMeta?.slug || '');
+    pip ||= window.open('', '_blank', `popup=yes,width=${width},height=${height},resizable=yes`);
+    if (!pip) {
+      statusMessage = 'Allow pop-ups in your browser to open the app in a separate window.';
+      return;
+    }
+    if (!phoneFrameEl || poppedOut) {
+      pip.close();
+      return;
+    }
+    pip.document.title = minimalAppTitle;
+    pip.document.documentElement.classList.add('is-pip-window');
+    pip.document.documentElement.style.background = '#000';
+    pip.document.body.style.background = '#000';
+    copyDocumentStyles(pip.document);
+    pip.document.body.classList.add('pip-body');
+    pip.document.body.append(phoneFrameEl);
+    pipWindow = pip;
+    poppedOut = true;
+    syncPipIdentity(minimalAppTitle, appIconUrl);
+    pip.addEventListener('pagehide', dockBack, { once: true });
   }
 
   async function installWebApp() {
@@ -737,13 +830,13 @@
     // In Document PiP, Chromium does not show an omnibox install icon and may not
     // have re-fired beforeinstallprompt for the newly loaded per-APK manifest yet.
     if (poppedOut && appPwaMeta?.slug && !deferredInstallPrompt) {
-      openStandalonePopup(appPwaMeta.slug);
+      openInstallPopup(appPwaMeta.slug);
       installHint = 'Use Install in the opened app window';
       return;
     }
     if (!deferredInstallPrompt) {
       if (appPwaMeta?.slug && !isStandalone) {
-        openStandalonePopup(appPwaMeta.slug);
+        openInstallPopup(appPwaMeta.slug);
       } else {
         installHint = 'Use your browser menu → Install app';
       }
@@ -760,7 +853,7 @@
       }
     } catch {
       if (appPwaMeta?.slug) {
-        openStandalonePopup(appPwaMeta.slug);
+        openInstallPopup(appPwaMeta.slug);
       }
     } finally {
       installBusy = false;
@@ -774,6 +867,8 @@
       await clearPersistentStorage();
       await clearSavedAppPwas();
       runtimeTelemetry = null;
+      apkFile = apkInfo = null;
+      errorMessage = '';
       appPwaMeta = null;
       appIconUrl = '';
       statusMessage = 'Cleared IndexedDB app storage, saved PWAs, OPFS warm snapshots, and cached runtime blocks.';
@@ -811,7 +906,7 @@
     if (requestedApp) {
       loadAppApkRecord(requestedApp)
         .then(record => {
-          if (!record?.bytes) return;
+          if (!record?.bytes || apkFile || activeRunId !== 0) return;
           const pwaName = formatAppPwaName(record.label, record.pkg);
           appPwaMeta = {
             slug: record.slug,
@@ -826,6 +921,10 @@
             iconDataUrl: record.iconDataUrl || '',
             themeColor: '#000000'
           });
+          if (searchParams.get('install') === '1') {
+            installHint = 'Use your browser’s Install option to add this app.';
+            return;
+          }
           const restoredFile = new File([record.bytes], record.fileName || `${record.slug}.apk`, {
             type: 'application/vnd.android.package-archive'
           });
@@ -894,7 +993,7 @@
       });
 
     return () => {
-      if (rafId) cancelAnimationFrame(rafId);
+      cancelAnimationFrame(moveRaf);
       stopBootTimer();
       dockBack();
       document.documentElement.classList.remove('is-standalone-app');
@@ -905,7 +1004,7 @@
       window.removeEventListener('appinstalled', onAppInstalled);
       navigator.serviceWorker?.removeEventListener?.('controllerchange', onSwController);
       stopIcons();
-      stopSession(true, false).then(() => disposeWarmVm());
+      void stopSession(true, false);
     };
   });
 </script>
@@ -962,12 +1061,11 @@
     </nav>
 
     <section class="runner-hero" aria-labelledby="runner-title">
-      <p class="eyebrow">Experimental · 100% client-side · Zero backend · Zero telemetry</p>
-      <h1 id="runner-title">Run an APK.<br /><span>Right in this tab.</span></h1>
+      <h1 id="runner-title">Run an APK. <span>Right in this tab.</span></h1>
       <p class="runner-intro">
-        Drop a supported Android™ APK below. Shiraz inspects it in Go WebAssembly and executes it on standalone ARM64 ART
-        inside <a class="inline-accent" href="https://github.com/pithings/unkernel">unkernel</a> — a real Linux 7.3 kernel
-        compiled to WebAssembly. Your APK never leaves your device, with zero tracking or telemetry.
+        Choose a trusted APK or drop it on the phone. The app runs on your device.
+        The first launch downloads the runtime and can take a while.
+        For faster starts on Linux, <a class="inline-accent" href={resolve('/releases/')}>get the standalone CLI</a>.
       </p>
     </section>
   {/if}
@@ -990,7 +1088,7 @@
           bind:this={phoneFrameEl}
           class="phone-frame"
           class:is-minimal={isMinimalWindow}
-          class:is-landscape={orientation === 'landscape'}
+          class:is-landscape={screenWidth > screenHeight}
           class:is-dragging={dragging}
           style="--screen-w: {screenWidth}; --screen-h: {screenHeight}; --screen-ratio: {screenWidth / screenHeight};"
           role="region"
@@ -1060,17 +1158,11 @@
               bind:this={canvasEl}
               class="phone-canvas"
               class:is-visible={frameCount > 0}
-              width={screenWidth}
-              height={screenHeight}
+              width="360"
+              height="640"
               tabindex="0"
               aria-label="Interactive Android application canvas. Click or drag to interact; focus and type for keyboard input."
-              onpointerdown={onCanvasPointerDown}
-              onpointermove={onCanvasPointerMove}
-              onpointerup={onCanvasPointerUp}
-              onpointercancel={onCanvasPointerUp}
-              onwheel={onCanvasWheel}
-              onkeydown={event => onCanvasKey(event, true)}
-              onkeyup={event => onCanvasKey(event, false)}
+              use:canvasInput
             ></canvas>
 
             {#if frameCount === 0}
@@ -1133,17 +1225,19 @@
                 </div>
               {:else}
                 <div class="phone-placeholder">
-                  {#if isMinimalWindow && errorMessage}
+                  {#if errorMessage}
                     <p class="placeholder-error" role="alert">{errorMessage}</p>
                   {/if}
-                  <p class="placeholder-title">Drop an <code>.apk</code> here</p>
-                  <p class="placeholder-sub">
-                    Pure Java/Kotlin and <code>arm64-v8a</code> native APKs run locally inside WebAssembly Linux.
-                  </p>
+                  {#if !errorMessage}
+                    <p class="placeholder-title">{phase === 'stopped' ? 'App stopped' : installHint || 'Drop an .apk here'}</p>
+                    <p class="placeholder-sub">
+                      Experimental support for pure DEX and <code>arm64-v8a</code> apps. Your APK stays on this device.
+                    </p>
+                  {/if}
                   <button
                     type="button"
                     class="button secondary placeholder-pick"
-                    onclick={pickApkFile}
+                    use:windowButton={pickApkFile}
                   >
                     Choose an APK file
                   </button>
@@ -1158,7 +1252,7 @@
                 <button
                   type="button"
                   class="minimal-nav-btn"
-                  onclick={sendBack}
+                  use:windowButton={sendBack}
                   disabled={phase !== 'running'}
                   aria-label="Back"
                   title="Back"
@@ -1170,7 +1264,7 @@
                 <button
                   type="button"
                   class="minimal-nav-btn"
-                  onclick={sendForward}
+                  use:windowButton={sendForward}
                   disabled={phase !== 'running'}
                   aria-label="Forward"
                   title="Forward"
@@ -1203,7 +1297,7 @@
                   <button
                     type="button"
                     class="minimal-install-btn"
-                    onclick={installWebApp}
+                    use:windowButton={installWebApp}
                     disabled={installBusy}
                     aria-label={`Install ${minimalAppTitle}`}
                     title={`Install ${minimalAppTitle}`}
@@ -1215,7 +1309,7 @@
                   <button
                     type="button"
                     class="minimal-nav-btn"
-                    onclick={dockBack}
+                    use:windowButton={dockBack}
                     aria-label="Dock back into page"
                     title="Dock back"
                   >
@@ -1231,7 +1325,7 @@
               <button type="button" class="control-btn" onclick={sendBack} disabled={phase !== 'running'}>
                 Back
               </button>
-              <button type="button" class="control-btn" onclick={toggleRotate}>
+              <button type="button" class="control-btn" onclick={toggleRotate} disabled={phase === 'booting' || phase === 'inspecting'}>
                 Rotate
               </button>
               <button type="button" class="control-btn" onclick={toggleMute} aria-pressed={muted}>
@@ -1309,8 +1403,22 @@
       }}
       aria-busy={phase === 'inspecting' || phase === 'booting'}
     >
-      <fieldset disabled={phase === 'inspecting' || phase === 'booting'}>
+      <fieldset disabled={phase === 'inspecting' || phase === 'booting' || clearingData}>
         <legend class="visually-hidden">Browser APK runner configuration</legend>
+
+        <label class="runner-file" for="runner-apk">
+          <span class="runner-file-action">{apkFile ? 'Change APK' : 'Choose APK'}</span>
+          <span class="runner-file-name">
+            {apkFile ? `${apkFile.name} · ${formatSize(apkFile.size)}` : 'Android™ APK from this device'}
+          </span>
+          <input
+            id="runner-apk"
+            bind:this={apkInput}
+            type="file"
+            accept=".apk"
+            onchange={onApkInputChange}
+          />
+        </label>
 
         <div class="builder-base">
           <strong>{localRuntimeFile ? `Local: ${localRuntimeFile.name}` : runtimeBadge}</strong>
@@ -1322,7 +1430,7 @@
               </span>
             {:else}
               <span class="runner-chip" data-active="false">1 CPU</span>
-              {#if swReadyForReload}
+              {#if swReadyForReload && phase !== 'running' && phase !== 'booting' && phase !== 'inspecting'}
                 <button
                   type="button"
                   class="runner-chip-btn"
@@ -1352,15 +1460,6 @@
           </div>
         </div>
 
-        <label for="runner-apk">Android™ APK</label>
-        <input
-          id="runner-apk"
-          bind:this={apkInput}
-          type="file"
-          accept=".apk"
-          onchange={onApkInputChange}
-        />
-
         {#if apkInfo}
           <dl class="apk-summary">
             <div>
@@ -1388,7 +1487,7 @@
           <div>
             <label for="runner-art-mode">ART execution</label>
             <select id="runner-art-mode" bind:value={artMode}>
-              <option value="auto">Auto (boot.art AOT)</option>
+              <option value="auto">Auto with crash recovery</option>
               <option value="aot">Boot AOT (hybrid)</option>
               <option value="interpreter">Interpreter</option>
               <option value="jit">ART JIT (exp.)</option>
@@ -1426,7 +1525,7 @@
 
         <label class="builder-checkbox" for="runner-persist">
           <input id="runner-persist" type="checkbox" bind:checked={persistData} />
-          <span>Persist app data locally in IndexedDB</span>
+          <span>Keep this APK and its app data in this browser (IndexedDB)</span>
         </label>
 
         <details class="runner-override">

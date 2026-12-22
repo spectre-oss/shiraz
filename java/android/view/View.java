@@ -219,8 +219,8 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
     protected void onDetachedFromWindow(){}
     final boolean shirazIsDetaching(){return detaching||detachTreeInProgress;}
     private void notifyAttachment(boolean attached){
-        if(!attached && windowObserver!=null && windowObserver.mapButtons!=null)
-            windowObserver.mapButtons.forget(this);
+        if(!attached && windowObserver!=null && windowObserver.controlLayers!=null)
+            windowObserver.controlLayers.forget(this);
         java.util.ArrayList<OnAttachStateChangeListener> listeners=attachListeners==null?null:new java.util.ArrayList<OnAttachStateChangeListener>(attachListeners);
         long generation=attachmentGeneration;
         if(attached){flushPendingActions();onAttachedToWindow();refreshDrawableState();if(windowObserver!=null)onWindowVisibilityChanged(getWindowVisibility());if(stateListAnimator!=null){stateListAnimator.setTarget(this);stateListAnimator.setState(getDrawableState());}}else{stopNestedScroll();shiraz.runtime.TooltipOverlay.cancel(this);cancelLongPress();if(animation!=null)clearAnimation();cancelFrameInvalidation();if(stateListAnimator!=null)stateListAnimator.setTarget(null);onDetachedFromWindow();}
@@ -421,7 +421,18 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
     // Visibility affects hit testing, but the listener still needs the eventual UP or CANCEL.
     final boolean shirazKeepsTouchOnHide() { return touchListener != null && parent != null; }
     public void setOnClickListener(OnClickListener listener) { clickListener = listener; if (listener != null) setClickable(true); }
-    public void setClickable(boolean value) { clickable = value; if (!value) { tracking = false; pressedKey = -1; keyState.reset(); setPressed(false); if (!isFocusable()) clearFocus(); } }
+    public void setClickable(boolean value) {
+        clickable = value;
+        if (!value) {
+            if (windowObserver != null && windowObserver.controlLayers != null)
+                windowObserver.controlLayers.forget(this);
+            tracking = false;
+            pressedKey = -1;
+            keyState.reset();
+            setPressed(false);
+            if (!isFocusable()) clearFocus();
+        }
+    }
     public boolean isClickable() { return clickable; }
     public void setEnabled(boolean value) { enabled = value; if (!value) { tracking = false; clearFocus(); } refreshDrawableState(); invalidate(); }
     public boolean isEnabled() { return enabled; }
@@ -1209,9 +1220,9 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
                 canvas.saveLayer(new android.graphics.RectF(0,0,getWidth(),getHeight()),composite);
             }else if(drawAlpha!=1)canvas.saveLayerAlpha((android.graphics.RectF)null,Math.round(drawAlpha*255));
             String name=getClass().getName();
-            if(windowObserver!=null && MapButtonLayers.handles(name,getClass())){
-                if(windowObserver.mapButtons==null)windowObserver.mapButtons=new MapButtonLayers();
-                if(windowObserver.mapButtons.draw(this,canvas,drawAlpha==1 && layerType==LAYER_TYPE_NONE
+            if(windowObserver!=null && ControlLayers.handles(name,this)){
+                if(windowObserver.controlLayers==null)windowObserver.controlLayers=new ControlLayers();
+                if(windowObserver.controlLayers.draw(this,canvas,drawAlpha==1 && layerType==LAYER_TYPE_NONE
                         && animation==null && !drawingDisappearing && !willNotCacheDrawing))return;
             }
             if(name.equals("androidx.emoji2.emojipicker.EmojiView")){

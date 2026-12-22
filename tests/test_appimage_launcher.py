@@ -344,9 +344,12 @@ int main(void) {
         self.assertIn('Runtime base AOT: yes', diag.stdout)
         self.assertIn('Java initial heap MiB: 96', diag.stdout)
         shutil.copy2('/usr/bin/echo', self.app / 'usr/art/bin/dalvikvm')
+        # A stray browser environment variable cannot switch a desktop launch.
+        self.env['SHIRAZ_BROWSER_RUNTIME'] = '1'
         result = self.run_launcher('--frames', '1')
         self.assertEqual(result.returncode, 0, result.stderr)
         tokens = next(self.state.rglob('stdout.log')).read_text().split()
+        self.assertNotIn('-Xcompiler:none', tokens)
         self.assertIn('-Xms96m', tokens)
         self.assertIn('-Xmx384m', tokens)
         self.assertIn('-Xusejit:false', tokens)
@@ -354,6 +357,15 @@ int main(void) {
         self.assertTrue(any(tok.startswith('-Ximage:') for tok in tokens))
         self.assertTrue(any(tok.startswith('-Xbootclasspath-locations:') for tok in tokens))
         self.assertNotIn('-Xno-dex-file-fallback', tokens)
+        # A browser launch should not fork dex2oat or hide its output in a guest file.
+        self.env.update(SHIRAZ_BROWSER_RUNTIME='1', SHIRAZ_ART_MODE='interpreter')
+        result = self.run_launcher('--no-sandbox', '--frames', '1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Browser runtime console', result.stderr)
+        self.assertIn('-Xcompiler:none', result.stdout.split())
+        self.assertIn('-Xint', result.stdout.split())
+        self.assertIn('-Ximage:', result.stdout)
+        self.assertEqual(len(list(self.state.rglob('stdout.log'))), 1)
         # Initial heap above heap cap must fail cleanly before data creation.
         self.env['SHIRAZ_ART_INIT_HEAP_MB'] = '400'
         self.assertNotEqual(self.run_launcher('--diagnose').returncode, 0)

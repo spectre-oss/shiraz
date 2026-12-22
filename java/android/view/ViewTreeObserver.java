@@ -11,7 +11,7 @@ public final class ViewTreeObserver {
  int windowX,windowY;
  int windowVisibility=View.VISIBLE;
  long drawingTime;
- MapButtonLayers mapButtons;
+ ControlLayers controlLayers;
  public void shirazSetWindowOrigin(int x,int y){check();windowX=x;windowY=y;}
     public interface OnWindowAttachListener {void onWindowAttached();void onWindowDetached();}
     public interface OnWindowFocusChangeListener {void onWindowFocusChanged(boolean hasFocus);}

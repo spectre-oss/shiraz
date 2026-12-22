@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "check": "node --test scripts/releases.test.mjs && node scripts/check-compatibility.mjs && svelte-kit sync && svelte-check --fail-on-warnings",
+    "check": "node --test scripts/releases.test.mjs scripts/runner.test.mjs && node scripts/check-compatibility.mjs && svelte-kit sync && svelte-check --fail-on-warnings",
     "prebuild": "node scripts/prepare-assets.mjs",
     "predev": "node scripts/prepare-assets.mjs",
     "format:check": "prettier --check src scripts tests playwright.config.js vite.config.js",
@@ -24,6 +24,7 @@
     "prettier": "^3.10.1",
     "prettier-plugin-svelte": "^4.1.1",
     "sharp": "^0.35.5",
+    "sirv": "^3.0.2",
     "svelte": "^5.57.3",
     "svelte-check": "^4.7.8",
     "vite": "^8.3.6"
@@ -32,6 +33,6 @@
     "#lib/*": "./src/lib/*"
   },
   "dependencies": {
-    "unkernel": "0.2.0-261124-c08e977"
+    "unkernel": "0.3.0-261211-8c60aa6"
   }
 }

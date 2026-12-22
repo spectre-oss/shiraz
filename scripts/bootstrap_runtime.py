@@ -151,6 +151,12 @@ PATCHES = {
             },
         ),
         (
+            'art-browser-dex-load.patch',
+            {
+                'art/runtime/oat_file_assistant.cc': '844a415a4f0d280e329e62538843ccfb8ca0aa2f8fcdaddc97c03f6e17c5fe96',
+            },
+        ),
+        (
             'art-in-memory-dex-cookie.patch',
             {
                 'libcore/dalvik/src/main/java/dalvik/system/DexFile.java': '0b6c3f76f11ac3c505027b20478bd300768c1d8fe2177c6b14f8c021a504f42a',

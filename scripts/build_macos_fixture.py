@@ -48,6 +48,12 @@ def graphics_assets(directory):
 
 # name: (source tree, default output, work directory, asset generator or None)
 FIXTURES = {
+    'browser': (
+        ROOT / 'tests/browser-apk',
+        ROOT / 'build/browser-apk/tap.apk',
+        ROOT / 'build/browser-apk/work',
+        None,
+    ),
     'standalone': (
         ROOT / 'tests/standalone-apk',
         ROOT / 'build/standalone-apk/fixture.apk',

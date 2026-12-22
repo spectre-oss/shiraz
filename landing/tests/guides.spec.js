@@ -7,6 +7,45 @@ test.beforeEach(async ({ page }) => {
   await page.route('https://api.github.com/**', route => route.fulfill({ json: { stargazers_count: 70 } }));
 });
 
+test('browser APK runner rejects oversized files and recovers when inspection stalls', async ({ page }) => {
+  await page.clock.install();
+  await page.route('**/release.json', route => route.fulfill({
+    json: { version: '0.375.1', browser_runtime: { file: 'base/runtime.erofs', size: 1024 } }
+  }));
+  await page.route('**/unkernel/unkernel.wasm', route => route.abort());
+  // Hold the inspector download until after the timeout, without allocating a large archive.
+  let release;
+  const stalled = new Promise(resolve => { release = resolve; });
+  await page.route('**/shiraz-assemble.wasm', async route => {
+    await stalled;
+    await route.abort().catch(() => {});
+  });
+  await page.goto('/run/');
+  await expect(page.locator('.builder-base strong')).toContainText('aarch64');
+  const input = page.locator('#runner-apk');
+  const status = page.locator('#runner-status');
+  await input.evaluate(node => {
+    const file = new File(['PK00'], 'oversized.apk');
+    Object.defineProperty(file, 'size', { value: 768 * 1024 * 1024 + 1 });
+    Object.defineProperty(node, 'files', { configurable: true, value: [file] });
+    node.dispatchEvent(new Event('change', { bubbles: true }));
+    delete node.files;
+  });
+  await expect(status).toContainText('768 MiB');
+  try {
+    const inspecting = page.waitForRequest('**/shiraz-assemble.wasm');
+    await input.setInputFiles({ name: 'stalled.apk', mimeType: 'application/zip', buffer: Buffer.from('PK00') });
+    await inspecting;
+    await page.clock.fastForward(181000);
+    await expect(status).toContainText('made no progress');
+  } finally {
+    release();
+  }
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({ name: 'invalid.apk', mimeType: 'application/zip', buffer: Buffer.from('bad') });
+  await expect(status).toContainText('valid Android APK');
+});
+
 test('prerendered commands stay readable while Copy waits for its click handler', async ({ page }) => {
   const scripts = Promise.withResolvers();
   await page.route('**/_app/**/*.js', async route => {
@@ -89,15 +128,40 @@ test('release search and version pages point to their own GitHub assets and log'
   }
 });
 
+test('mobile links and Escape work before scripts load', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, javaScriptEnabled: false, viewport: { width: 320, height: 640 } });
+  try {
+    await page.goto('/releases/');
+    const nav = page.getByRole('navigation', { name: 'Main navigation' });
+    const trigger = nav.getByRole('button', { name: 'Menu' });
+    const store = nav.getByRole('link', { name: 'Store' });
+    await trigger.click();
+    await expect(store).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(store).not.toBeVisible();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await store.click();
+    await expect(page).toHaveURL('/store/');
+  } finally {
+    await page.close();
+  }
+});
+
 test('mobile menu reaches storage and closes with Escape', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await nav.getByText('Menu').click();
+  await nav.getByRole('button', { name: 'Menu' }).click();
   await expect(nav.getByRole('link', { name: 'Storage' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(nav.getByRole('link', { name: 'Storage' })).not.toBeVisible();
-  await nav.getByText('Menu').click();
+  await nav.getByRole('button', { name: 'Menu' }).click();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(nav.getByRole('button', { name: 'Menu' })).not.toBeVisible();
+  await expect(nav.locator(':popover-open')).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await nav.getByRole('button', { name: 'Menu' }).click();
   await nav.getByRole('link', { name: 'Storage' }).click();
   await expect(page.getByRole('heading', { name: 'App data and logs' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Camera and voice' })).toBeVisible();

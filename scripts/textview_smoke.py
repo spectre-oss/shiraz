@@ -54,6 +54,7 @@ subprocess.run(
         '-d',
         str(classes),
         str(ROOT / 'tests/java/TextViewSmoke.java'),
+        str(ROOT / 'tests/java/BrowserControlSmoke.java'),
     ],
     check=True,
 )
@@ -121,6 +122,17 @@ for runtime, command in commands:
             + '-stderr.log'
         )
     print('TEXTVIEW_OK ' + runtime)
+    result = subprocess.run(
+        [*command[:-1], 'BrowserControlSmoke'],
+        env={**environment(work), 'SHIRAZ_BROWSER_RUNTIME': '1'},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    (work / (runtime + '-controls-stderr.log')).write_text(result.stderr)
+    if result.returncode or 'BROWSER_CONTROL_LAYERS_OK' not in result.stdout.splitlines():
+        raise SystemExit('Browser control test failed in ' + runtime + '\n' + result.stderr[-2048:])
+    print('BROWSER_CONTROL_LAYERS_OK ' + runtime)
 (work / 'result.json').write_text(
     json.dumps({'runtimes': ['openjdk', 'art'], 'marker': marker, 'component_only': True}, indent=2)
     + '\n'
