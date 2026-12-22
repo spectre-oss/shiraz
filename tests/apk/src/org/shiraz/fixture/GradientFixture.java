@@ -11,9 +11,35 @@ public final class GradientFixture {
   GradientDrawable pill=new GradientDrawable();pill.setColor(Color.RED);pill.setCornerRadius(100);check(pixel(pill,40,10,10,0)==Color.RED,"Large radius preserves circular pill ends");
   int[] colors={Color.RED,Color.BLUE};GradientDrawable gradient=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,colors);colors[0]=Color.GREEN;int left=pixel(gradient,20,10,1,5),right=pixel(gradient,20,10,18,5);check(Color.red(left)>220&&Color.blue(left)<30&&Color.blue(right)>220,"Linear gradient and defensive colors");Bitmap scaled=Bitmap.createBitmap(60,40,Bitmap.Config.ARGB_8888);try{Canvas canvas=new Canvas(scaled);canvas.translate(3,4);canvas.scale(2,2);gradient.setBounds(2,3,22,13);gradient.draw(canvas);check(scaled.getPixel(6,15)==0&&Color.red(scaled.getPixel(8,15))>220&&Color.blue(scaled.getPixel(44,15))>220,"Gradient cache supports transformed placement");}finally{scaled.recycle();}gradient.setOrientation(GradientDrawable.Orientation.RIGHT_LEFT);check(Color.blue(pixel(gradient,20,10,1,5))>220,"Orientation invalidates cached gradient");gradient.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);int small=pixel(gradient,10,10,1,5),large=pixel(gradient,40,10,1,5);check(Color.red(large)>Color.red(small),"Gradient cache follows resized bounds");gradient.setUseLevel(true);gradient.setLevel(5000);check(Color.blue(pixel(gradient,20,10,15,5))==255,"Gradient level scales endpoints");gradient.setUseLevel(false);gradient.setGradientType(GradientDrawable.RADIAL_GRADIENT);gradient.setGradientRadius(10);check(Color.red(pixel(gradient,20,20,10,10))>220&&Color.blue(pixel(gradient,20,20,0,0))==255,"Radial distance");gradient.setGradientType(GradientDrawable.SWEEP_GRADIENT);check(Color.red(pixel(gradient,20,20,18,10))>220&&Color.blue(pixel(gradient,20,20,10,1))>170,"Sweep orientation");gradient.setGradientType(GradientDrawable.LINEAR_GRADIENT);gradient.setShape(GradientDrawable.OVAL);check(pixel(gradient,20,20,0,0)==0&&pixel(gradient,20,20,10,10)!=0,"Gradient respects oval mask");gradient.setColorFilter(new PorterDuffColorFilter(Color.GREEN,PorterDuff.Mode.SRC));check(pixel(gradient,20,20,0,0)==0&&pixel(gradient,20,20,10,10)==Color.GREEN,"Alpha-creating filter stays inside gradient shape");gradient.setColorFilter(null);Outline outline=new Outline();gradient.getOutline(outline);check(outline.getAlpha()==1,"Opaque gradient oval supplies shadow outline");gradient.setShape(GradientDrawable.RECTANGLE);gradient.setColor(Color.GREEN);check(pixel(gradient,20,20,10,10)==Color.GREEN,"Solid color removes gradient");
   GradientDrawable line=new GradientDrawable();line.setShape(GradientDrawable.LINE);line.setStroke(2,Color.RED,3,3);check(pixel(line,20,10,1,5)!=0&&pixel(line,20,10,4,5)==0,"Dashed line shape");try{shape.setCornerRadii(new float[2]);throw new AssertionError("Bad corner array accepted");}catch(IllegalArgumentException expected){}
+  filteredShape();
   outlines();
   ring();
   System.out.println("GRADIENT_SHAPE_PIXELS_OK");
+ }
+ private static void filteredShape(){
+  GradientDrawable panel=new GradientDrawable();
+  panel.setCornerRadius(8);
+  check(pixel(panel,40,40,20,20)==0,"Unfilled shape without filter is transparent");
+  panel.setColorFilter(Color.GREEN,PorterDuff.Mode.SRC_IN);
+  check(pixel(panel,40,40,20,20)==Color.GREEN,"Filter supplies color to an unfilled panel");
+  check(pixel(panel,40,40,0,0)==0,"Filter preserves the rounded corners");
+  check(panel.getColor()==null,"Filter leaves the solid color unset");
+  Outline out=new Outline();
+  panel.getOutline(out);
+  check(out.getAlpha()==1f,"Filtered panel has an opaque outline");
+  panel.setAlpha(128);
+  check((pixel(panel,40,40,20,20)>>>24)==128,"Apply drawable alpha once");
+  panel.getOutline(out);
+  check(Math.abs(out.getAlpha()-128f/255f)<0.001f,"Outline tracks drawable alpha");
+  panel.setAlpha(255);
+  panel.clearColorFilter();
+  check(pixel(panel,40,40,20,20)==0,"Removing the filter restores the empty shape");
+  panel.setTint(Color.BLUE);
+  check(pixel(panel,40,40,20,20)==Color.BLUE,"Tint supplies a fill without a solid color");
+  panel.setColor(Color.TRANSPARENT);
+  check(pixel(panel,40,40,20,20)==0,"Explicitly transparent fill keeps zero coverage");
+  panel.setColor((ColorStateList)null);
+  check(pixel(panel,40,40,20,20)==0,"A null color list explicitly clears to transparent");
  }
  public static void outlines(){
   Outline out=new Outline();

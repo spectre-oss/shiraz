@@ -8,7 +8,7 @@ public class GradientDrawable extends Drawable {
  public static final int RECTANGLE=0,OVAL=1,LINE=2,RING=3,LINEAR_GRADIENT=0,RADIAL_GRADIENT=1,SWEEP_GRADIENT=2;
  public enum Orientation {TOP_BOTTOM,TR_BL,RIGHT_LEFT,BR_TL,BOTTOM_TOP,BL_TR,LEFT_RIGHT,TL_BR}
  private int shape=RECTANGLE,type=LINEAR_GRADIENT,alpha=255,width=-1,height=-1,strokeWidth;
- private ColorStateList fill=ColorStateList.valueOf(0),stroke=ColorStateList.valueOf(0),tint;
+ private ColorStateList fill,stroke=ColorStateList.valueOf(0),tint;
  private PorterDuff.Mode tintMode=PorterDuff.Mode.SRC_IN;private ColorFilter filter;
  private Orientation orientation=Orientation.TOP_BOTTOM;
  private float radius,centerX=.5f,centerY=.5f,gradientRadius,dashWidth,dashGap;
@@ -84,6 +84,9 @@ public class GradientDrawable extends Drawable {
  protected boolean onLevelChange(int level){if(useLevel||shape==RING&&useLevelForShape){changed();return true;}return false;}
  protected void onBoundsChange(Rect bounds){if(cached!=null&&(bounds.width()!=cachedW||bounds.height()!=cachedH))clearCache();}
  private int color(ColorStateList list){return list==null?0:list.getColorForState(getState(),list.getDefaultColor());}
+ // A filter can paint an unfilled shape. An explicit color supplies its own
+ // coverage, including zero coverage for a transparent solid.
+ private int solidColor(ColorFilter cf){return fill==null&&cf!=null?Color.BLACK:color(fill);}
  private ColorFilter effect(){return filter!=null?filter:tint==null||tintMode==null?null:new PorterDuffColorFilter(color(tint),tintMode);}
  public int getOpacity(){if(alpha==0)return PixelFormat.TRANSPARENT;if(alpha!=255||filter!=null||tint!=null||shape!=RECTANGLE||radius!=0||radii!=null||strokeWidth>0&&((color(stroke)>>>24)!=255||dashWidth>0))return PixelFormat.TRANSLUCENT;if(colors!=null){for(int c:colors)if((c>>>24)!=255)return PixelFormat.TRANSLUCENT;return PixelFormat.OPAQUE;}return (color(fill)>>>24)==255?PixelFormat.OPAQUE:PixelFormat.TRANSLUCENT;}
  private static boolean uniformRadii(float[] values){float first=values[0];for(int i=1;i<values.length;i++)if(values[i]!=first)return false;return true;}
@@ -109,7 +112,7 @@ public class GradientDrawable extends Drawable {
   if(opacity>0f){
    ColorFilter cf=effect();
    try{
-    if(colors==null){int fillColor=color(fill);if(cf!=null)fillColor=ColorFilter.shirazApply(cf,fillColor);opacity*=(fillColor>>>24)/255f;}
+    if(colors==null){int fillColor=solidColor(cf);if(cf!=null)fillColor=ColorFilter.shirazApply(cf,fillColor);opacity*=(fillColor>>>24)/255f;}
     else{int minAlpha=255;for(int c:colors){int filtered=cf!=null?ColorFilter.shirazApply(cf,c):c;int a=filtered>>>24;if(a<minAlpha)minAlpha=a;}opacity*=minAlpha/255f;}
    }catch(UnsupportedOperationException ignored){opacity=0f;}
   }
@@ -138,5 +141,40 @@ public class GradientDrawable extends Drawable {
   switch(orientation){case TR_BL:sx=r;break;case RIGHT_LEFT:sx=r;ey=t;break;case BR_TL:sx=r;sy=bottom;ey=t;break;case BOTTOM_TOP:sy=bottom;ey=t;break;case BL_TR:sy=bottom;ex=r;ey=t;break;case LEFT_RIGHT:ex=r;ey=t;break;case TL_BR:ex=r;break;default:break;}ex=sx+(ex-sx)*level;ey=sy+(ey-sy)*level;double dx=ex-sx,dy=ey-sy,length=dx*dx+dy*dy;
   for(int y=0;y<h;y++)for(int x=0;x<w;x++){int i=y*w+x,coverage=pixels[i]>>>24;if(coverage==0)continue;double value;if(type==LINEAR_GRADIENT)value=length==0?1:((x+.5-sx)*dx+(y+.5-sy)*dy)/length;else if(type==RADIAL_GRADIENT)value=Math.hypot(x+.5-(l+centerX*(r-l)),y+.5-(t+centerY*(bottom-t)))/Math.max(.001,getGradientRadius());else{double angle=Math.atan2(y+.5-(t+centerY*(bottom-t)),x+.5-(l+centerX*(r-l)));if(angle<0)angle+=Math.PI*2;value=level==0?1:angle/(Math.PI*2*level);}int c=sample(value);if(coverageMask==null)pixels[i]=(c&0xffffff)|((((c>>>24)*coverage+127)/255)<<24);else{coverageMask[i]=(byte)coverage;pixels[i]=c;}}if(colorFilter!=null){int[] filtered=new int[pixels.length];shiraz.runtime.NativeBitmap.drawEffects(filtered,w,h,pixels,w,h,0,0,w,h,0,0,w,h,false,255,0,0,w,h,ColorFilter.shirazColor(colorFilter),ColorFilter.shirazMode(colorFilter),ColorFilter.shirazMatrix(colorFilter));for(int i=0;i<filtered.length;i++){int coverageValue=coverageMask[i]&255;filtered[i]=coverageValue==0?0:(filtered[i]&0xffffff)|((((filtered[i]>>>24)*coverageValue+127)/255)<<24);}pixels=filtered;}image.setPixels(pixels,0,w,0,0,w,h);cached=image;cachedW=w;cachedH=h;return image;}catch(RuntimeException|Error error){image.recycle();throw error;}
  }
- public void draw(Canvas canvas){Rect b=getBounds();if(b.isEmpty()||alpha==0)return;long lw=(long)b.right-b.left,lh=(long)b.bottom-b.top;if(lw>10000000||lh>10000000)throw new IllegalArgumentException("Shape coordinates exceed supported range");if(colors!=null&&(lw>8192||lh>8192))throw new IllegalArgumentException("Gradient bitmap bounds exceed 8192 pixels");int w=(int)lw,h=(int)lh;Path path=path(w,h);int saved=canvas.save();try{canvas.translate(b.left,b.top);if(alpha!=255)canvas.saveLayerAlpha(new RectF(0,0,w,h),alpha);Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setDither(dither);paint.setColorFilter(effect());if(shape!=LINE){if(colors!=null){paint.setColorFilter(null);paint.setFilterBitmap(true);canvas.drawBitmap(gradient(w,h,path),null,new Rect(0,0,w,h),paint);paint.setColorFilter(effect());}else{paint.setColor(color(fill));canvas.drawPath(path,paint);}}if(strokeWidth>0){paint.setColor(color(stroke));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(strokeWidth);if(dashWidth>0)paint.setPathEffect(new DashPathEffect(new float[]{dashWidth,dashGap},0));canvas.drawPath(path,paint);}}finally{canvas.restoreToCount(saved);}}
+ public void draw(Canvas canvas){
+  Rect b=getBounds();
+  if(b.isEmpty()||alpha==0)return;
+  long lw=(long)b.right-b.left,lh=(long)b.bottom-b.top;
+  if(lw>10000000||lh>10000000)throw new IllegalArgumentException("Shape coordinates exceed supported range");
+  if(colors!=null&&(lw>8192||lh>8192))throw new IllegalArgumentException("Gradient bitmap bounds exceed 8192 pixels");
+  int w=(int)lw,h=(int)lh;
+  Path path=path(w,h);
+  int saved=canvas.save();
+  try{
+   canvas.translate(b.left,b.top);
+   if(alpha!=255)canvas.saveLayerAlpha(new RectF(0,0,w,h),alpha);
+   Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+   paint.setDither(dither);
+   ColorFilter cf=effect();
+   if(shape!=LINE){
+    if(colors!=null){
+     // The cached bitmap already includes the color filter.
+     paint.setFilterBitmap(true);
+     canvas.drawBitmap(gradient(w,h,path),null,new Rect(0,0,w,h),paint);
+    }else{
+     paint.setColorFilter(cf);
+     paint.setColor(solidColor(cf));
+     canvas.drawPath(path,paint);
+    }
+   }
+   if(strokeWidth>0){
+    paint.setColorFilter(cf);
+    paint.setColor(color(stroke));
+    paint.setStyle(Paint.Style.STROKE);
+    paint.setStrokeWidth(strokeWidth);
+    if(dashWidth>0)paint.setPathEffect(new DashPathEffect(new float[]{dashWidth,dashGap},0));
+    canvas.drawPath(path,paint);
+   }
+  }finally{canvas.restoreToCount(saved);}
+ }
 }
