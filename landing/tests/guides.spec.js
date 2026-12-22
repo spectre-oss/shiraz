@@ -7,6 +7,23 @@ test.beforeEach(async ({ page }) => {
   await page.route('https://api.github.com/**', route => route.fulfill({ json: { stargazers_count: 70 } }));
 });
 
+test('prerendered commands stay readable while Copy waits for its click handler', async ({ page }) => {
+  const scripts = Promise.withResolvers();
+  await page.route('**/_app/**/*.js', async route => {
+    await scripts.promise;
+    await route.continue();
+  });
+  const copy = page.getByRole('button', { name: 'Copy generated command' });
+  try {
+    await page.goto('/store/', { waitUntil: 'commit' });
+    await expect(page.locator('.panel code').first()).toHaveText("./shiraz store search 'calculator'");
+    await expect(copy).toBeDisabled({ timeout: 2000 });
+  } finally {
+    scripts.resolve();
+  }
+  await expect(copy).toBeEnabled();
+});
+
 test('the store builds commands locally, quotes search terms and keeps tags exact', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-write', 'clipboard-read']);
   const requests = [];
@@ -54,6 +71,18 @@ test('release search and version pages point to their own GitHub assets and log'
   }
   const log = page.getByRole('link', { name: 'Build log', exact: true });
   if (await log.count()) await expect(log).toHaveAttribute('href', /^https:\/\/github\.com\/spectre-oss\/shiraz\/actions\/runs\/\d+$/);
+  const cli = page.getByRole('region', { name: 'Standalone downloads' });
+  if (await cli.getByText('Verify and run').count()) {
+    await cli.getByText('Verify and run').click();
+    const architecture = cli.getByLabel('Architecture');
+    const downloads = cli.locator('.platform a.button');
+    for (const link of await downloads.all()) {
+      const binary = (await link.getAttribute('href')).split('/').pop();
+      if (await architecture.count()) await architecture.selectOption({ label: binary === 'shiraz' ? 'x86_64' : 'ARM64 (aarch64)' });
+      await expect(cli.locator('.command code')).toHaveText('sha256sum -c ' + binary + '.sha256 && chmod +x ' + binary + ' && ./' + binary + ' --help');
+      await expect(cli.getByLabel('SHA-256 checksum for ' + binary, { exact: true })).toHaveAttribute('href', (await link.getAttribute('href')) + '.sha256');
+    }
+  }
   if (count > 1) {
     await page.getByRole('link', { name: /Older ·/ }).click();
     await expect(page.getByRole('link', { name: 'Newer · ' + tag })).toBeVisible();
@@ -71,6 +100,7 @@ test('mobile menu reaches storage and closes with Escape', async ({ page }) => {
   await nav.getByText('Menu').click();
   await nav.getByRole('link', { name: 'Storage' }).click();
   await expect(page.getByRole('heading', { name: 'App data and logs' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Camera and voice' })).toBeVisible();
   for (const key of ['DATA', 'STATE', 'CACHE', 'CONFIG']) await expect(page.getByText('XDG_' + key + '_HOME', { exact: true })).toBeVisible();
 });
 

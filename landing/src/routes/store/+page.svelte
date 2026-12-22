@@ -38,8 +38,7 @@
       <div class="overline">Linux CLI</div>
       <h1>Shiraz Store</h1>
       <p class="lead">
-        Discover Android apps through <a href="https://github.com/komi-store/komi-store">Komi Store</a>
-        . Choose an APK from the developer’s GitHub releases and open it with Shiraz.
+        Discover Android apps through <a href="https://github.com/komi-store/komi-store">Komi Store</a>. Choose an APK from the developer’s GitHub releases and open it with Shiraz.
       </p>
       <div class="byline">
         <a class="button primary" href={resolve('/releases/')}>Get the CLI</a>
@@ -47,7 +46,7 @@
       </div>
       <p class="caption">
         You can browse without a GitHub account. Check the publisher and <a href={resolve('/compatibility/')}>app compatibility</a>
-         before you install.
+        before you install.
       </p>
     </div>
 
@@ -90,9 +89,9 @@
         <p role="status">{search ? 'Enter a search term that starts with a word.' : 'Enter an owner/repository pair and a valid tag if needed.'}</p>
       {/if}
       <p class="caption">
-        This form stays in your browser. Copy the command into a terminal in your download folder.{#if search && offline}
+        This form stays in your browser. Copy the command into a terminal in your download folder.{#if search && offline}{' '}
           Run <code>{binary} store sync</code>
-           first.{/if}
+          first.{/if}
       </p>
     </section>
   </div>
@@ -101,16 +100,15 @@
     <div class="flow">
       <h2>Find an app</h2>
       <p>
-        Komi Store was previously called GitHub Store. A live search sends the search term to <a href="https://api.github-store.org/v1">its discovery service</a>
-        . Browse a category or search by name.
+        Komi Store was previously called GitHub Store. A live search sends the search term to <a href="https://api.github-store.org/v1">its discovery service</a>. Browse a category or search by name.
       </p>
     </div>
     <div class="flow">
       <Command text={`${binary} store list --category new-releases --limit 10\n${binary} store search calculator`} label="Copy discovery commands" />
       <h3>Prefer to search offline?</h3>
       <p>
-        Sync downloads the public Android lists and topics from the <a href="https://github.com/komi-store/komi-store-backend-data">Komi Store database</a>
-        . The snapshot covers part of the live catalog. Offline search keeps the query on your computer.
+        Sync downloads the public Android lists and topics from the <a href="https://github.com/komi-store/komi-store-backend-data">Komi Store database</a>. The snapshot covers part of the live
+        catalog. Offline search keeps the query on your computer.
       </p>
       <Command
         text={`${binary} store sync\n${binary} store source\n${binary} store list --offline --category privacy\n${binary} store search calculator --offline`}
@@ -128,19 +126,18 @@
       <Command text={`${binary} store versions FossifyOrg/Calculator`} label="Copy versions command" />
       <p>
         For a first install, <code>run</code>
-         picks the newest stable APK among the first 30 releases. Later runs reopen that verified installation.
+        picks the newest stable APK among the first 30 releases. Later runs reopen that verified installation.
       </p>
       <Command text={`${binary} store run FossifyOrg/Calculator`} label="Copy run command" />
       <p>
-        For a specific release, use its exact tag, including any leading <code>v</code>
-        . Add
+        For a specific release, use its exact tag, including any leading <code>v</code>. Add
         <code>--asset</code>
-         with the filename to select an edition. Shiraz supports single APKs up to 512 MiB.
+        with the filename to select an edition. Shiraz supports single APKs up to 512 MiB.
       </p>
       <Command text={`${binary} store install FossifyOrg/Calculator --version 1.3.0`} label="Copy pinned install command" />
       <p class="caption">
         Opening an older build with <code>run --version</code>
-         uses a separate profile. The installed version stays selected.
+        uses a separate profile. The installed version stays selected.
       </p>
     </div>
   </section>
@@ -159,8 +156,7 @@
       <p>
         Use <code>store update --all</code>
         to update every tracked app. Each successful update keeps its
-        <a href={resolve('/storage/')}>app data</a>
-        .
+        <a href={resolve('/storage/')}>app data</a>.
       </p>
     </div>
   </section>
@@ -172,7 +168,7 @@
         <code>--offline</code>
         stops store requests. The app itself normally has internet access. Add
         <code>--no-network</code>
-         to restrict the app too.
+        to restrict the app too.
       </p>
     </div>
     <div class="flow">
@@ -181,7 +177,7 @@
         GitHub hosts the APKs. Each app has its own license. Use <code>store source</code>
         for catalog provenance and
         <code>store license</code>
-         for credits and licensing.
+        for credits and licensing.
       </p>
       <div class="byline">
         <a href="https://github.com/komi-store/komi-store">Komi Store</a>

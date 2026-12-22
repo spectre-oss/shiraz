@@ -34,14 +34,18 @@ void checkCamera() {
     std::printf("PIPEWIRE_CAMERA_OK %dx%d\n", frame.width, frame.height);
 }
 
-void checkMicrophone(const char* target) {
+double checkMicrophone(const char* target) {
     using shiraz::audio_capture::PipeWireCaptureStream;
     require(PipeWireCaptureStream::shouldPreferPipeWire(), "named microphone socket ignored");
     PipeWireCaptureStream stream;
     constexpr int rate = 44100;
     require(stream.open(rate, 1, target), "microphone failed to open");
     std::array<int16_t, 4096> pcm{};
+    require(stream.readPcm16(nullptr, 0, 0) == 0, "empty read failed");
+    require(stream.readPcm16(reinterpret_cast<uint8_t*>(pcm.data()), 1, 0) == 0,
+            "partial sample read consumed audio");
     int frames = 0, crossings = 0;
+    double energy = 0;
     int16_t prev = 0;
     for (int attempt = 0; attempt < 160 && frames < rate / 2; ++attempt) {
         int n = stream.readPcm16(reinterpret_cast<uint8_t*>(pcm.data()), sizeof(pcm), 200);
@@ -50,15 +54,21 @@ void checkMicrophone(const char* target) {
                                      std::to_string(frames) + " frames");
         for (int i = 0; i < n / 2; ++i) {
             crossings += prev <= 0 && pcm[i] > 0;
+            energy += double(pcm[i]) * pcm[i];
             prev = pcm[i];
         }
         frames += n / 2;
     }
     stream.stop();
+    require(stream.readPcm16(reinterpret_cast<uint8_t*>(pcm.data()), sizeof(pcm), 0) < 0,
+            "stopped microphone returned buffered samples");
     require(frames >= rate / 2, "incomplete microphone recording");
     double hz = double(crossings * rate) / frames;
     require(std::abs(hz - 440) < 12, "missing 440 Hz signal");
-    std::printf("PIPEWIRE_MICROPHONE_OK %s %.1f Hz\n", *target ? target : "default", hz);
+    double rms = std::sqrt(energy / frames);
+    std::printf("PIPEWIRE_MICROPHONE_OK %s %.1f Hz RMS %.1f\n", *target ? target : "default", hz,
+                rms);
+    return rms;
 }
 } // namespace
 
@@ -70,8 +80,9 @@ int main() {
             "a private test session is required");
     try {
         checkCamera();
-        checkMicrophone("");
-        checkMicrophone("shiraz-test-tone");
+        const double normal = checkMicrophone("");
+        const double quiet = checkMicrophone("shiraz-test-quiet");
+        require(quiet > 100 && quiet < normal / 2, "microphone selection ignored");
         shiraz::audio_capture::PipeWireCaptureStream missing;
         require(!missing.open(44100, 1, "shiraz-missing"), "unrequested microphone selected");
     } catch (const std::exception& e) {

@@ -116,7 +116,9 @@ public final class CaptureSmoke {
    check(find(privacy.getWindow().getDecorView(),"Allow microphone access")!=null,"refresh expired grant");
    privacy.dismiss();
    choose(owner,policy,CapturePermissions.MICROPHONE,"Only this time");check(policy.granted(CapturePermissions.MICROPHONE),"one-time grant");
-   AudioRecord recorder=new AudioRecord(1,44100,16,2,8192);recorder.startRecording();check(recorder.getRecordingState()==3&&policy.activeSummary().contains("Microphone"),"capture indicator");byte[] pcm=new byte[2048];check(recorder.read(pcm,0,pcm.length)==pcm.length,"PCM read");
+   AudioRecord recorder=new AudioRecord(1,44100,16,2,8192);recorder.startRecording();check(recorder.getRecordingState()==3&&policy.activeSummary().contains("Microphone"),"capture indicator");byte[] pcm=new byte[2048];
+   check(recorder.read(pcm,0,0)==0&&recorder.read(pcm,0,1)==0&&recorder.getRecordingState()==3,"partial frame keeps recording");
+   check(recorder.read(pcm,0,pcm.length)==pcm.length,"PCM read");
    if("1".equals(System.getenv("SHIRAZ_TEST_CAPTURE_SIGNAL"))){long energy=0;for(int i=0;i<pcm.length;i+=2){long sample=(short)((pcm[i]&255)|(pcm[i+1]<<8));energy+=sample*sample;}check(energy/(pcm.length/2)>1000000,"microphone source signal survives capture");}
    policy.revoke(CapturePermissions.MICROPHONE);check(recorder.getRecordingState()==1&&policy.activeSummary().isEmpty()&&recorder.read(pcm,0,pcm.length)==-3,"revocation closes capture");recorder.release();
    choose(owner,policy,CapturePermissions.MICROPHONE,"Only this time");policy.setForeground(false);policy.setForeground(true);check(!policy.granted(CapturePermissions.MICROPHONE),"one-time expires in background");

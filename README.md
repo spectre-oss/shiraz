@@ -193,7 +193,10 @@ SHIRAZ_V4L2_CAMERA=/dev/video0 ./shiraz run /path/to/app.apk
 ```
 
 Use the capture node, as some webcams also expose a metadata node. Alternatively,
-set `SHIRAZ_PIPEWIRE_CAMERA_TARGET` to a PipeWire node name or object serial.
+select a camera in your desktop settings. When multiple cameras are visible,
+Shiraz prefers PipeWire's default video source over the session priority.
+To choose one for this launch, set `SHIRAZ_PIPEWIRE_CAMERA_TARGET` to a
+PipeWire node name or object serial.
 An explicit choice disables automatic fallback to a different source.
 
 If no camera is available, connect one and press **Check again** or use
@@ -212,6 +215,8 @@ to find a microphone node name. Set `SHIRAZ_PIPEWIRE_MIC_TARGET` to that
 name for one launch. Shiraz reports an unavailable device if it cannot use
 the selected source. For a non-default PipeWire session, the CLI honors
 `PIPEWIRE_REMOTE` for names such as `pipewire-1` under the runtime directory.
+See [Camera and voice](https://shiraz.foo/storage/#camera-and-voice) for device
+selection and log locations.
 
 ### Browse Komi Store and run a GitHub release
 

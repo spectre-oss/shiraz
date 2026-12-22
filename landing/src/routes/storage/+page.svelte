@@ -4,6 +4,10 @@
   import GuidePage from '#lib/GuidePage.svelte';
   import Command from '#lib/Command.svelte';
 
+  const inputExample = `SHIRAZ_PIPEWIRE_CAMERA_TARGET='camera-name' \\
+SHIRAZ_PIPEWIRE_MIC_TARGET='mic-name' \\
+./shiraz run app.apk`;
+
   const profiles = [
     { name: 'Standalone CLI', path: 'shiraz/data/apps/<package>/', note: 'For a local APK opened with shiraz run.' },
     { name: 'AppImage', path: 'shiraz-apps/<package>/', note: 'The profile stays in your home directory when you move or replace the AppImage.' },
@@ -51,20 +55,18 @@
         <kbd>Shift</kbd>
         +
         <kbd>P</kbd>
-         to reopen Privacy and see the app data folder.
+        to reopen Privacy and see the app data folder.
       </p>
       <p>
         To check the paths without opening the app, replace <code>MyApp.AppImage</code>
-         with your filename.
+        with your filename.
       </p>
       <Command text="./MyApp.AppImage --diagnose" label="Copy diagnostics command" />
       <p class="caption">
-        Look for <strong>Data</strong>
-        ,
+        Look for <strong>Data</strong>,
         <strong>Cache</strong>
         and
-        <strong>Logs</strong>
-        . Older builds may still keep logs under the cache.
+        <strong>Logs</strong>. Older builds may still keep logs under the cache.
       </p>
     </section>
   </div>
@@ -72,20 +74,17 @@
   <section class="guide-section flow">
     <h2>What to back up</h2>
     <p class="lead">
-      Close the app first. Back up the entire profile, including hidden files. For <a href={resolve('/store/')}>store apps</a>
-      , keep the whole
+      Close the app first. Back up the entire profile, including hidden files. For <a href={resolve('/store/')}>store apps</a>, keep the whole
       <code>shiraz/store/</code>
-       folder to preserve installation records, verified APKs and profiles together.
+      folder to preserve installation records, verified APKs and profiles together.
     </p>
     <p>
       <code>XDG_DATA_HOME</code>
       defaults to
-      <code>~/.local/share</code>
-      . Replace
+      <code>~/.local/share</code>. Replace
       <code>&lt;package&gt;</code>
       with the Android package name, such as
-      <code>chat.delta</code>
-      .
+      <code>chat.delta</code>.
     </p>
     <ul class="row-list">
       {#each profiles as profile}
@@ -99,16 +98,16 @@
       {/each}
     </ul>
     <p class="caption">
-      A store profile name is a hash. Opening a historical version puts its profile under <code>shiraz/store/historical/&lt;apk-hash&gt;/</code>
-      . A local APK and a store install can have the same package name and separate data.
+      A store profile name is a hash. Opening a historical version puts its profile under <code>shiraz/store/historical/&lt;apk-hash&gt;/</code>. A local APK and a store install can have the same
+      package name and separate data.
     </p>
   </section>
 
   <section class="guide-section flow">
     <h2>Other folders</h2>
     <p>
-      Shiraz follows the <a href="https://specifications.freedesktop.org/basedir/latest/">freedesktop XDG Base Directory Specification</a>
-      . An absolute environment setting replaces the default base shown here. Empty or relative values fall back to the default. The tilde stands for your home directory.
+      Shiraz follows the <a href="https://specifications.freedesktop.org/basedir/latest/">freedesktop XDG Base Directory Specification</a>. An absolute environment setting replaces the default base
+      shown here. Empty or relative values fall back to the default. The tilde stands for your home directory.
     </p>
     <ul class="row-list">
       {#each directories as dir}
@@ -129,26 +128,53 @@
     <p>Only clear cache folders while Shiraz is closed. Review logs before sharing them. An app can write private messages, file paths or account information to a log.</p>
   </section>
 
+  <section class="guide-section split" id="camera-and-voice">
+    <div class="flow">
+      <h2>Camera and voice</h2>
+      <p>
+        Open Privacy with <kbd>Ctrl</kbd>
+        +
+        <kbd>Shift</kbd>
+        +
+        <kbd>P</kbd>
+        to check recent access. If the preview is blank or a recording is silent, look for a device warning in
+        <code>stderr.log</code>
+        for that run.
+      </p>
+    </div>
+    <div class="flow">
+      <h3>Check the desktop inputs</h3>
+      <p>On PipeWire with WirePlumber, list the devices available to the desktop. Under Audio and Video, look for Sources. The asterisk marks the default.</p>
+      <Command text="wpctl status -n" label="Copy device list command" />
+      <p>
+        Check the camera cover, microphone mute switch and selected input in your desktop settings. If there is no camera, the standalone CLI can offer <strong>Choose an image</strong>. The app gets
+        pixels from the image you select.
+      </p>
+      <h3>Choose a source for one launch</h3>
+      <p>Replace the example names with the node names from the list, excluding the numeric IDs. Leave out either setting to use the desktop default for that device.</p>
+      <Command text={inputExample} label="Copy input selection example" />
+      <p class="caption">An explicit choice prevents automatic fallback to a different source. You still need to grant the app permission.</p>
+    </div>
+  </section>
+
   <section class="guide-section split">
     <h2>Custom locations</h2>
     <div class="flow">
       <p>
         For the standalone CLI, an absolute <code>SHIRAZ_DATA_ROOT</code>
         replaces
-        <code>~/.local/share/shiraz</code>
-        . It changes the parent of both
+        <code>~/.local/share/shiraz</code>. It changes the parent of both
         <code>data/apps/</code>
         and
-        <code>store/</code>
-        .
+        <code>store/</code>.
       </p>
       <p>
         For an AppImage, <code>--data-dir</code>
-         selects the exact profile directory. Give each app its own directory. Changing the path leaves existing files where they are.
+        selects the exact profile directory. Give each app its own directory. Changing the path leaves existing files where they are.
       </p>
       <p>
         <a href="https://docs.appimage.org/user-guide/portable-mode.html">AppImage portable mode</a>
-         can redirect the home or configuration directory. Flatpak supplies its own XDG paths. The launch notice shows the path used by the running app.
+        can redirect the home or configuration directory. Flatpak supplies its own XDG paths. The launch notice shows the path used by the running app.
       </p>
       <div class="byline">
         <a href={resolve('/releases/')}>Get the latest release</a>

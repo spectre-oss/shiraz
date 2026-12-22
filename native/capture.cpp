@@ -255,7 +255,7 @@ extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativeCapture_microphoneRe
             std::vector<jbyte> bytes(static_cast<size_t>(length), 0);
             int got = pw->readPcm16(reinterpret_cast<std::uint8_t*>(bytes.data()),
                                     static_cast<size_t>(length), 200);
-            if (got < 0 || (c->revoked && c->revoked->load(std::memory_order_acquire)))
+            if (c->revoked && c->revoked->load(std::memory_order_acquire))
                 return -3;
             if (got > 0)
                 env->SetByteArrayRegion(array, offset, got, bytes.data());

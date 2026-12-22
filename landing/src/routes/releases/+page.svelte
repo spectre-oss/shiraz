@@ -26,10 +26,9 @@
           <time datetime={latest.date}>{date(latest.date)}</time>
         </div>
         <p class="lead">
-          Run a local APK or install one from the <a href={resolve('/store/')}>store</a>
-          . Support varies by app. Check
+          Run a local APK or install one from the <a href={resolve('/store/')}>store</a>. Support varies by app. Check
           <a href={resolve('/compatibility/')}>compatibility</a>
-           before you start.
+          before you start.
         </p>
         <div class="byline">
           <a href={root + latest.tag + '/'}>All downloads and changes</a>
@@ -41,8 +40,7 @@
       <CliDownload release={latest} />
     {:else}
       <p class="lead">
-        Release metadata is unavailable in this build. <a href={REPO_URL + '/releases'}>Browse releases on GitHub</a>
-        .
+        Release metadata is unavailable in this build. <a href={REPO_URL + '/releases'}>Browse releases on GitHub</a>.
       </p>
     {/if}
   </div>
@@ -93,8 +91,7 @@
         {/each}
       </ul>
       <p class="caption end">
-        Downloads and build logs are hosted on <a href={REPO_URL + '/releases'}>GitHub</a>
-        . Older build logs can expire.
+        Downloads and build logs are hosted on <a href={REPO_URL + '/releases'}>GitHub</a>. Older build logs can expire.
       </p>
     </section>
   {/if}

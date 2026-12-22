@@ -1,10 +1,16 @@
 <script>
   // SPDX-License-Identifier: GPL-3.0-only
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   let { text, label = 'Copy command' } = $props();
+  let ready = $state(false);
   let state = $state('');
   let timeout;
   let code;
+
+  // The static HTML can be visible before the browser loads this component.
+  onMount(() => {
+    ready = true;
+  });
 
   async function copy() {
     clearTimeout(timeout);
@@ -25,7 +31,7 @@
 
 <div class="command">
   <code bind:this={code}>{text}</code>
-  <button type="button" aria-label={label} onclick={copy}>
+  <button type="button" disabled={!ready} aria-label={label} onclick={copy}>
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
       <rect x="8" y="8" width="13" height="13" rx="3" />
       <path d="M16 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v9a2 2 0 0 0 2 2h1" />
@@ -65,7 +71,11 @@
     border-radius: 12px;
     background: transparent;
   }
-  button:hover {
+  button:disabled {
+    cursor: wait;
+    opacity: 0.6;
+  }
+  button:enabled:hover {
     background: #ffffff10;
   }
   @media (max-width: 500px) {

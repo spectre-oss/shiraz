@@ -331,7 +331,7 @@ bool PipeWireCaptureStream::open(int sampleRate, int channels, const std::string
 }
 
 int PipeWireCaptureStream::readPcm16(std::uint8_t* dst, std::size_t maxBytes, int timeoutMs) {
-    if (!impl_ || !dst || maxBytes == 0)
+    if (!impl_ || (!dst && maxBytes != 0))
         return -3;
     const std::size_t frameAlign = static_cast<std::size_t>(impl_->channels * 2);
     const std::size_t alignedMax = maxBytes - (maxBytes % frameAlign);

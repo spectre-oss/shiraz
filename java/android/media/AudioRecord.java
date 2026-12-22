@@ -176,7 +176,10 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
             return ERROR_INVALID_OPERATION;
         }
         try {
-            int n = NativeCapture.microphoneRead(id, bytes, offset, size - size % (channels * 2));
+            // A buffer too small for a frame must not stop a live recording.
+            int aligned = size - size % (channels * 2);
+            if (aligned == 0) return 0;
+            int n = NativeCapture.microphoneRead(id, bytes, offset, aligned);
             if (handle != id) return ERROR_INVALID_OPERATION;
             if (n < 0) {
                 permissions.failure(CapturePermissions.MICROPHONE);
@@ -196,7 +199,7 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
                         permissions.microphoneSilent();
                     }
                 }
-            } else if (size >= channels * 2 && android.os.SystemClock.uptimeMillis() - lastInput > 3000) {
+            } else if (android.os.SystemClock.uptimeMillis() - lastInput > 3000) {
                 permissions.failure(CapturePermissions.MICROPHONE);
                 stop();
                 return ERROR_DEAD_OBJECT;

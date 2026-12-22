@@ -23,10 +23,17 @@ context.spa-libs = {
 context.objects = [
  { factory = spa-node-factory args = { factory.name = videotestsrc
    node.name = shiraz-test-screen media.role = Screen media.class = Video/Source priority.session = 2000 } }
+ # An inactive virtual camera can be ranked above the user's working camera.
+ # Give it no usable video formats, so routing to it fails the frame check.
+ { factory = adapter args = { factory.name = support.null-audio-sink audio.channels = 1
+   node.name = shiraz-inactive media.class = Video/Source/Virtual priority.session = 1500 } }
  { factory = spa-node-factory args = { factory.name = videotestsrc
    node.name = shiraz-test-camera media.class = Video/Source priority.session = 1000 } }
  { factory = adapter args = { factory.name = audiotestsrc
    node.name = shiraz-test-tone media.class = Audio/Source priority.session = 1000 audio.channels = 1 } }
+ { factory = adapter args = { factory.name = audiotestsrc
+   node.name = shiraz-test-quiet media.class = Audio/Source priority.session = 100 audio.channels = 1
+   node.param.Props = { volume = 0.25 } } }
 ]
 """
 
@@ -88,21 +95,25 @@ def test_runtime(runtime, probe):
             time.sleep(0.05)
         else:
             raise RuntimeError('missing private PipeWire socket')
-        if legacy:
+
+        def set_default(kind, name):
             subprocess.run(
                 [
                     'pw-metadata',
                     '-n',
                     'default',
                     '0',
-                    'default.audio.source',
-                    '{"name":"shiraz-test-tone"}',
+                    f'default.{kind}.source',
+                    f'{{"name":"{name}"}}',
                     'Spa:String:JSON',
                 ],
                 env=env,
                 check=True,
                 timeout=5,
             )
+
+        if legacy:
+            set_default('audio', 'shiraz-test-tone')
         manager = stack.enter_context(daemon(['wireplumber', *policy], env))
         for _ in range(100):
             listing = subprocess.check_output(
@@ -113,15 +124,23 @@ def test_runtime(runtime, probe):
             clients = subprocess.check_output(
                 ['pw-cli', 'ls', 'Client'], env=env, text=True, timeout=5
             )
+            # A connected policy client can precede its default metadata object.
+            defaults = subprocess.check_output(
+                ['pw-metadata', '-n', 'default'], env=env, text=True, timeout=5
+            )
             if (
-                'shiraz-test-camera' in listing
+                'default.audio.source' in defaults
+                and 'shiraz-inactive' in listing
+                and 'shiraz-test-camera' in listing
                 and 'shiraz-test-tone' in listing
+                and 'shiraz-test-quiet' in listing
                 and 'wireplumber' in clients.lower()
             ):
                 break
             time.sleep(0.05)
         else:
             raise RuntimeError('missing generated sources or session policy')
+        set_default('video', 'shiraz-test-camera')
         lib = runtime / '.local/lib'
         env.update(
             {

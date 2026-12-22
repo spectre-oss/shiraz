@@ -32,8 +32,7 @@
         <a href={githubRelease(tag)}>GitHub release notes</a>
       </div>
       {#if data.newer}<p class="caption">
-          You’re viewing an older release. <a href={root}>Get the latest version</a>
-          .
+          You’re viewing an older release. <a href={root}>Get the latest version</a>.
         </p>{/if}
     </div>
     <CliDownload {release} />
@@ -72,7 +71,7 @@
           {#if group.match !== isCli}
             <p class="caption">
               The <a href={resolve('/') + '#builder'}>browser builder</a>
-               combines a base with your APK. A base by itself has no app to run.
+              combines a base with your APK. A base by itself has no app to run.
             </p>
           {/if}
           <ul class="row-list">

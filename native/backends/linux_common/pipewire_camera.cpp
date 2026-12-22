@@ -3,6 +3,7 @@
 #include "shiraz/pipewire_socket.hpp"
 
 #ifdef SHIRAZ_HAVE_PIPEWIRE
+#include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/video/format-utils.h>
 #include <spa/pod/builder.h>
@@ -16,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 namespace shiraz::video_capture {
 namespace {
@@ -36,12 +38,24 @@ bool initialize(bool connected = false) {
 struct Sources {
     int sequence = -1;
     bool done = false;
+    uint32_t metadataId = PW_ID_ANY;
+    std::vector<std::pair<std::string, std::string>> names;
     long priority = 0;
     char serial[32]{};
 
-    static void global(void* data, uint32_t, uint32_t, const char* type, uint32_t,
-                       const spa_dict* props) {
-        if (!props || std::strcmp(type, PW_TYPE_INTERFACE_Node) != 0)
+    static void global(void* data, uint32_t id, uint32_t permissions, const char* type,
+                       uint32_t version, const spa_dict* props) {
+        if (!props)
+            return;
+        auto& self = *static_cast<Sources*>(data);
+        if (!std::strcmp(type, PW_TYPE_INTERFACE_Metadata)) {
+            const char* key = spa_dict_lookup(props, PW_KEY_METADATA_NAME);
+            if (key && !std::strcmp(key, "default") && (permissions & PW_PERM_R) &&
+                version >= PW_VERSION_METADATA)
+                self.metadataId = id;
+            return;
+        }
+        if (std::strcmp(type, PW_TYPE_INTERFACE_Node) != 0)
             return;
         const char* media = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
         const char* role = spa_dict_lookup(props, PW_KEY_MEDIA_ROLE);
@@ -50,7 +64,6 @@ struct Sources {
              std::strcmp(media, "Video/Source/Virtual") != 0) ||
             (role && (!std::strcmp(role, "Screen") || !std::strcmp(role, "ScreenCast"))))
             return;
-        auto& self = *static_cast<Sources*>(data);
         const char* number = spa_dict_lookup(props, PW_KEY_OBJECT_SERIAL);
         const char* name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
         const char* requested = std::getenv("SHIRAZ_PIPEWIRE_CAMERA_TARGET");
@@ -60,14 +73,35 @@ struct Sources {
         if (requested && *requested && std::strcmp(requested, number) != 0 &&
             (!name || std::strcmp(requested, name) != 0))
             return;
-        // A dormant virtual source can be advertised before the desktop's
-        // preferred camera. Inspect the complete registry before opening one.
+        if (name && *name && (!requested || !*requested))
+            self.names.emplace_back(name, number);
+        // Session priority is the fallback when the desktop has no preference.
         const char* priority = spa_dict_lookup(props, PW_KEY_PRIORITY_SESSION);
         const long rank = priority ? std::strtol(priority, nullptr, 10) : 0;
         if (self.serial[0] && rank <= self.priority)
             return;
         self.priority = rank;
         std::memcpy(self.serial, number, std::strlen(number) + 1);
+    }
+
+    static int property(void* data, uint32_t subject, const char* key, const char*,
+                        const char* value) {
+        if (subject != PW_ID_CORE || !key || !value || std::strcmp(key, "default.video.source"))
+            return 0;
+        auto& self = *static_cast<Sources*>(data);
+        if (auto* props = pw_properties_new_string(value)) {
+            // Only match cameras already visible on this connection. The value
+            // can be stale or refer to a screen or a device outside a portal.
+            if (const char* chosen = pw_properties_get(props, "name")) {
+                for (const auto& [name, number] : self.names)
+                    if (name == chosen) {
+                        std::memcpy(self.serial, number.c_str(), number.size() + 1);
+                        break;
+                    }
+            }
+            pw_properties_free(props);
+        }
+        return 0;
     }
 
     static void synced(void* data, uint32_t id, int seq) {
@@ -88,14 +122,33 @@ struct Sources {
             spa_hook syncHook{}, registryHook{};
             pw_core_add_listener(core, &syncHook, &coreEvents, this);
             pw_registry_add_listener(registry, &registryHook, &registryEvents, this);
-            sequence = pw_core_sync(core, PW_ID_CORE, 0);
             const auto deadline = Clock::now() + 200ms;
+            const auto roundtrip = [&] {
+                done = false;
+                sequence = pw_core_sync(core, PW_ID_CORE, 0);
+                while (sequence >= 0 && !done && Clock::now() < deadline)
+                    if (pw_loop_iterate(loop, 20) < 0)
+                        break;
+            };
             pw_loop_enter(loop);
-            while (sequence >= 0 && !done && Clock::now() < deadline)
-                if (pw_loop_iterate(loop, 20) < 0)
-                    break;
-            pw_loop_leave(loop);
+            roundtrip();
             spa_hook_remove(&registryHook);
+            if (done && names.size() > 1 && metadataId != PW_ID_ANY) {
+                auto* metadata = static_cast<pw_metadata*>(pw_registry_bind(
+                    registry, metadataId, PW_TYPE_INTERFACE_Metadata, PW_VERSION_METADATA, 0));
+                if (metadata) {
+                    spa_hook hook{};
+                    pw_metadata_events events{};
+                    events.version = PW_VERSION_METADATA_EVENTS;
+                    events.property = property;
+                    if (pw_metadata_add_listener(metadata, &hook, &events, this) >= 0) {
+                        roundtrip();
+                        spa_hook_remove(&hook);
+                    }
+                    pw_proxy_destroy(reinterpret_cast<pw_proxy*>(metadata));
+                }
+            }
+            pw_loop_leave(loop);
             spa_hook_remove(&syncHook);
             pw_proxy_destroy(reinterpret_cast<pw_proxy*>(registry));
         }

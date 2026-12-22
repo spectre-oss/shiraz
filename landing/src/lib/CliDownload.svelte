@@ -44,7 +44,7 @@
         <div class="flow">
           <p class="caption">
             Save the binary and its SHA-256 file in the same folder. Open a terminal there. Run <code>uname -m</code>
-             if you’re unsure which CPU you have.
+            if you’re unsure which CPU you have.
           </p>
           {#if checked.length > 1}
             <label>
@@ -57,10 +57,8 @@
           {/if}
           <Command text={example} label="Copy verification commands" />
           <p class="caption">
-            To open an APK, use <code>./{filename} run app.apk</code>
-            . You can also
-            <a href={resolve('/store/')}>find an app in the store</a>
-            .
+            To open an APK, use <code>./{filename} run app.apk</code>. You can also
+            <a href={resolve('/store/')}>find an app in the store</a>.
           </p>
         </div>
       </details>
