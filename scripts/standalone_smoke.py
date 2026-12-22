@@ -5,17 +5,60 @@
 import argparse
 import hashlib
 import json
+import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+USERNS_RESTRICTION = Path('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
 
 
-def smoke(binary, fixture, probe, base, pipewire_probe=None):
+def hosted_userns(runtime, cleanup):
+    """Allow only this fixture's extracted sandbox helper to set up its user namespace."""
+    if (
+        os.environ.get('GITHUB_ACTIONS') != 'true'
+        or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'
+    ):
+        raise RuntimeError('The test profile is only for GitHub-hosted runners')
+    if not USERNS_RESTRICTION.is_file() or USERNS_RESTRICTION.read_text().strip() != '1':
+        return
+    helper = runtime / 'bin/shiraz-sandbox-exec'
+    # Never grant a wildcard attachment, follow a link, or interpret profile syntax.
+    if (
+        not re.fullmatch(r'/[A-Za-z0-9_./ -]+', str(helper))
+        or not re.fullmatch(r'[0-9a-f]{64}', runtime.name)
+        or helper.resolve(strict=True) != helper
+        or not helper.is_file()
+    ):
+        raise RuntimeError('Invalid smoke-test sandbox helper path')
+    name = hashlib.sha256(os.fsencode(helper)).hexdigest()[:16]
+    profile = f'''abi <abi/4.0>,
+profile shiraz-fixture-{name} "{helper}" flags=(unconfined) {{
+  userns,
+}}
+'''
+
+    def apply(operation):
+        subprocess.run(
+            ['/usr/bin/sudo', '-n', '/sbin/apparmor_parser', operation],
+            input=profile,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+
+    apply('-a')
+    cleanup.callback(apply, '-R')
+    print('Enabled user namespaces for the isolated fixture sandbox helper', flush=True)
+
+
+def smoke(binary, fixture, probe, base, pipewire_probe=None, *, hosted_cleanup=None):
     # Registered app launches add a process hash to the native library path.
     # Exercise the same >256-byte paths on a direct run without a signing key.
     home = base / ('test home ' + 'x' * 72)
@@ -60,6 +103,8 @@ def smoke(binary, fixture, probe, base, pipewire_probe=None):
         from pipewire_smoke import test_runtime
 
         test_runtime(runtime, pipewire_probe.resolve())
+    if hosted_cleanup is not None:
+        hosted_userns(runtime, hosted_cleanup)
     vm = runtime / 'context/art_standalone/out/host/linux-x86/bin/dalvikvm64'
     inode = vm.stat().st_ino
     runs = runtime / 'build/runs' / original
@@ -215,13 +260,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, default=ROOT / 'dist/rust-cli/bin/shiraz')
     parser.add_argument('--pipewire-probe', type=Path)
+    parser.add_argument('--github-hosted-userns', action='store_true')
     parser.add_argument('--fixture', type=Path, default=ROOT / 'build/standalone-apk/fixture.apk')
     parser.add_argument(
         '--probe', type=Path, default=ROOT / 'build/standalone-apk/libshiraz-bionic-probe.so'
     )
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix='shiraz-standalone-') as tmp:
-        smoke(args.binary, args.fixture, args.probe, Path(tmp), args.pipewire_probe)
+    with tempfile.TemporaryDirectory(prefix='shiraz-standalone-') as tmp, ExitStack() as cleanup:
+        smoke(
+            args.binary,
+            args.fixture,
+            args.probe,
+            Path(tmp),
+            args.pipewire_probe,
+            hosted_cleanup=cleanup if args.github_hosted_userns else None,
+        )
 
 
 if __name__ == '__main__':

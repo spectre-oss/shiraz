@@ -3,19 +3,66 @@
 
 import hashlib
 import io
+import os
 import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import build_standalone_cli as standalone  # noqa: E402
 import standalone_notices as notices  # noqa: E402
+import standalone_smoke as smoke  # noqa: E402
 
 
 class StandaloneArchiveTests(unittest.TestCase):
+    def test_namespace_permission_is_scoped_to_one_hosted_fixture_and_always_removed(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(
+                os.environ, {'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted'}
+            ),
+            mock.patch.object(smoke.subprocess, 'run') as command,
+        ):
+            base = Path(tmp).resolve()
+            runtime = base / 'test home' / '.cache/shiraz/standalone' / ('a' * 64)
+            helper = runtime / 'bin/shiraz-sandbox-exec'
+            helper.parent.mkdir(parents=True)
+            helper.touch()
+            restriction = base / 'restricted'
+            with mock.patch.object(smoke, 'USERNS_RESTRICTION', restriction):
+                with ExitStack() as cleanup:
+                    smoke.hosted_userns(runtime, cleanup)
+                    restriction.write_text('0')
+                    smoke.hosted_userns(runtime, cleanup)
+                command.assert_not_called()
+                restriction.write_text('1')
+                with self.assertRaisesRegex(RuntimeError, 'fixture failed'), ExitStack() as cleanup:
+                    smoke.hosted_userns(runtime, cleanup)
+                    self.assertEqual(command.call_count, 1)
+                    raise RuntimeError('fixture failed')
+                add, remove = command.call_args_list
+                self.assertEqual([add.args[0][-1], remove.args[0][-1]], ['-a', '-R'])
+                self.assertEqual(add.kwargs['input'], remove.kwargs['input'])
+                self.assertIn(f'"{helper}" flags=(unconfined)', add.kwargs['input'])
+                self.assertIn('userns,', add.kwargs['input'])
+                self.assertNotIn('*', add.kwargs['input'])
+                command.reset_mock()
+                with ExitStack() as cleanup:
+                    with self.assertRaisesRegex(RuntimeError, 'Invalid'):
+                        smoke.hosted_userns(base / '*' / runtime.name, cleanup)
+                    with self.assertRaisesRegex(RuntimeError, 'Invalid'):
+                        helper.rename(helper.with_suffix('.real'))
+                        helper.symlink_to(helper.with_suffix('.real'))
+                        smoke.hosted_userns(runtime, cleanup)
+                    os.environ['RUNNER_ENVIRONMENT'] = 'self-hosted'
+                    with self.assertRaisesRegex(RuntimeError, 'GitHub-hosted'):
+                        smoke.hosted_userns(runtime, cleanup)
+                command.assert_not_called()
+
     def test_native_build_targets_and_media_requirements(self):
         for arch in ('x86_64', 'aarch64'):
             with (

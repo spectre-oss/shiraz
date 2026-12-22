@@ -12,6 +12,15 @@ required isolation, launch fails. The legacy fallback environment setting cannot
 disable these checks. Intentionally using `--no-sandbox` on a local APK removes
 this protection. Store launches always request confinement.
 
+On systems that restrict unprivileged user namespaces, the administrator
+must allow the verified sandbox helper to create one. Ubuntu documents
+[per-application AppArmor profiles](https://documentation.ubuntu.com/release-notes/24.04/).
+Keep the system-wide restriction in place. Avoid permanent permissions for
+wildcard paths or binaries in a writable cache. The release test uses an
+ephemeral profile for the exact helper extracted by its own fixture on a
+GitHub-hosted runner. It removes that profile on test exit. The distributed
+executable never installs a profile or invokes sudo.
+
 - The guest sees its own inspected APK copy, framework and runtime libraries,
   system fonts, selected loader and network configuration, and a restricted
   process and graphics filesystem. Its writable mounts include its own data,

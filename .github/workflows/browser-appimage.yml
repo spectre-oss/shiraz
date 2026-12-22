@@ -68,7 +68,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            autoconf automake bison build-essential ca-certificates cmake flatpak flex \
+            apparmor autoconf automake bison build-essential ca-certificates cmake flatpak flex \
             gettext git libasound2-dev libcairo2-dev libcap-dev libdbus-1-dev libegl1-mesa-dev \
             libelf-dev libfontconfig1-dev libfreetype-dev libgbm-dev libgles2-mesa-dev libmd-dev \
             libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev \
@@ -138,7 +138,9 @@ jobs:
             export CARGO="$(rustup which cargo)"
             export RUSTC="$(rustup which rustc)"
             make rust-standalone-package RUST_STANDALONE_RELEASE=yes
-            make rust-standalone-smoke TEST_PIPEWIRE=yes
+            # Ubuntu restricts user namespaces. Scope the test permission to
+            # the extracted helper and remove it when the fixture exits.
+            make rust-standalone-smoke TEST_PIPEWIRE=yes TEST_HOSTED_USERNS=yes
           '
           (cd dist/rust-cli/bin && sha256sum --check shiraz.sha256)
           install -m755 dist/rust-cli/bin/shiraz "dist/$CLI"

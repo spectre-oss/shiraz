@@ -136,6 +136,12 @@ is stopped. A regular Cargo build still uses the source tree's runtime.
 Graphical apps need a Linux desktop, and APKs with native libraries need compatible
 code for the host CPU. Android API coverage remains experimental.
 
+If startup reports `private filesystem unavailable` and a denial on
+`/proc/self/setgroups`, check whether your host allows the sandbox helper to
+create a user namespace. [Ubuntu's AppArmor policy](https://documentation.ubuntu.com/release-notes/24.04/)
+can restrict this. See [Linux APK isolation](SECURITY.md#linux-apk-isolation)
+before running on a managed machine.
+
 For distribution, `make rust-standalone-release` includes license texts from
 the locked Rust dependencies, runs the standalone smoke test and verifies
 `shiraz.sha256`. Keep Cargo's cached crates available for this offline step.

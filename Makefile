@@ -2212,7 +2212,8 @@ rust-standalone-smoke: $(if $(filter yes,$(TEST_PIPEWIRE)),build/test-pipewire-c
 	$(CC) -shared -fPIC -nostdlib -Wl,-z,defs $(JNI_CFLAGS) tests/bionic_load.c -o build/standalone-apk/libshiraz-bionic-probe.so
 	# Require Android libc so a host dlopen fallback cannot mask a broken guest loader.
 	$(if $(wildcard .local/bin/patchelf),.local/bin/patchelf,patchelf) --add-needed libc.so build/standalone-apk/libshiraz-bionic-probe.so
-	python3 scripts/standalone_smoke.py $(if $(filter yes,$(TEST_PIPEWIRE)),--pipewire-probe build/test-pipewire-capture)
+	python3 scripts/standalone_smoke.py $(if $(filter yes,$(TEST_PIPEWIRE)),--pipewire-probe build/test-pipewire-capture) \
+		$(if $(filter yes,$(TEST_HOSTED_USERNS)),--github-hosted-userns)
 
 rust-check:
 	$(CARGO) check --manifest-path $(RUST_MANIFEST) --workspace --all-targets
