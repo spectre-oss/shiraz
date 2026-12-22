@@ -105,8 +105,14 @@ class StandaloneArchiveTests(unittest.TestCase):
 
     def test_rejects_application_apks_and_external_symlinks(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / 'runtime'
+            staging = Path(tmp) / 'staging'
+            staging.mkdir()
+            alias = Path(tmp) / 'alias'
+            alias.symlink_to(staging, target_is_directory=True)
+            root = alias / 'runtime'
             root.mkdir()
+            (root / 'VERSION').write_text('0.1.0')
+            self.assertEqual(standalone.write_archive(root, io.BytesIO()), 5)
             apk = root / 'unexpected.apk'
             apk.write_bytes(b'apk')
             with self.assertRaisesRegex(RuntimeError, 'application APK'):

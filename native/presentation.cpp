@@ -340,15 +340,24 @@ std::atomic<unsigned> text_input_request{0};
 std::atomic<unsigned> pointer_capture_request{0};
 std::mutex active_controllers_mutex;
 std::unordered_map<int, SDL_GameController*> active_controllers;
-thread_local bool presenting = false;
+struct ActivePresentation;
+thread_local ActivePresentation* presenting = nullptr;
 thread_local SDL_Window* active_window = nullptr;
 struct ActivePresentation {
+    const Uint32 textEvent = SDL_RegisterEvents(1);
+    std::deque<SDL_Event> pendingText;
+
     ActivePresentation() {
-        presenting = true;
+        if (textEvent == Uint32(-1))
+            throw std::runtime_error("Cannot allocate live text event");
+        presenting = this;
     }
     ~ActivePresentation() {
+        for (const SDL_Event& event : pendingText)
+            if (event.type == SDL_TEXTEDITING_EXT)
+                SDL_free(event.editExt.text);
         active_window = nullptr;
-        presenting = false;
+        presenting = nullptr;
     }
 };
 struct Video {
@@ -551,6 +560,29 @@ void lockAspect(SDL_Window* window, double ratio, int lastWidth, int lastHeight,
     shiraz::snap_window_aspect(ratio, lastWidth, lastHeight, maxWidth, maxHeight, width, height);
 }
 } // namespace
+
+bool push_text_event(SDL_Event& event) {
+    if (!presenting || !active_window ||
+        (event.type != SDL_TEXTINPUT && event.type != SDL_TEXTEDITING &&
+         event.type != SDL_TEXTEDITING_EXT))
+        return false;
+    // SDL2 keeps short text inline. sdl2-compat passes synthetic edits through
+    // SDL3's pointer-based queue. Keep the SDL2 event here and queue only an
+    // ordering marker, so neither text nor an owning pointer crosses that ABI.
+    SDL_Event marker{};
+    marker.type = presenting->textEvent;
+    marker.user.windowID = SDL_GetWindowID(active_window);
+    auto& queue = presenting->pendingText;
+    queue.push_back(event);
+    if (SDL_PushEvent(&marker) != 1) {
+        queue.pop_back();
+        return false;
+    }
+    if (event.type == SDL_TEXTEDITING_EXT)
+        event.editExt.text = nullptr;
+    return true;
+}
+
 DisplayGeometry prepare_presentation(int width, int height) {
     DisplayGeometry::from(width, height, width, height);
     if (presenting || preparedWindow)
@@ -1545,7 +1577,8 @@ void present(const Surface& initial, const std::string& title, int frames,
                 command.user.data1 = reinterpret_cast<void*>(intptr_t(width));
                 command.user.data2 = reinterpret_cast<void*>(intptr_t(height));
             }
-            if (SDL_PushEvent(&command) != 1)
+            if (command.type == SDL_TEXTINPUT ? !push_text_event(command)
+                                              : SDL_PushEvent(&command) != 1)
                 throw std::runtime_error("Cannot enqueue live input");
             std::cerr << "SHIRAZ_LIVE_INPUT " << ++liveSequence << " queued\n";
         }
@@ -1820,6 +1853,14 @@ void present(const Surface& initial, const std::string& title, int frames,
                         break;
                 }
             }
+            if (event.type == active.textEvent && ownWindow(event.user.windowID)) {
+                if (active.pendingText.empty())
+                    throw std::runtime_error("Live text queue mismatch");
+                const Uint32 timestamp = event.common.timestamp;
+                event = active.pendingText.front();
+                active.pendingText.pop_front();
+                event.common.timestamp = timestamp;
+            }
             if (event.type == SDL_TEXTEDITING && preedit && ownWindow(event.edit.windowID)) {
                 const auto length = strnlen(event.edit.text, sizeof(event.edit.text));
                 if (length == sizeof(event.edit.text))
@@ -1828,13 +1869,11 @@ void present(const Surface& initial, const std::string& title, int frames,
                         eventTime(event.edit.timestamp));
             }
             if (event.type == SDL_TEXTEDITING_EXT) {
-                std::string composing;
-                if (event.editExt.text) {
-                    const auto length = strnlen(event.editExt.text, 65536);
-                    composing.assign(event.editExt.text, length);
-                    SDL_free(event.editExt.text);
-                }
+                std::unique_ptr<char, decltype(&SDL_free)> buffer(event.editExt.text, SDL_free);
                 if (preedit && ownWindow(event.editExt.windowID)) {
+                    std::string composing;
+                    if (buffer)
+                        composing.assign(buffer.get(), strnlen(buffer.get(), 65536));
                     preedit(composing, event.editExt.start, event.editExt.length,
                             eventTime(event.editExt.timestamp));
                 }

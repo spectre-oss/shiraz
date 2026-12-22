@@ -132,7 +132,13 @@ int SDLCALL virtual_rumble(void* userdata, Uint16 low, Uint16 high) {
     ++log->calls;
     log->low = low;
     log->high = high;
-    return 0;
+    // sdl2-compat 2.32.74 and 2.32.76 forward the virtual callback's result
+    // directly to SDL3 as a bool. Native SDL2 expects a zero success code.
+    SDL_version version{};
+    SDL_GetVersion(&version);
+    const bool forwardsBool =
+        version.major == 2 && version.minor == 32 && (version.patch == 74 || version.patch == 76);
+    return forwardsBool ? 1 : 0;
 }
 
 void test_live_sdl_presentation() {

@@ -4,6 +4,7 @@
 #include "shiraz/sdl_keyboard.hpp"
 #include "shiraz/win32/d3d11_probe.hpp"
 #endif
+#include "shiraz/live_input.hpp"
 #include "shiraz/presentation.hpp"
 #include "shiraz/presentation_input.hpp"
 #if defined(__linux__)
@@ -268,6 +269,7 @@ int main() {
     });
     // Desktop text delivery stays enabled when an Android app hides its soft IME.
     int textTicks = 0;
+    std::vector<std::string> committedText;
     std::vector<std::string> preedits;
     std::vector<int> preeditStarts;
     shiraz::present(
@@ -280,30 +282,35 @@ int main() {
                 std::strncpy(edit.edit.text, "nihon", sizeof(edit.edit.text) - 1);
                 edit.edit.start = 2;
                 edit.edit.length = 3;
-                assert(SDL_PushEvent(&edit) == 1);
+                assert(shiraz::push_text_event(edit));
             } else if (textTicks == 1) {
                 SDL_Event editExt{};
                 editExt.type = SDL_TEXTEDITING_EXT;
                 editExt.editExt.text = SDL_strdup("kanji");
                 editExt.editExt.start = 0;
                 editExt.editExt.length = 5;
-                assert(SDL_PushEvent(&editExt) == 1);
+                assert(shiraz::push_text_event(editExt));
+                assert(editExt.editExt.text == nullptr);
+                auto input = shiraz::live_event("text \"café\"", 0);
+                assert(shiraz::push_text_event(input));
             } else if (textTicks == 2) {
                 SDL_Event cancel{};
                 cancel.type = SDL_TEXTEDITING;
                 cancel.edit.text[0] = '\0';
                 cancel.edit.start = 0;
                 cancel.edit.length = 0;
-                assert(SDL_PushEvent(&cancel) == 1);
+                assert(shiraz::push_text_event(cancel));
             }
             shiraz::request_text_input((++textTicks % 2) == 0);
             return true;
         },
-        {}, {}, [](const std::string&, int64_t) {}, {}, {}, {}, {}, {}, {},
+        {}, {}, [&](const std::string& value, int64_t) { committedText.push_back(value); }, {}, {},
+        {}, {}, {}, {},
         [&](const std::string& composing, int start, int, int64_t) {
             preedits.push_back(composing);
             preeditStarts.push_back(start);
         });
+    assert(committedText == std::vector<std::string>{"café"});
     assert(preedits.size() == 3 && preedits[0] == "nihon" && preedits[1] == "kanji" &&
            preedits[2].empty());
     assert(preeditStarts.size() == 3 && preeditStarts[0] == 2 && preeditStarts[1] == 0 &&

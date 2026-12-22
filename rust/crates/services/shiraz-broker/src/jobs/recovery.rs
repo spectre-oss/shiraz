@@ -279,10 +279,7 @@ pub fn retire_lock(registry: &PackageRegistry, token: &str) -> Result<bool> {
                     r.get(0)
                 })
                 .optional()?;
-            if in_recovery.is_some() {
-                return Ok(false);
-            }
-            Ok(true)
+            Ok(in_recovery.is_none())
         })
         .map_err(BrokerError::from)?;
 

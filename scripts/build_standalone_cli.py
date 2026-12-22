@@ -172,6 +172,8 @@ def check_runtime(root):
 def write_archive(root, out):
     # Emit only regular files and earlier hard links. Deduplicate identical copies
     # (including ART sonames) without retaining staging or host symlinks.
+    # The temporary directory itself can have a symlinked ancestor (macOS /var).
+    root = root.resolve(strict=True)
     seen = {}
     size = 0
     with gzip.GzipFile(fileobj=out, filename='', mode='wb', mtime=0, compresslevel=6) as gz:

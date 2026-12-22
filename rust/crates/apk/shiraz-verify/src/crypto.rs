@@ -479,8 +479,8 @@ impl BigUint {
     pub fn sub(&self, other: &Self) -> Self {
         let mut out = Vec::with_capacity(self.limbs.len());
         let mut borrow = 0i64;
-        for i in 0..self.limbs.len() {
-            let a = i64::from(self.limbs[i]);
+        for (i, &limb) in self.limbs.iter().enumerate() {
+            let a = i64::from(limb);
             let b = i64::from(other.limbs.get(i).copied().unwrap_or(0));
             let diff = a - b - borrow;
             if diff < 0 {
@@ -552,16 +552,15 @@ impl BigUint {
 
     fn sub_shifted(&mut self, rhs: &Self, word_shift: usize, bit_shift: usize) {
         let mut borrow = 0i64;
-        let max_len = self.limbs.len();
-        for idx in word_shift..max_len {
-            let a = i64::from(self.limbs[idx]);
+        for (idx, limb) in self.limbs.iter_mut().enumerate().skip(word_shift) {
+            let a = i64::from(*limb);
             let b = i64::from(shifted_limb(&rhs.limbs, word_shift, bit_shift, idx));
             let diff = a - b - borrow;
             if diff < 0 {
-                self.limbs[idx] = (diff + (1i64 << 32)) as u32;
+                *limb = (diff + (1i64 << 32)) as u32;
                 borrow = 1;
             } else {
-                self.limbs[idx] = diff as u32;
+                *limb = diff as u32;
                 borrow = 0;
             }
         }

@@ -16,6 +16,10 @@
 #include <string>
 #include <vector>
 namespace shiraz {
+// Queue synthetic text on the presentation thread. On success ownership of
+// an SDL_TEXTEDITING_EXT buffer moves to the presenter.
+bool push_text_event(SDL_Event& event);
+
 // Opt-in append-only local command stream. A newline commits one command.
 class LiveInput {
     int fd_ = -1;

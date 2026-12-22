@@ -2076,14 +2076,12 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
                     c.set_matrix(&next_matrix);
                 }
             }
-            if simple
-                && state.simple_paint_valid
-                && state.paint_values == i
-                && state.paint_scalars == f
-            {
-                return Ok::<bool, String>(true);
-            }
-            Ok(false)
+            Ok::<bool, String>(
+                simple
+                    && state.simple_paint_valid
+                    && state.paint_values == i
+                    && state.paint_scalars == f,
+            )
         })?;
         if hit {
             return Ok(());
