@@ -22,7 +22,7 @@ for p in (str(SRC_DIR), str(PY_TESTS_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from shiraz import (
+from shiraz import (  # noqa: E402
     architecture,
     host_layout,
     launch_settings,
@@ -31,8 +31,8 @@ from shiraz import (
     spectre_daemon,
     warm_pool,
 )
-from shiraz.apk import FormatError
-from shiraz.package_registry import PackageRegistry
+from shiraz.apk import FormatError  # noqa: E402
+from shiraz.package_registry import PackageRegistry  # noqa: E402
 
 
 class PlatformParityTests(unittest.TestCase):
@@ -84,7 +84,9 @@ class PlatformParityTests(unittest.TestCase):
                 cls.proc.wait(timeout=5)
 
     def call(self, payload: dict) -> dict:
-        assert self.proc is not None and self.proc.stdin is not None and self.proc.stdout is not None
+        assert (
+            self.proc is not None and self.proc.stdin is not None and self.proc.stdout is not None
+        )
         self.proc.stdin.write(json.dumps(payload, allow_nan=False) + "\n")
         self.proc.stdin.flush()
         line = self.proc.stdout.readline()
@@ -119,15 +121,17 @@ class PlatformParityTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             platform_paths.host_os("Plan9")
-        self.assertFalse(
-            self.call({"op": "paths_naming", "stem": "ok", "system": "Plan9"})["ok"]
-        )
+        self.assertFalse(self.call({"op": "paths_naming", "stem": "ok", "system": "Plan9"})["ok"])
 
         cases = [
             ("Linux", {"HOME": "/home/alice"}, "net.osmand.plus"),
             (
                 "Linux",
-                {"HOME": "/home/alice", "XDG_DATA_HOME": "/srv/data", "SHIRAZ_HOST_XDG_CACHE_HOME": "/srv/cache"},
+                {
+                    "HOME": "/home/alice",
+                    "XDG_DATA_HOME": "/srv/data",
+                    "SHIRAZ_HOST_XDG_CACHE_HOME": "/srv/cache",
+                },
                 "org.foss.app_1",
             ),
             ("Linux", {"HOME": "/home/alice", "XDG_DATA_HOME": "relative/dir"}, "net.osmand.plus"),
@@ -162,7 +166,9 @@ class PlatformParityTests(unittest.TestCase):
             self.assertEqual(rs["config_home"], str(platform_paths.config_home(env, system)))
             self.assertEqual(rs["state_home"], str(platform_paths.state_home(env, system)))
             self.assertEqual(rs["app_data_dir"], str(platform_paths.app_data_dir(pkg, env, system)))
-            self.assertEqual(rs["app_cache_dir"], str(platform_paths.app_cache_dir(pkg, env, system)))
+            self.assertEqual(
+                rs["app_cache_dir"], str(platform_paths.app_cache_dir(pkg, env, system))
+            )
 
         for bad_pkg in ("", "noperiod", "../escape", "com.example/evil"):
             with self.assertRaises(ValueError):
@@ -234,7 +240,9 @@ class PlatformParityTests(unittest.TestCase):
             ]:
                 rs_res = self.call({"op": "paths_resolve_non_strict", "path": p})
                 self.assertTrue(rs_res["ok"], rs_res)
-                self.assertEqual(rs_res["path"], str(Path(p).resolve(strict=False)), p)
+                # Python 3.12 Path.resolve adds a stat that raises on a loop.
+                # Compare the documented non-strict POSIX result for every input.
+                self.assertEqual(rs_res["path"], os.path.realpath(p, strict=False), p)
 
             for root, uid in [
                 ("/shiraz", None),
@@ -276,7 +284,9 @@ class PlatformParityTests(unittest.TestCase):
             os.chmod(frm, 0o600)
 
             ok_pair = {"input": str(inp), "frame": str(frm)}
-            self.assertEqual(launch_settings.normalize_settings({"embed": ok_pair})["embed"], ok_pair)
+            self.assertEqual(
+                launch_settings.normalize_settings({"embed": ok_pair})["embed"], ok_pair
+            )
             self.assertTrue(self.call({"op": "paths_embed_host", **ok_pair})["ok"])
 
             # Bad dir mode 0o755
@@ -442,10 +452,14 @@ class PlatformParityTests(unittest.TestCase):
             a = root / "a.txt"
             b = root / "b.txt"
             self.assertTrue(
-                self.call({"op": "lock_atomic", "path": str(a), "text": "alpha", "private": True})["ok"]
+                self.call({"op": "lock_atomic", "path": str(a), "text": "alpha", "private": True})[
+                    "ok"
+                ]
             )
             self.assertTrue(
-                self.call({"op": "lock_atomic", "path": str(b), "text": "beta", "private": True})["ok"]
+                self.call({"op": "lock_atomic", "path": str(b), "text": "beta", "private": True})[
+                    "ok"
+                ]
             )
             self.assertEqual(a.stat().st_mode & 0o777, 0o600)
             self.assertEqual(a.read_text(encoding="utf-8"), "alpha")
@@ -519,7 +533,9 @@ class PlatformParityTests(unittest.TestCase):
             self.assertEqual(rs_env["SHIRAZ_RUNTIME_LOADER"], py_target["SHIRAZ_RUNTIME_LOADER"])
             self.assertEqual(rs_env["SHIRAZ_LOCAL_LIB_DIR"], py_target["SHIRAZ_LOCAL_LIB_DIR"])
             self.assertEqual(rs_env["SHIRAZ_FAST_INSPECT"], py_target["SHIRAZ_FAST_INSPECT"])
-            self.assertEqual(rs_env["SHIRAZ_CACHE_NATIVE_LIBS"], py_target["SHIRAZ_CACHE_NATIVE_LIBS"])
+            self.assertEqual(
+                rs_env["SHIRAZ_CACHE_NATIVE_LIBS"], py_target["SHIRAZ_CACHE_NATIVE_LIBS"]
+            )
             self.assertEqual(
                 rs_env["SHIRAZ_HOST_SDL_RENDER_DRIVER"],
                 py_target["SHIRAZ_HOST_SDL_RENDER_DRIVER"],

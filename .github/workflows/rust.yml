@@ -27,11 +27,15 @@ jobs:
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Clippy
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
-      - name: Install audio headers for the daemon integration test
+      - name: Install audio headers and headless Mesa for integration tests
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libogg-dev libopus-dev
+          sudo apt-get install -y --no-install-recommends \
+            libogg-dev libopus-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
       - name: Tests
+        env:
+          EGL_PLATFORM: surfaceless
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: cargo test --manifest-path rust/Cargo.toml --workspace
       - name: Rust NDK API coverage and binding checks
         run: make rust-ndk-audit
