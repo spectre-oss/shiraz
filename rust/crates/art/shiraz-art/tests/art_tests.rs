@@ -365,6 +365,22 @@ fn test_device_profile_validation_and_persistence() {
     assert!(prof_env.contains_key("SHIRAZ_ANDROID_FINGERPRINT"));
 }
 
+// A mock VM forked by another test may still hold our CLOEXEC file
+// description until exec. Only wait after dropping all local session guards.
+fn wait_for_session_release(data: &Path) {
+    let file = File::open(data.join(".session.lock")).expect("session file");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return file.unlock().expect("release test lock"),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(err) => panic!("previous test session did not release its lock: {err}"),
+        }
+    }
+}
+
 #[test]
 fn test_package_session_locks_and_timestamps() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -381,6 +397,7 @@ fn test_package_session_locks_and_timestamps() {
     drop(g2);
     drop(g1);
 
+    wait_for_session_release(data);
     let g3 = package_session(data, &d2, Some("test.app")).expect("upgraded");
     assert!(g3.timestamps().last_update_time > 0);
     drop(g3);
@@ -640,7 +657,7 @@ fn test_prepare_direct_activity_and_manifest_helpers() {
         Some("10001")
     );
     let metadata = prep.work_dir.join("application.properties");
-    let session = prep.data_dir.join(".session.lock");
+    let data = prep.data_dir.clone();
     assert!(
         fs::read_to_string(&metadata)
             .unwrap()
@@ -649,9 +666,7 @@ fn test_prepare_direct_activity_and_manifest_helpers() {
     drop(prep);
     // Reusing APK bytes and native libraries must never cache previous consent.
     for (marker, decision) in [("1", "true"), ("0", "false"), ("true", "false")] {
-        // Other tests fork mock VMs concurrently. Wait until the previous
-        // session's CLOEXEC descriptors have left those children as well.
-        File::open(&session).unwrap().lock().unwrap();
+        wait_for_session_release(&data);
         let key = shiraz_play_services::POLICY_VAR;
         launch.environ.insert(key.into(), marker.into());
         let next = prepare_direct_activity(&launch).unwrap();
@@ -718,6 +733,7 @@ fn test_run_activity_mock_vm_writes_result_json_and_diagnostics() {
     )
     .expect("write fail vm");
     fs::set_permissions(&vm_path, fs::Permissions::from_mode(0o755)).expect("chmod");
+    wait_for_session_release(&app_data_path(&root, "org.run.app", &env).unwrap());
     let err = run_activity(&opts).expect_err("should fail");
     assert!(err.to_string().contains("android.os.TestCls"), "err={err}");
     let ev2: serde_json::Value =
