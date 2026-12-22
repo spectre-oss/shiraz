@@ -27,11 +27,12 @@ jobs:
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Clippy
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
-      - name: Install audio headers and headless Mesa for integration tests
+      - name: Install audio, headless Mesa and ARM64 test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libogg-dev libopus-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+            libogg-dev libopus-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgles2 \
+            binutils gcc-aarch64-linux-gnu libc6-dev-arm64-cross
       - name: Tests
         env:
           EGL_PLATFORM: surfaceless
