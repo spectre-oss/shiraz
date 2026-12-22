@@ -56,4 +56,4 @@ jobs:
             python3 "$s"
           done
       - name: E2E tests (rust mode)
-        run: python3 rust/tests/e2e/runner.py --tier all --mode rust
+        run: python3 -X faulthandler rust/tests/e2e/runner.py --tier all --mode rust --verbose

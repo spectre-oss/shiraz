@@ -14,6 +14,9 @@ class JobScheduler:
         self.stop = threading.Event()
         self.failures = deque(maxlen=64)
         self.lock_collector = job_recovery.LockCollector(broker.registry)
+        # Manual ticks may overlap the worker. They share one scandir iterator,
+        # and advancing or closing it can release the GIL.
+        self._collector_lock = threading.Lock()
         self.recovery_cursor = 0
         self.cursor = 0
         self.thread = threading.Thread(target=self._run, name='shiraz-job-scheduler', daemon=True)
@@ -86,8 +89,9 @@ class JobScheduler:
     def tick(self):
         self.reconcile_running()
         self.recover_abandoned()
-        if not self.stop.is_set() and not self.broker.closed:
-            self.lock_collector.tick()
+        with self._collector_lock:
+            if not self.stop.is_set() and not self.broker.closed:
+                self.lock_collector.tick()
         # Full bounded discovery avoids starving later packages behind busy rows.
         rows = self.broker.registry.due_persisted_jobs(limit=GLOBAL_LIMIT)
         if not rows:
@@ -141,4 +145,5 @@ class JobScheduler:
         self.thread.join(15)
         if self.thread.is_alive():
             raise RuntimeError('Job scheduler did not stop')
-        self.lock_collector.close()
+        with self._collector_lock:
+            self.lock_collector.close()

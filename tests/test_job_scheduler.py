@@ -51,6 +51,30 @@ class JobSchedulerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'closed'):
                 self.broker.start_job_scheduler()
 
+    def test_manual_and_background_ticks_serialize_the_directory_scan(self):
+        started = threading.Event()
+        second = threading.Event()
+        overlap = threading.Event()
+
+        def scan():
+            if started.is_set():
+                second.set()
+                return
+            started.set()
+            if second.wait(0.25):
+                overlap.set()
+
+        with patch.object(self.scheduler.lock_collector, 'tick', side_effect=scan):
+            self.scheduler.thread.start()
+            try:
+                self.assertTrue(started.wait(5))
+                self.scheduler.tick()
+            finally:
+                self.scheduler.close()
+        self.assertTrue(second.is_set())
+        self.assertFalse(overlap.is_set())
+        self.assertEqual(list(self.scheduler.failures), [])
+
     def test_candidates_rotate_past_busy_first_page(self):
         rows = [
             dict(package='test.owner', owner_uid=1, apk_sha256='a' * 64, id=i, revision='b' * 32)
