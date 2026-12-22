@@ -66,9 +66,9 @@ Default display: 720x1280. SHIRAZ_ART_MODE=jit (default), aot, or interpreter.
 SHIRAZ_ART_HEAP_MB: Java heap cap in MiB, 128..512 (default 512).
 SHIRAZ_ART_INIT_HEAP_MB: optional initial Java heap in MiB, 16..heap cap.
 SHIRAZ_SANDBOX_NAMESPACES=1 enables user/UTS/IPC (+net under --no-internet) namespaces.
-Data persists under XDG_DATA_HOME/shiraz-apps/<package>; logs are under
-XDG_CACHE_HOME/shiraz-apps/<package>/runs. Use an external timeout command
-for a wall-clock limit. This experimental runtime does not promise full APK compatibility.
+App data lives under XDG_DATA_HOME/shiraz-apps/<package>. Temporary files use
+XDG_CACHE_HOME and logs use XDG_STATE_HOME/shiraz-apps/<package>/runs.
+Use an external timeout command for a wall-clock limit. This experimental runtime does not promise full APK compatibility.
 ";
 
 #[derive(Debug, Clone, Default)]
@@ -144,6 +144,7 @@ struct DiagnosticReport {
     initial_heap_mib: Option<u32>,
     data_dir: Option<String>,
     cache_dir: Option<String>,
+    log_dir: Option<String>,
     paths: DiagnosticPaths,
 }
 
@@ -502,20 +503,8 @@ fn existing_file(path: &Path) -> Option<String> {
 }
 
 fn detect_pipewire_socket() -> Option<String> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
-    let sock = PathBuf::from(runtime).join("pipewire-0");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::FileTypeExt;
-        let meta = fs::metadata(&sock).ok()?;
-        meta.file_type()
-            .is_socket()
-            .then(|| sock.to_string_lossy().into_owned())
-    }
-    #[cfg(not(unix))]
-    {
-        sock.exists().then(|| sock.to_string_lossy().into_owned())
-    }
+    shiraz_platform::paths::pipewire_socket(&shiraz_platform::paths::current_env())
+        .map(|sock| sock.to_string_lossy().into_owned())
 }
 
 fn probe_diagnostic_paths(root: &Path) -> DiagnosticPaths {
@@ -603,30 +592,22 @@ fn run_diagnose(root: &Path, packaged_layout: bool, opts: &CliOptions) -> Result
     };
 
     let pkg_for_dirs = facts.as_ref().map(|f| f.package.as_str());
-    let data_dir = match (&opts.data_dir, pkg_for_dirs) {
-        (Some(d), _) => absolute_canonical(d, "data directory")
-            .ok()
-            .map(|p| p.to_string_lossy().into_owned()),
-        (None, Some(pkg)) => resolve_xdg("XDG_DATA_HOME", ".local/share").ok().map(|p| {
-            p.join("shiraz-apps")
-                .join(pkg)
-                .to_string_lossy()
-                .into_owned()
-        }),
-        (None, None) => resolve_xdg("XDG_DATA_HOME", ".local/share")
-            .ok()
-            .map(|p| p.join("shiraz-apps").to_string_lossy().into_owned()),
+    let app_dir = |key, fallback| {
+        let path = resolve_xdg(key, fallback).ok()?.join("shiraz-apps");
+        let path = match pkg_for_dirs {
+            Some(pkg) => path.join(pkg),
+            None => path,
+        };
+        resolve_non_strict(&path).ok()
     };
-    let cache_dir = resolve_xdg("XDG_CACHE_HOME", ".cache")
-        .ok()
-        .map(|p| match pkg_for_dirs {
-            Some(pkg) => p
-                .join("shiraz-apps")
-                .join(pkg)
-                .to_string_lossy()
-                .into_owned(),
-            None => p.join("shiraz-apps").to_string_lossy().into_owned(),
-        });
+    let data_dir = match &opts.data_dir {
+        Some(dir) => absolute_canonical(dir, "data directory").ok(),
+        None => app_dir("XDG_DATA_HOME", ".local/share"),
+    }
+    .map(|p| p.to_string_lossy().into_owned());
+    let cache_dir = app_dir("XDG_CACHE_HOME", ".cache").map(|p| p.to_string_lossy().into_owned());
+    let log_dir = app_dir("XDG_STATE_HOME", ".local/state")
+        .map(|p| p.join("runs").to_string_lossy().into_owned());
 
     let packaged_aot = facts.as_ref().is_some_and(|f| f.aot);
     let runtime_base_aot = !packaged_aot && check_runtime_base_aot(&art, &share);
@@ -662,6 +643,7 @@ fn run_diagnose(root: &Path, packaged_layout: bool, opts: &CliOptions) -> Result
         initial_heap_mib: init_heap_mib,
         data_dir,
         cache_dir,
+        log_dir,
         paths: probe_diagnostic_paths(root),
     };
 
@@ -731,6 +713,9 @@ fn run_diagnose(root: &Path, packaged_layout: bool, opts: &CliOptions) -> Result
     }
     if let Some(ref c) = report.cache_dir {
         println!("Cache: {c}");
+    }
+    if let Some(ref logs) = report.log_dir {
+        println!("Logs: {logs}");
     }
     fn fmt_opt(v: &Option<String>) -> &str {
         v.as_deref().unwrap_or("absent")
@@ -1124,11 +1109,15 @@ fn configure_runtime_env(
     effective_library_path: &str,
     facts: &LaunchFacts,
     in_flatpak: bool,
+    no_internet: bool,
 ) -> Result<(), String> {
     // SAFETY: Process is single-threaded prior to exec.
     let set_env = |key: &str, val: &str| unsafe { std::env::set_var(key, val) };
     let unset_env = |key: &str| unsafe { std::env::remove_var(key) };
 
+    if no_internet {
+        set_env("SHIRAZ_SANDBOX_NETWORK", "0");
+    }
     if std::env::var_os("SHIRAZ_AUDIO_DEVICE").is_none()
         && detect_pipewire_socket().is_some()
         && usr
@@ -1404,9 +1393,13 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
     let cache = resolve_xdg("XDG_CACHE_HOME", ".cache")?
         .join("shiraz-apps")
         .join(&facts.package);
-    let data = resolve_non_strict(&data).unwrap_or(data);
-    let cache = resolve_non_strict(&cache).unwrap_or(cache);
-    if data.starts_with(root) || cache.starts_with(root) {
+    let state = resolve_xdg("XDG_STATE_HOME", ".local/state")?
+        .join("shiraz-apps")
+        .join(&facts.package);
+    let data = absolute_canonical(&data, "data directory")?;
+    let cache = absolute_canonical(&cache, "cache directory")?;
+    let state = absolute_canonical(&state, "state directory")?;
+    if data.starts_with(root) || cache.starts_with(root) || state.starts_with(root) {
         return Err("Writable directories must be outside AppDir".to_owned());
     }
 
@@ -1459,6 +1452,13 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
         .tempdir_in(&runs)
         .map_err(|err| format!("create run directory: {err}"))?;
     let work = work_temp.keep();
+    // Open logs before confinement. No access to the state tree is required.
+    let log_root = state.join("runs");
+    fs::create_dir_all(&log_root).map_err(|err| format!("Cannot create log root: {err}"))?;
+    let logs = log_root.join(work.file_name().ok_or("Missing run identifier")?);
+    if state != cache {
+        fs::create_dir(&logs).map_err(|err| format!("Cannot create log directory: {err}"))?;
+    }
     for child in ["tmp", "home", "cache", "android-data/dalvik-cache"] {
         fs::create_dir_all(work.join(child))
             .map_err(|err| format!("Cannot create run subdir {child}: {err}"))?;
@@ -1500,6 +1500,7 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
         &effective_library_path,
         &facts,
         in_flatpak,
+        opts.no_internet,
     )?;
 
     let mut args = vec![
@@ -1597,14 +1598,16 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
     ]);
 
     eprintln!(
-        "Launching {} with Shiraz {}; logs: {}",
+        "Launching {} with Shiraz {}\nApp data: {}\nCache: {}\nLogs: {}",
         facts.package,
         facts.version,
-        work.display()
+        data.display(),
+        cache.display(),
+        logs.display()
     );
 
     #[cfg(unix)]
-    redirect_stdio_to_logs(&work)?;
+    redirect_stdio_to_logs(&logs)?;
 
     std::env::set_current_dir(&data).map_err(|err| format!("enter app data directory: {err}"))?;
 

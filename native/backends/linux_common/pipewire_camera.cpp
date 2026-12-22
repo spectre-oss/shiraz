@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "pipewire_camera.hpp"
+#include "shiraz/pipewire_socket.hpp"
 
 #ifdef SHIRAZ_HAVE_PIPEWIRE
 #include <pipewire/pipewire.h>
@@ -23,18 +24,8 @@ using Clock = std::chrono::steady_clock;
 using Format = CameraFrame::Format;
 
 bool initialize(bool connected = false) {
-    const char* dir = std::getenv("PIPEWIRE_RUNTIME_DIR");
-    if (!dir || !*dir)
-        dir = std::getenv("XDG_RUNTIME_DIR");
-    if (!connected) {
-        const char* name = std::getenv("PIPEWIRE_REMOTE");
-        if (!name || !*name)
-            name = "pipewire-0";
-        const std::string path =
-            *name == '/' ? std::string(name) : std::string(dir ? dir : "") + "/" + name;
-        if (access(path.c_str(), F_OK) != 0)
-            return false;
-    }
+    if (!connected && !shiraz::hasPipeWireSocket())
+        return false;
     static std::once_flag once;
     std::call_once(once, [] { pw_init(nullptr, nullptr); });
     return true;
@@ -45,6 +36,7 @@ bool initialize(bool connected = false) {
 struct Sources {
     int sequence = -1;
     bool done = false;
+    long priority = 0;
     char serial[32]{};
 
     static void global(void* data, uint32_t, uint32_t, const char* type, uint32_t,
@@ -62,12 +54,19 @@ struct Sources {
         const char* number = spa_dict_lookup(props, PW_KEY_OBJECT_SERIAL);
         const char* name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
         const char* requested = std::getenv("SHIRAZ_PIPEWIRE_CAMERA_TARGET");
-        if (self.serial[0] || !number || !*number || std::strlen(number) >= sizeof(self.serial) ||
+        if (!number || !*number || std::strlen(number) >= sizeof(self.serial) ||
             std::strspn(number, "0123456789") != std::strlen(number))
             return;
         if (requested && *requested && std::strcmp(requested, number) != 0 &&
             (!name || std::strcmp(requested, name) != 0))
             return;
+        // A dormant virtual source can be advertised before the desktop's
+        // preferred camera. Inspect the complete registry before opening one.
+        const char* priority = spa_dict_lookup(props, PW_KEY_PRIORITY_SESSION);
+        const long rank = priority ? std::strtol(priority, nullptr, 10) : 0;
+        if (self.serial[0] && rank <= self.priority)
+            return;
+        self.priority = rank;
         std::memcpy(self.serial, number, std::strlen(number) + 1);
     }
 
@@ -92,7 +91,7 @@ struct Sources {
             sequence = pw_core_sync(core, PW_ID_CORE, 0);
             const auto deadline = Clock::now() + 200ms;
             pw_loop_enter(loop);
-            while (sequence >= 0 && !done && !serial[0] && Clock::now() < deadline)
+            while (sequence >= 0 && !done && Clock::now() < deadline)
                 if (pw_loop_iterate(loop, 20) < 0)
                     break;
             pw_loop_leave(loop);
@@ -263,7 +262,14 @@ struct PipeWireCamera::Impl {
         // for the stream because the portal grants access to this remote only.
         core = remote >= 0 ? pw_context_connect_fd(context, remote, nullptr, 0)
                            : pw_context_connect(context, nullptr, 0);
-        return core && sources.query(pw_thread_loop_get_loop(loop), core);
+        if (!core)
+            return false;
+        // The thread-loop poll hooks drop and reacquire this lock around
+        // each wait, including synchronous discovery before the thread starts.
+        pw_thread_loop_lock(loop);
+        const bool available = sources.query(pw_thread_loop_get_loop(loop), core);
+        pw_thread_loop_unlock(loop);
+        return available;
     }
 
     bool start(int remote) {

@@ -73,10 +73,13 @@ class AppImageLauncherTests(unittest.TestCase):
         self.write_launch('a' * 64)
         self.data = self.root / 'data #=حافظ'
         self.cache = self.root / 'cache'
+        self.state = self.root / 'state files'
         self.env = dict(
             os.environ,
             HOME=str(self.root / 'home'),
             XDG_CACHE_HOME=str(self.cache),
+            XDG_STATE_HOME=str(self.state),
+            XDG_DATA_HOME=str(self.root / 'local data'),
             SHIRAZ_ART_MODE='jit',
         )
         self.env.pop('SHIRAZ_ART_HEAP_MB', None)
@@ -165,6 +168,34 @@ int main(void) {
         self.assertIn('1.2.3', result.stdout)
         self.assertFalse(self.data.exists())
         self.assertFalse(self.cache.exists())
+        self.assertFalse(self.state.exists())
+
+    def test_log_and_profile_paths_reported_each_launch(self):
+        logs = self.state / 'shiraz-apps/org.shiraz.test/runs'
+        for count in (1, 2):
+            result = self.run_launcher('--frames', '1')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f'App data: "{self.data}"', result.stderr)
+            self.assertIn(f'Logs: "{logs}/run-', result.stderr)
+            self.assertEqual(len(list(logs.glob('run-*'))), count)
+        for log in logs.glob('run-*/std*.log'):
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(log.parent.stat().st_mode & 0o777, 0o700)
+        self.assertFalse(list(self.cache.rglob('*.log')))
+
+    def test_diagnose_falls_back_to_home_for_invalid_xdg_paths(self):
+        self.env.update(XDG_DATA_HOME='relative', XDG_STATE_HOME='', XDG_CACHE_HOME='var/cache')
+        result = subprocess.run(
+            [str(self.exe), '--diagnose'], env=self.env, capture_output=True, text=True, timeout=10
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        home = self.root / 'home'
+        self.assertIn(f'Data: "{home}/.local/share/shiraz-apps/org.shiraz.test"', result.stdout)
+        self.assertIn(f'Cache: "{home}/.cache/shiraz-apps/org.shiraz.test"', result.stdout)
+        self.assertIn(
+            f'Logs: "{home}/.local/state/shiraz-apps/org.shiraz.test/runs"', result.stdout
+        )
+        self.assertFalse(home.exists())
 
     def test_jni_check_is_explicit_diagnostic(self):
         shutil.copy2('/usr/bin/echo', self.app / 'usr/art/bin/dalvikvm')
@@ -173,10 +204,10 @@ int main(void) {
                 self.env.pop('SHIRAZ_CHECK_JNI', None)
             else:
                 self.env['SHIRAZ_CHECK_JNI'] = value
-            before = set(self.cache.rglob('stdout.log'))
+            before = set(self.state.rglob('stdout.log'))
             result = self.run_launcher('--frames', '1')
             self.assertEqual(result.returncode, 0, result.stderr)
-            log = (set(self.cache.rglob('stdout.log')) - before).pop()
+            log = (set(self.state.rglob('stdout.log')) - before).pop()
             self.assertEqual('-Xcheck:jni' in log.read_text().split(), value == '1')
 
     def test_relocation_metadata_persistence_and_updates(self):
@@ -245,7 +276,7 @@ int main(void) {
         self.env['SHIRAZ_ART_HEAP_MB'] = '512'
         result = self.run_launcher('--frames', '1')
         self.assertEqual(result.returncode, 0, result.stderr)
-        output = next(self.cache.rglob('stdout.log')).read_text()
+        output = next(self.state.rglob('stdout.log')).read_text()
         self.assertIn('-Xmx512m', output.split())
         for option in ('-Xgc:CMS', '-XX:BackgroundGC=CMS', '-XX:DisableHSpaceCompactForOOM'):
             self.assertIn(option, output.split())
@@ -276,14 +307,14 @@ int main(void) {
         shutil.copy2('/usr/bin/echo', self.app / 'usr/art/bin/dalvikvm')
         result = self.run_launcher('--frames', '1')
         self.assertEqual(result.returncode, 0, result.stderr)
-        output = next(self.cache.rglob('stdout.log')).read_text()
+        output = next(self.state.rglob('stdout.log')).read_text()
         self.assertIn('-Xbootclasspath-locations:/shiraz/boot/core-oj-hostdex.jar:', output)
         self.assertIn('-Ximage:', output)
         self.assertIn('-Xno-dex-file-fallback', output)
         self.env['SHIRAZ_ART_MODE'] = 'interpreter'
         result = self.run_launcher('--frames', '1')
         self.assertEqual(result.returncode, 0, result.stderr)
-        output = max(self.cache.rglob('stdout.log'), key=lambda p: p.stat().st_mtime_ns).read_text()
+        output = max(self.state.rglob('stdout.log'), key=lambda p: p.stat().st_mtime_ns).read_text()
         self.assertIn('-Xint', output)
         self.assertNotIn('-Ximage:', output)
 
@@ -315,7 +346,7 @@ int main(void) {
         shutil.copy2('/usr/bin/echo', self.app / 'usr/art/bin/dalvikvm')
         result = self.run_launcher('--frames', '1')
         self.assertEqual(result.returncode, 0, result.stderr)
-        tokens = next(self.cache.rglob('stdout.log')).read_text().split()
+        tokens = next(self.state.rglob('stdout.log')).read_text().split()
         self.assertIn('-Xms96m', tokens)
         self.assertIn('-Xmx384m', tokens)
         self.assertIn('-Xusejit:false', tokens)
@@ -365,12 +396,12 @@ int main(void) {
         shutil.copy2('/usr/bin/echo', self.app / 'usr/art/bin/dalvikvm')
         result = self.run_launcher('--frames', '1')
         self.assertEqual(result.returncode, 0, result.stderr)
-        output = next(self.cache.rglob('stdout.log')).read_text()
+        output = next(self.state.rglob('stdout.log')).read_text()
         self.assertIn(':' + str(native), output)
         self.assertIn(
             'nativeLibraryDir=', next(self.cache.rglob('application.properties')).read_text()
         )
-        self.assertNotIn('cannot be preloaded', next(self.cache.rglob('stderr.log')).read_text())
+        self.assertNotIn('cannot be preloaded', next(self.state.rglob('stderr.log')).read_text())
 
     def test_desktop_install_extracts_relocatable_copy_and_preserves_data(self):
         # Installation is exercised without a real APK or system desktop writes.
@@ -490,8 +521,8 @@ int main(void) {
         self.assertIn('ARM64 bridge: digitalis (bundled)', diag.stdout)
 
         shutil.copy2('/usr/bin/echo', self.app / 'usr/art/bin/dalvikvm')
-        before = set(self.cache.rglob('stdout.log'))
+        before = set(self.state.rglob('stdout.log'))
         launched = self.run_launcher('--frames', '1')
         self.assertEqual(launched.returncode, 0, launched.stderr)
-        log = (set(self.cache.rglob('stdout.log')) - before).pop().read_text()
+        log = (set(self.state.rglob('stdout.log')) - before).pop().read_text()
         self.assertIn(f'-XX:NativeBridge={dig_dir / "libberberis_arm64.so"}', log)

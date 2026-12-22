@@ -4,6 +4,7 @@
 import hashlib
 import os
 import platform
+import re
 from pathlib import Path
 
 
@@ -25,6 +26,25 @@ def host_out_dir(tree=None, system=None):
     """out/host/<tag>, relative, or below the given art_standalone tree."""
     relative = Path('out/host') / host_tag(system)
     return Path(tree) / relative if tree is not None else relative
+
+
+def pipewire_socket(env):
+    """Select the same non-symlink media socket for playback and confinement."""
+    directory = Path(env.get('PIPEWIRE_RUNTIME_DIR') or env.get('XDG_RUNTIME_DIR') or '')
+    if not directory.is_absolute():
+        return None
+    remote = directory / (env.get('PIPEWIRE_REMOTE') or 'pipewire-0')
+    try:
+        if (
+            remote.parent == directory
+            and re.fullmatch(r'pipewire-[a-zA-Z0-9._-]+', remote.name)
+            and not remote.is_symlink()
+            and remote.is_socket()
+        ):
+            return remote
+    except OSError:
+        pass
+    return None
 
 
 def darwin_socket_directory(root):

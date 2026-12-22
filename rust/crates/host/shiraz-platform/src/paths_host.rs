@@ -15,10 +15,12 @@ fn env_get<'a>(env: &'a BTreeMap<String, String>, key: &str) -> &'a str {
 
 fn daemon_home_dir(env: &BTreeMap<String, String>) -> Result<PathBuf> {
     let from_env = env_get(env, "HOME");
-    if !from_env.is_empty() {
+    if !from_env.is_empty() && Path::new(from_env).is_absolute() {
         return Ok(PathBuf::from(from_env));
     }
-    if let Some(proc_home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+    if from_env.is_empty()
+        && let Some(proc_home) = std::env::var_os("HOME").filter(|v| Path::new(v).is_absolute())
+    {
         return Ok(PathBuf::from(proc_home));
     }
     Err(PlatformError::MissingHomeDir(
@@ -71,6 +73,11 @@ pub fn xdg_data_home(env: &BTreeMap<String, String>) -> Result<PathBuf> {
 /// Matches `spectre_daemon.xdg_cache_home(env)`.
 pub fn xdg_cache_home(env: &BTreeMap<String, String>) -> Result<PathBuf> {
     daemon_xdg_base(env, "XDG_CACHE_HOME", &[".cache"])
+}
+
+/// Persistent per-user state, including launch logs.
+pub fn xdg_state_home(env: &BTreeMap<String, String>) -> Result<PathBuf> {
+    daemon_xdg_base(env, "XDG_STATE_HOME", &[".local", "state"])
 }
 
 /// Matches `spectre_daemon.xdg_runtime_dir(env)`.

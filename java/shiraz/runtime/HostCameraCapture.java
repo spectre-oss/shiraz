@@ -66,15 +66,9 @@ public final class HostCameraCapture {
      if(closing){opened.close();return;}
      handle=opened;
     }
-    long lastFrame=SystemClock.uptimeMillis();
     while(!closing){
      final int[] frame=opened.frame(false);
-     if(frame==null){
-      if(SystemClock.uptimeMillis()-lastFrame>3000)throw new IllegalStateException("Camera stopped delivering frames");
-      continue;
-     }
-     lastFrame=SystemClock.uptimeMillis();
-     if(frameQueued)continue;
+     if(frame==null||frameQueued)continue;
      frameQueued=true;
      main.post(new Runnable(){public void run(){
       try{if(!closing)display(frame);}finally{frameQueued=false;}

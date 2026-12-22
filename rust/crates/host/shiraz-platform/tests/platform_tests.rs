@@ -149,6 +149,19 @@ fn daemon_xdg_and_darwin_socket_directory() {
         tmp.path().join(".local/share")
     );
     assert_eq!(xdg_cache_home(&env).unwrap(), tmp.path().join(".cache"));
+    let mut state_env = env.clone();
+    for invalid in ["", "relative"] {
+        state_env.insert("XDG_STATE_HOME".into(), invalid.into());
+        assert_eq!(
+            shiraz_platform::paths::xdg_state_home(&state_env).unwrap(),
+            tmp.path().join(".local/state")
+        );
+    }
+    state_env.insert("XDG_STATE_HOME".into(), "/custom-state".into());
+    assert_eq!(
+        shiraz_platform::paths::xdg_state_home(&state_env).unwrap(),
+        Path::new("/custom-state")
+    );
     assert_eq!(xdg_runtime_dir(&env).unwrap(), rt);
     assert_eq!(
         default_registry_dir(&env).unwrap(),

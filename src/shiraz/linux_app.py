@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .apk import FormatError
 from .apk_verifier import verify_signatures
+from .host_layout import pipewire_socket
 
 
 def regular(path):
@@ -217,19 +218,10 @@ class PrivateLaunch:
                 ro.append(Path(env[key]).resolve())
         if env.get('SHIRAZ_AOT_DIR'):
             ro.append(Path(env['SHIRAZ_AOT_DIR']).resolve())
+        if remote := pipewire_socket(env):
+            ro.append(remote)
         if env.get('XDG_RUNTIME_DIR') and Path(env['XDG_RUNTIME_DIR']).is_absolute():
             xdg = Path(env['XDG_RUNTIME_DIR'])
-            pw = Path(env.get('PIPEWIRE_RUNTIME_DIR', xdg))
-            if not pw.is_absolute():
-                pw = xdg
-            remote = pw / (env.get('PIPEWIRE_REMOTE') or 'pipewire-0')
-            if (
-                remote.parent == pw
-                and re.fullmatch(r'pipewire-[a-zA-Z0-9._-]+', remote.name)
-                and remote.is_socket()
-                and not remote.is_symlink()
-            ):
-                ro.append(remote)
             for path in (
                 xdg / env.get('WAYLAND_DISPLAY', 'wayland-0'),
                 xdg / 'pulse/native',

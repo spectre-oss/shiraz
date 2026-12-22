@@ -112,7 +112,33 @@ public final class CapturePermissions {
    android.app.AppOpsManager.shirazPermissionChanged(CAMERA);
   }
  }
- public void failure(String p){event(p,"device-unavailable");}
+ // Deliver device errors to the window even when an APK catches the error
+ // and leaves its own recording timer or viewfinder on screen.
+ private String deviceNotice;
+ private long noticeAfter;
+ private synchronized void notice(String message){
+  if(!foreground||SystemClock.uptimeMillis()<noticeAfter)return;
+  noticeAfter=SystemClock.uptimeMillis()+3500;
+  deviceNotice=message;
+  System.err.println("Shiraz: "+message);
+  revision++;
+ }
+ synchronized String takeDeviceNotice(){
+  String message=deviceNotice;
+  deviceNotice=null;
+  return message;
+ }
+ public void failure(String p){
+  event(p,"device-unavailable");
+  if(MICROPHONE.equals(p))notice("No microphone input. Select a working input in your desktop sound settings and try again.");
+  if(CAMERA.equals(p))notice("No camera frames. Check your webcam and desktop camera permissions, then try again.");
+ }
+ public void microphoneSilent(){
+  notice("Microphone is silent. Check the selected input and mute switch in your desktop sound settings.");
+ }
+ void cameraDark(){
+  notice("Camera frames are black. Check the camera cover and your desktop video source.");
+ }
  private void stop(String permission){List<Map.Entry<Long,Lease>> leases;synchronized(this){leases=new ArrayList<Map.Entry<Long,Lease>>(active.entrySet());}for(Map.Entry<Long,Lease> e:leases)if(permission==null||permission.equals(e.getValue().permission)){try{e.getValue().stop.run();}finally{end(e.getKey());}}}
  public void setForeground(boolean value){synchronized(this){foreground=value;if(!value){selectedImage=null;for(String p:once)event(p,"one-time-expired");once.clear();}revision++;}if(!value)stop(null);android.app.AppOpsManager.shirazPermissionChanged(null);}
  public synchronized long revision(){return revision;}
@@ -125,7 +151,8 @@ public final class CapturePermissions {
  public AlertDialog prompt(final Activity owner,final String p,final Runnable completed){
   synchronized(this){if(!canRequest(p))throw new SecurityException("Capture permission unavailable");event(p,"prompt");}
   final boolean[] answered={false};
-  final boolean desktopCamera=CAMERA.equals(p)&&DesktopFilePicker.available()&&HOST_CAMERA_CHANNEL;
+  final boolean desktopCamera=CAMERA.equals(p)&&(HOST_CAMERA_CHANNEL||System.getenv("SHIRAZ_APPDIR")!=null);
+  final boolean canPick=desktopCamera&&DesktopFilePicker.available();
   final String question="Allow "+appName+" to use your "+label(p).toLowerCase(Locale.ROOT)+"?";
   final String notice="Only while this window is in use.\n\nPermission decisions and access times appear in Privacy. Captured audio and images are never added to that history.";
   final String[] choices={"foreground","once","denied"};final String[] labels={"While using app","Only this time","Don't allow"};
@@ -175,13 +202,15 @@ public final class CapturePermissions {
       missing=status==0;
       title.setText(missing?(choice==null?"No camera available":"Camera access unavailable"):question);
       if(!missing)explanation.setText(notice);
+      else if(!canPick)explanation.setText("Connect a webcam and check your desktop camera permissions, then check again.");
       else if(choice==null)explanation.setText("Connect a webcam and check again, or choose one image for "+appName
         +". Only that image will be shared. Your other files stay private.");
       else explanation.setText("The desktop did not grant camera access. Restart the app to request it again, "
         +"or choose one image to share with "+appName+".");
       actions[0].setText(missing?"Choose an image":labels[0]);
+      actions[0].setVisibility(!missing||canPick?android.view.View.VISIBLE:android.view.View.GONE);
       actions[1].setText(missing?"Check again":labels[1]);
-      actions[1].setVisibility(missing&&choice!=null?android.view.View.GONE:android.view.View.VISIBLE);
+      actions[1].setVisibility(missing&&choice!=null&&canPick?android.view.View.GONE:android.view.View.VISIBLE);
       actions[2].setText(missing?"Cancel":labels[2]);
       busy(false);
      }});
@@ -286,6 +315,10 @@ public final class CapturePermissions {
     }
     refresh();
     body.addView(recent,new android.widget.LinearLayout.LayoutParams(-1,-2));
+    android.widget.TextView storage=new android.widget.TextView(owner);
+    storage.setPadding(0,dp(12),0,0);
+    storage.setText("App data\n"+state.getParentFile().getParentFile().getAbsolutePath());
+    body.addView(storage,new android.widget.LinearLayout.LayoutParams(-1,-2));
     android.widget.ScrollView scroll=new android.widget.ScrollView(owner){
      protected void onMeasure(int widthSpec,int heightSpec){
       int cap=Math.max(dp(54),getResources().getDisplayMetrics().heightPixels-dp(210));

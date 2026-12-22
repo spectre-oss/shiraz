@@ -24,13 +24,12 @@ from pathlib import Path
 
 from .apk import FormatError, inspect_apk
 from .architecture import native_abi, supports_native_abis
-from .host_layout import darwin_socket_directory, host_out_dir
+from .host_layout import darwin_socket_directory, host_out_dir, pipewire_socket
 from .native_payload import extract_native
 from .nix_env import ensure_nix_runtime_env
 from .play_services import POLICY_VAR
 
 _VERSION_CACHE: dict[Path, str] = {}
-_PIPEWIRE_ALSA_CACHE: dict[tuple[str, Path], str] = {}
 
 
 def _read_version(root: Path) -> str:
@@ -41,29 +40,18 @@ def _read_version(root: Path) -> str:
     return cached
 
 
-def _detect_pipewire_alsa(xdg_rt: str, root: Path) -> str:
-    if not xdg_rt:
-        return ''
-    key = (xdg_rt, root)
-    cached = _PIPEWIRE_ALSA_CACHE.get(key)
-    if cached is not None:
-        return cached
-    result = ''
-    try:
-        if (Path(xdg_rt) / 'pipewire-0').is_socket():
-            for plugin_dir in (
-                Path('/usr/lib/x86_64-linux-gnu/alsa-lib'),
-                Path('/usr/lib64/alsa-lib'),
-                Path('/usr/lib/alsa-lib'),
-                root / '.local/lib/alsa-lib',
-            ):
-                if (plugin_dir / 'libasound_module_pcm_pipewire.so').is_file():
-                    result = 'pipewire'
-                    break
-    except OSError:
-        result = ''
-    _PIPEWIRE_ALSA_CACHE[key] = result
-    return result
+def _detect_pipewire_alsa(env, root: Path) -> str:
+    if pipewire_socket(env) is not None:
+        for plugin_dir in (
+            root / '.local/lib/alsa-lib',
+            Path('/usr/lib/x86_64-linux-gnu/alsa-lib'),
+            Path('/usr/lib/aarch64-linux-gnu/alsa-lib'),
+            Path('/usr/lib64/alsa-lib'),
+            Path('/usr/lib/alsa-lib'),
+        ):
+            if (plugin_dir / 'libasound_module_pcm_pipewire.so').is_file():
+                return 'pipewire'
+    return ''
 
 
 def native_build_environment(profile_values):
@@ -1299,7 +1287,7 @@ def launch_command(
     env.setdefault('SHIRAZ_ANDROID_FONT_DIR', str(root / '.local/share/shiraz/fonts'))
     # Auto-select PipeWire ALSA output when running in a modern PipeWire session
     if not env.get('SHIRAZ_AUDIO_DEVICE'):
-        detected_audio = _detect_pipewire_alsa(env.get('XDG_RUNTIME_DIR', ''), root)
+        detected_audio = _detect_pipewire_alsa(env, root)
         if detected_audio:
             env['SHIRAZ_AUDIO_DEVICE'] = detected_audio
     env['LD_PRELOAD'] = ':'.join(map(str, platform_libraries)) + (

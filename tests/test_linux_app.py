@@ -2,6 +2,7 @@
 """Development launch isolation, diagnostic output and profile ownership."""
 
 import hashlib
+import socket
 import sys
 import tempfile
 import unittest
@@ -24,6 +25,26 @@ class PrivateLaunchTests(unittest.TestCase):
         self.apk = self.root / 'base.apk'
         self.apk.write_bytes(b'checked')
         self.report = {'apk_sha256': hashlib.sha256(b'checked').hexdigest()}
+
+    def test_audio_follows_the_selected_socket_when_it_appears(self):
+        from shiraz.host_layout import pipewire_socket
+        from shiraz.runtime import _detect_pipewire_alsa
+
+        plugin = self.root / '.local/lib/alsa-lib/libasound_module_pcm_pipewire.so'
+        plugin.parent.mkdir(parents=True)
+        plugin.touch()
+        selected = self.root / 'pipewire-9'
+        env = {'PIPEWIRE_RUNTIME_DIR': str(self.root), 'PIPEWIRE_REMOTE': selected.name}
+        self.assertEqual(_detect_pipewire_alsa(env, self.root), '')
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(selected))
+            self.assertEqual(pipewire_socket(env), selected)
+            self.assertEqual(_detect_pipewire_alsa(env, self.root), 'pipewire')
+            (self.root / 'pipewire-link').symlink_to(selected)
+            for name in ('pipewire-link', 'bus', '../pipewire-9', 'pipewire-0'):
+                env['PIPEWIRE_REMOTE'] = name
+                self.assertIsNone(pipewire_socket(env))
+                self.assertEqual(_detect_pipewire_alsa(env, self.root), '')
 
     def test_copy_and_output_survive_replacement_without_sharing_siblings(self):
         source = self.root / 'other.txt'

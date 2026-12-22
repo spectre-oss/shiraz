@@ -97,7 +97,11 @@ public class Toast {
                         if (paint.measureText(segment.substring(0, cut)) <= width) low = count; else high = count - 1;
                     }
                     end = segment.offsetByCodePoints(0, Math.max(1, low));
-                    int space = segment.lastIndexOf(' ', end - 1); if (space > 0) end = space;
+                    int space = segment.lastIndexOf(' ', end - 1);
+                    int slash = segment.lastIndexOf('/', end - 1);
+                    // Prefer whole directory names when a launch notice wraps.
+                    if (slash > 0 && slash > space) end = slash + 1;
+                    else if (space > 0) end = space;
                 }
                 lines.add(segment.substring(0, end));
                 int consumed = end;
@@ -106,7 +110,14 @@ public class Toast {
                 while (remaining.startsWith(" ")) remaining = remaining.substring(1);
             }
             if (lines.isEmpty()) lines.add("");
-            // Truncation is explicit in this minimal three-line text-toast layout.
+            if (!remaining.isEmpty()) {
+                int last = lines.size() - 1;
+                String line = lines.get(last);
+                while (!line.isEmpty() && paint.measureText(line + "…") > width) {
+                    line = line.substring(0, line.offsetByCodePoints(line.length(), -1));
+                }
+                lines.set(last, line + "…");
+            }
             return lines;
         }
         @Override protected void onDraw(Canvas canvas) {

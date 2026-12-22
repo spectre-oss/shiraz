@@ -266,7 +266,11 @@ fn launch() -> io::Result<()> {
         .env("SHIRAZ_DATA_ROOT", data)
         .env(
             "SHIRAZ_RUNTIME_LOADER",
-            root.join(".local/lib/ld-linux-x86-64.so.2"),
+            root.join(if cfg!(target_arch = "aarch64") {
+                ".local/lib/ld-linux-aarch64.so.1"
+            } else {
+                ".local/lib/ld-linux-x86-64.so.2"
+            }),
         )
         .env("SHIRAZ_LOCAL_LIB_DIR", root.join(".local/lib"))
         .env("SHIRAZ_PREPEND_LIBRARY_PATH", root.join(".local/lib"))

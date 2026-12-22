@@ -1070,6 +1070,7 @@ mkdir -p "$DATA_BASE/.local/share" "$DATA_BASE/.cache"
 export HOME=/tmp/home
 export XDG_DATA_HOME="$DATA_BASE/.local/share"
 export XDG_CACHE_HOME=/tmp/home/.cache
+export XDG_STATE_HOME=/tmp/home/.local/state
 ${rendererEnv}
 export SHIRAZ_ART_MODE=${effectiveArtMode}
 export SHIRAZ_ART_HEAP_MB=${heapMiB}
@@ -1087,7 +1088,7 @@ echo "$APP_PID" > /tmp/shiraz-app.pid
 (
   sleep 1
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    LOG_DIR=$(ls -dt /tmp/home/.cache/shiraz-apps/*/runs/run-* 2>/dev/null | head -n 1)
+    LOG_DIR=$(ls -dt "$XDG_STATE_HOME"/shiraz-apps/*/runs/run-* "$XDG_CACHE_HOME"/shiraz-apps/*/runs/run-* 2>/dev/null | head -n 1)
     if [ -n "$LOG_DIR" ] && [ -f "$LOG_DIR/stderr.log" ]; then
       tail -n +1 -f "$LOG_DIR/stderr.log" "$LOG_DIR/stdout.log" 2>/dev/null &
       TAIL_PID=$!
@@ -1108,7 +1109,7 @@ wait "$APP_PID"
 STATUS=$?
 wait "$TAIL_WATCHER" 2>/dev/null || true
 if [ "$STATUS" -ne 0 ]; then
-  LOG_DIR=$(ls -dt /tmp/home/.cache/shiraz-apps/*/runs/run-* 2>/dev/null | head -n 1)
+  LOG_DIR=$(ls -dt "$XDG_STATE_HOME"/shiraz-apps/*/runs/run-* "$XDG_CACHE_HOME"/shiraz-apps/*/runs/run-* 2>/dev/null | head -n 1)
   if [ -n "$LOG_DIR" ] && [ -f "$LOG_DIR/stderr.log" ]; then
     echo "=== crash log tail ($LOG_DIR/stderr.log) ===" >&2
     tail -n 60 "$LOG_DIR/stderr.log" >&2

@@ -551,6 +551,7 @@ public class Camera {
             if (!released) {
                 final ErrorCallback target = error;
                 release();
+                permissions.failure(CapturePermissions.CAMERA);
                 if (target != null) {
                     handler.post(new Runnable() {
                         public void run() {

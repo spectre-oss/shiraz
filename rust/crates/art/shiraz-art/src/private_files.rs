@@ -270,6 +270,9 @@ fn desktop_sockets(env: &Env, paths: &mut Vec<String>) -> Result<()> {
         }
         Ok(())
     };
+    if let Some(path) = shiraz_platform::paths::pipewire_socket(env) {
+        socket(path)?;
+    }
     if let Some(dir) = env
         .get("XDG_RUNTIME_DIR")
         .map(Path::new)
@@ -280,29 +283,6 @@ fn desktop_sockets(env: &Env, paths: &mut Vec<String>) -> Result<()> {
             .map(String::as_str)
             .unwrap_or("wayland-0");
         socket(dir.join(display))?;
-        let pw = env
-            .get("PIPEWIRE_RUNTIME_DIR")
-            .map(Path::new)
-            .filter(|p| p.is_absolute())
-            .unwrap_or(dir);
-        let remote = env
-            .get("PIPEWIRE_REMOTE")
-            .filter(|s| !s.is_empty())
-            .map(String::as_str)
-            .unwrap_or("pipewire-0");
-        let path = pw.join(remote);
-        if path.parent() == Some(pw)
-            && path.file_name().is_some_and(|s| {
-                s.to_str().is_some_and(|name| {
-                    name.starts_with("pipewire-")
-                        && name
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
-                })
-            })
-        {
-            socket(path)?;
-        }
         socket(dir.join("pulse/native"))?;
     }
     if let Some(display) = env.get("DISPLAY").and_then(|s| s.strip_prefix(':'))
@@ -504,21 +484,41 @@ mod tests {
         let _chosen = std::os::unix::net::UnixListener::bind(&selected).unwrap();
         let _other = std::os::unix::net::UnixListener::bind(home.path().join("bus")).unwrap();
         let mut env = Env::from([("XDG_RUNTIME_DIR".into(), home.path().display().to_string())]);
+        let plugin = home.path().join(".local/lib/alsa-lib");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(plugin.join("libasound_module_pcm_pipewire.so"), []).unwrap();
+        std::os::unix::fs::symlink(&selected, home.path().join("pipewire-link")).unwrap();
+        std::fs::write(home.path().join("pipewire-file"), []).unwrap();
         for value in [
             "pipewire-1",
             selected.to_str().unwrap(),
             "bus",
             "../pipewire-1",
+            "pipewire-link",
+            "pipewire-file",
+            "pipewire-missing",
         ] {
             env.insert("PIPEWIRE_REMOTE".into(), value.into());
             let mut paths = Vec::new();
             desktop_sockets(&env, &mut paths).unwrap();
-            if value.starts_with("pipewire-") || value.starts_with('/') {
+            let audio = crate::art_command::detect_pipewire_alsa(&env, home.path());
+            if value == "pipewire-1" || value == selected.to_str().unwrap() {
                 assert_eq!(paths, [selected.display().to_string()]);
+                assert_eq!(audio, Some("pipewire"));
             } else {
                 assert!(paths.is_empty());
+                assert_eq!(audio, None);
             }
         }
+        env.remove("XDG_RUNTIME_DIR");
+        env.insert(
+            "PIPEWIRE_RUNTIME_DIR".into(),
+            home.path().display().to_string(),
+        );
+        env.insert("PIPEWIRE_REMOTE".into(), "pipewire-1".into());
+        let mut paths = Vec::new();
+        desktop_sockets(&env, &mut paths).unwrap();
+        assert_eq!(paths, [selected.display().to_string()]);
     }
 
     #[test]

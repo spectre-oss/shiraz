@@ -634,10 +634,12 @@ def package_fontconfig(share):
 def package_media(libraries):
     appdir = libraries.appdir
     # ALSA/PipeWire plugins are dlopened and are not in the normal ELF closure.
+    # Debian and Ubuntu install modules in a native multiarch directory.
+    roots = [Path(p) for p in os.environ.get('SHIRAZ_SYSTEM_LIBRARY_PATH', '').split(':') if p] + [
+        Path('/usr/lib') / f'{platform.machine()}-linux-gnu',
+        Path('/usr/lib'),
+    ]
     for name in ('alsa-lib', 'pipewire-0.3', 'spa-0.2'):
-        roots = [
-            Path(p) for p in os.environ.get('SHIRAZ_SYSTEM_LIBRARY_PATH', '').split(':') if p
-        ] + [Path('/usr/lib')]
         folder = next(
             (root / name for root in roots if (root / name).is_dir()), Path('/usr/lib') / name
         )

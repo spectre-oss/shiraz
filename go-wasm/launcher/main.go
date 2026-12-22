@@ -179,10 +179,13 @@ func run() error {
 	}
 	mounted := filepath.Dir(filepath.Dir(filepath.Dir(executable)))
 	cache := os.Getenv("XDG_CACHE_HOME")
-	if cache == "" {
+	if !filepath.IsAbs(cache) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
+		}
+		if !filepath.IsAbs(home) {
+			return fmt.Errorf("set an absolute HOME or XDG_CACHE_HOME")
 		}
 		cache = filepath.Join(home, ".cache")
 	}

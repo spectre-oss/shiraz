@@ -112,6 +112,10 @@ version=1.2.3
             appdir.path().to_str().expect("utf8 path"),
         ])
         .env("APPIMAGE", fake_appimage.path())
+        .env("HOME", appdir.path())
+        .env("XDG_DATA_HOME", "relative")
+        .env("XDG_CACHE_HOME", "")
+        .env("XDG_STATE_HOME", appdir.path().join("custom state"))
         .output()
         .expect("run launcher --diagnose --json");
     assert!(
@@ -125,6 +129,15 @@ version=1.2.3
     assert_eq!(val["launch_properties_present"], true);
     assert_eq!(val["package"], "com.example.diag");
     assert_eq!(val["version"], "1.2.3");
+    for (field, suffix) in [
+        ("data_dir", ".local/share/shiraz-apps/com.example.diag"),
+        ("cache_dir", ".cache/shiraz-apps/com.example.diag"),
+        ("log_dir", "custom state/shiraz-apps/com.example.diag/runs"),
+    ] {
+        let path = appdir.path().canonicalize().unwrap().join(suffix);
+        assert_eq!(val[field], path.to_str().unwrap());
+        assert!(!path.exists(), "diagnostics created {field}");
+    }
     assert_eq!(val["network_policy"], "offline (enforced at launch)");
     assert_eq!(val["overlay_status"], "present");
     assert_eq!(val["overlay_footer"]["payload_size"], payload.len() as u64);

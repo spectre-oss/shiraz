@@ -64,6 +64,8 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
     private final int bufferSize;
     private final AudioFormat format;
     private volatile long handle;
+    private int silentBytes;
+    private long lastInput;
     private long lease;
     private volatile boolean released;
     private final CapturePermissions permissions;
@@ -111,6 +113,8 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
         long opened = 0;
         try {
             opened = NativeCapture.microphoneOpen(rate, channels);
+            silentBytes = 0;
+            lastInput = android.os.SystemClock.uptimeMillis();
             handle = opened;
             lease = permissions.begin(CapturePermissions.MICROPHONE, new Runnable() {
                 public void run() {
@@ -173,9 +177,29 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
         }
         try {
             int n = NativeCapture.microphoneRead(id, bytes, offset, size - size % (channels * 2));
+            if (handle != id) return ERROR_INVALID_OPERATION;
             if (n < 0) {
+                permissions.failure(CapturePermissions.MICROPHONE);
                 stop();
                 return n == ERROR_DEAD_OBJECT ? ERROR_DEAD_OBJECT : ERROR_INVALID_OPERATION;
+            }
+            if (n > 0) {
+                lastInput = android.os.SystemClock.uptimeMillis();
+                // Warn once for two seconds of all-zero PCM. Do not retain
+                // samples, change the input device, or unmute the user's mic.
+                if (silentBytes >= 0) {
+                    int i = offset;
+                    while (i < offset + n && bytes[i] == 0) i++;
+                    silentBytes = i == offset + n ? silentBytes + n : 0;
+                    if (silentBytes >= rate * channels * 4) {
+                        silentBytes = -1;
+                        permissions.microphoneSilent();
+                    }
+                }
+            } else if (size >= channels * 2 && android.os.SystemClock.uptimeMillis() - lastInput > 3000) {
+                permissions.failure(CapturePermissions.MICROPHONE);
+                stop();
+                return ERROR_DEAD_OBJECT;
             }
             return n;
         } catch (SecurityException revoked) {

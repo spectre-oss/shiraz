@@ -320,8 +320,11 @@ pub fn run_with_live_logs(
     }
     let stdout_log_path = work.join("stdout.log");
     let stderr_log_path = work.join("stderr.log");
-    let stdout_log = File::create(&stdout_log_path)?;
-    let stderr_log = File::create(&stderr_log_path)?;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut log = File::options();
+    log.write(true).truncate(true).create(true).mode(0o600);
+    let stdout_log = log.open(&stdout_log_path)?;
+    let stderr_log = log.open(&stderr_log_path)?;
 
     let mut cmd = Command::new(&command[0]);
     cmd.args(&command[1..])
@@ -1447,12 +1450,32 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         sandbox_backend = Some(launch.backend);
     }
 
+    // The standalone runtime is an evictable cache shared by installations.
+    // Keep host logs out of the guest's mounts and independent of runtime updates.
+    let logs = if opts.environ.contains_key("SHIRAZ_STANDALONE_EXE") {
+        let base = shiraz_platform::paths::xdg_state_home(&opts.environ)?
+            .join("shiraz")
+            .join(&package)
+            .join("runs");
+        shiraz_platform::lock::ensure_private_dir(&base)?;
+        use std::os::unix::fs::PermissionsExt;
+        tempfile::Builder::new()
+            .prefix("run-")
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in(&base)?
+            .keep()
+    } else {
+        work.clone()
+    };
+    if opts.echo_logs_to_stdio {
+        eprintln!("App data: {}\nLogs: {}", data.display(), logs.display());
+    }
     let launch = || {
         run_with_live_logs(
             &command,
             &run_cwd,
             &env,
-            &work,
+            &logs,
             opts.timeout,
             &inherited,
             opts.process_observer.as_deref(),
@@ -1472,7 +1495,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         Err(ArtError::Timeout(_)) => {
             return Err(ArtError::Timeout(format!(
                 "Activity timed out. Inspect {}",
-                work.join("stderr.log").display()
+                logs.join("stderr.log").display()
             )));
         }
         Err(err) => return Err(err),
@@ -1486,7 +1509,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         ));
     }
 
-    let stderr_path = work.join("stderr.log");
+    let stderr_path = logs.join("stderr.log");
     let missing_cls = if exit_code != 0 && stderr_path.is_file() {
         missing_framework_class(&stderr_path)?
     } else {

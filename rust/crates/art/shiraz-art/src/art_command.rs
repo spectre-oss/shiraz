@@ -382,39 +382,22 @@ pub fn explicit_activity(manifest: &Manifest, component: &str) -> Result<String>
     Ok(component.to_owned())
 }
 
-pub(crate) fn detect_pipewire_alsa(xdg_rt: &str, root: &Path) -> Option<&'static str> {
-    if xdg_rt.is_empty() {
-        return None;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::FileTypeExt;
-        let sock = Path::new(xdg_rt).join("pipewire-0");
-        let Ok(meta) = std::fs::metadata(&sock) else {
-            return None;
-        };
-        if !meta.file_type().is_socket() {
-            return None;
-        }
-        let local_alsa = root.join(".local/lib/alsa-lib");
-        let dirs = [
-            Path::new("/usr/lib/x86_64-linux-gnu/alsa-lib"),
-            Path::new("/usr/lib64/alsa-lib"),
-            Path::new("/usr/lib/alsa-lib"),
-            local_alsa.as_path(),
-        ];
-        for dir in dirs {
-            if dir.join("libasound_module_pcm_pipewire.so").is_file() {
-                return Some("pipewire");
-            }
-        }
-        None
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = root;
-        None
-    }
+pub(crate) fn detect_pipewire_alsa(
+    env: &BTreeMap<String, String>,
+    root: &Path,
+) -> Option<&'static str> {
+    shiraz_platform::paths::pipewire_socket(env)?;
+    let local_alsa = root.join(".local/lib/alsa-lib");
+    [
+        local_alsa.as_path(),
+        Path::new("/usr/lib/x86_64-linux-gnu/alsa-lib"),
+        Path::new("/usr/lib/aarch64-linux-gnu/alsa-lib"),
+        Path::new("/usr/lib64/alsa-lib"),
+        Path::new("/usr/lib/alsa-lib"),
+    ]
+    .iter()
+    .any(|dir| dir.join("libasound_module_pcm_pipewire.so").is_file())
+    .then_some("pipewire")
 }
 
 pub(crate) fn staged_aot_substitution(
@@ -1001,8 +984,7 @@ pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap
                 .into_owned()
         });
     if env.get("SHIRAZ_AUDIO_DEVICE").is_none_or(String::is_empty)
-        && let Some(xdg_rt) = env.get("XDG_RUNTIME_DIR")
-        && let Some(detected) = detect_pipewire_alsa(xdg_rt, &spec.root)
+        && let Some(detected) = detect_pipewire_alsa(&env, &spec.root)
     {
         env.insert("SHIRAZ_AUDIO_DEVICE".to_owned(), detected.to_owned());
     }
@@ -1564,8 +1546,7 @@ pub fn prepare_direct_activity_ref(
             &machine,
         ));
         if env.get("SHIRAZ_AUDIO_DEVICE").is_none_or(String::is_empty)
-            && let Some(xdg_rt) = env.get("XDG_RUNTIME_DIR")
-            && let Some(detected) = detect_pipewire_alsa(xdg_rt, opts.root)
+            && let Some(detected) = detect_pipewire_alsa(&env, opts.root)
         {
             env.insert("SHIRAZ_AUDIO_DEVICE".to_owned(), detected.to_owned());
         }

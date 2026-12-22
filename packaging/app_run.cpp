@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "shiraz/pipewire_socket.hpp"
 #include "shiraz/sandbox.hpp"
 namespace fs = std::filesystem;
 namespace {
@@ -300,8 +301,9 @@ void help() {
            "Default display: 720x1280. SHIRAZ_ART_MODE=jit (default), aot, or interpreter.\n"
            "SHIRAZ_ART_HEAP_MB: Java heap cap in MiB, 128..512 (default 512).\n"
            "SHIRAZ_ART_INIT_HEAP_MB: optional initial Java heap in MiB, 16..heap cap.\n"
-           "Data persists under XDG_DATA_HOME/shiraz-apps/<package>; logs are under\n"
-           "XDG_CACHE_HOME/shiraz-apps/<package>/runs. Use an external timeout command\n"
+           "App data lives under XDG_DATA_HOME/shiraz-apps/<package>. Temporary files use\n"
+           "XDG_CACHE_HOME and logs use XDG_STATE_HOME/shiraz-apps/<package>/runs.\n"
+           "Use an external timeout command\n"
            "for a wall-clock limit. This experimental runtime does not promise full APK "
            "compatibility.\n";
 }
@@ -492,9 +494,11 @@ int main(int argc, char** argv) {
                                                  facts["package"]
                                            : absolute(dataOption, "data directory");
         fs::path cache = xdg("XDG_CACHE_HOME", ".cache") / "shiraz-apps" / facts["package"];
+        fs::path state = xdg("XDG_STATE_HOME", ".local/state") / "shiraz-apps" / facts["package"];
         data = fs::weakly_canonical(data);
         cache = fs::weakly_canonical(cache);
-        if (within(data, root) || within(cache, root))
+        state = fs::weakly_canonical(state);
+        if (within(data, root) || within(cache, root) || within(state, root))
             fail("Writable directories must be outside AppDir");
         if (snapshot != "-") {
             fs::path requested = absolute(snapshot, "snapshot");
@@ -524,12 +528,15 @@ int main(int argc, char** argv) {
                               ? ("\nJava initial heap MiB: " + std::to_string(initHeapMiB))
                               : "")
                       << "\nData: " << data << "\nCache: " << cache
+                      << "\nLogs: " << (state / "runs")
                       << "\nPayload layout checks passed; this does not test display, audio, TLS "
                          "or APK compatibility.\n";
             return 0;
         }
-        if (noInternet)
+        if (noInternet) {
             restrictInternet();
+            env("SHIRAZ_SANDBOX_NETWORK", "0");
+        }
         directory(data);
         directory(cache);
         int lock = open((data / ".session.lock").c_str(), O_RDWR | O_CREAT | O_NOFOLLOW, 0600);
@@ -547,6 +554,12 @@ int main(int argc, char** argv) {
         if (!mkdtemp(temp.data()))
             fail(error("create run directory"));
         fs::path work = temp.data();
+        // Keep persistent logs separate from disposable ART files. Only the
+        // open log descriptors are inherited by the confined process.
+        directory(state / "runs");
+        const auto logs = state / "runs" / work.filename();
+        if (state != cache && !fs::create_directory(logs))
+            fail("Cannot create private log directory");
         for (const char* child : {"tmp", "home", "cache", "android-data/dalvik-cache"})
             directory(work / child);
         std::string metadata = readFile(share / "application.properties", 4 * 1024 * 1024);
@@ -565,8 +578,7 @@ int main(int argc, char** argv) {
         // Desktop sessions can expose PipeWire without an ALSA hardware card.
         // Preserve explicit device overrides and use the bundled plugin when available.
         if (!std::getenv("SHIRAZ_AUDIO_DEVICE")) {
-            const char* runtime = std::getenv("XDG_RUNTIME_DIR");
-            if (runtime && fs::is_socket(fs::path(runtime) / "pipewire-0") &&
+            if (shiraz::hasPipeWireSocket() &&
                 fs::is_regular_file(usr / "lib/alsa-lib/libasound_module_pcm_pipewire.so"))
                 env("SHIRAZ_AUDIO_DEVICE", "pipewire");
         }
@@ -705,11 +717,11 @@ int main(int argc, char** argv) {
                  properties.string()})
             arguments.push_back(arg);
         std::cerr << "Launching " << facts["package"] << " with Shiraz " << facts["version"]
-                  << "; logs: " << work << "\n";
+                  << "\nApp data: " << data << "\nCache: " << cache << "\nLogs: " << logs << "\n";
         for (const auto& entry : std::vector<std::pair<int, const char*>>{
                  {STDOUT_FILENO, "stdout.log"}, {STDERR_FILENO, "stderr.log"}}) {
             int fd =
-                open((work / entry.second).c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+                open((logs / entry.second).c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
             if (fd < 0)
                 fail(error("create log"));
             if (dup2(fd, entry.first) < 0)

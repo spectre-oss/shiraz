@@ -11,11 +11,53 @@ pub use crate::paths_host::{
     control_socket_path, darwin_socket_directory, darwin_socket_directory_with_uid,
     default_registry_dir, resolve_non_strict, runtime_dir, status_json_path,
     validate_embed_paths_host, xdg_cache_home, xdg_config_home, xdg_data_home, xdg_runtime_dir,
+    xdg_state_home,
 };
 
 /// Captures a snapshot of the current process environment.
 pub fn current_env() -> BTreeMap<String, String> {
     std::env::vars().collect()
+}
+
+/// The single media socket a confined app may see. Never follow a symlink,
+/// substitute a different remote, or expose the surrounding runtime directory.
+pub fn pipewire_socket(env: &BTreeMap<String, String>) -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        use std::path::Path;
+        let dir = env
+            .get("PIPEWIRE_RUNTIME_DIR")
+            .filter(|s| !s.is_empty())
+            .or_else(|| env.get("XDG_RUNTIME_DIR"))
+            .map(Path::new)
+            .filter(|path| path.is_absolute())?;
+        let remote = env
+            .get("PIPEWIRE_REMOTE")
+            .filter(|s| !s.is_empty())
+            .map(String::as_str)
+            .unwrap_or("pipewire-0");
+        let sock = dir.join(remote);
+        let suffix = sock.file_name()?.to_str()?.strip_prefix("pipewire-")?;
+        if sock.parent() != Some(dir)
+            || suffix.is_empty()
+            || !suffix
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        {
+            return None;
+        }
+        sock.symlink_metadata()
+            .ok()?
+            .file_type()
+            .is_socket()
+            .then_some(sock)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = env;
+        None
+    }
 }
 
 fn validate_stem(stem: &str) -> Result<()> {

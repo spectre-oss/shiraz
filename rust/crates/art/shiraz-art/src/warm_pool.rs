@@ -278,8 +278,7 @@ pub fn build_standby_command_with_machine(
 
     if !darwin
         && env.get("SHIRAZ_AUDIO_DEVICE").is_none_or(String::is_empty)
-        && let Some(xdg_rt) = env.get("XDG_RUNTIME_DIR")
-        && let Some(detected) = detect_pipewire_alsa(xdg_rt, root)
+        && let Some(detected) = detect_pipewire_alsa(&env, root)
     {
         env.insert("SHIRAZ_AUDIO_DEVICE".to_owned(), detected.to_owned());
     }

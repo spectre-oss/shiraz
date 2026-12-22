@@ -508,6 +508,7 @@ public final class ActivityRunner {
                             private void touchMode(boolean value){touchMode=value;android.widget.PopupWindow.shirazWindowState(hostFocused,hostVisible,touchMode);DialogOverlay.touchMode(activity.shirazContentView(),value);}
                             @Override public void onWindowFocus(boolean focused){hostFocused=focused;context.capture.setForeground(focused&&hostVisible);android.widget.PopupWindow.shirazWindowState(hostFocused,hostVisible,touchMode);DialogOverlay.windowFocus(activity.shirazContentView(),focused);}
                             private String lastTitle;
+                            private boolean showStorage = frames < 0 && System.getenv("SHIRAZ_APPDIR") != null;
                             private View rendered;
                             private void attach(View view){if(attachedRoot[0]!=view){if(attachedRoot[0]!=null)attachedRoot[0].shirazDetachTree();if(view!=null){view.shirazAttachTree(windowObserver[0]);view.shirazSetWindowVisibility(hostVisible?View.VISIBLE:View.GONE);}attachedRoot[0]=view;((HostWindowManager)context.getSystemService(android.content.Context.WINDOW_SERVICE)).shirazSetRoot(view);}}
                             private void finishNavigation(){if(navigation.isRunning()){if(traceNav&&navDonePending){System.err.println("SHIRAZ_NAV_TIMING phase=transition_done cancelled=1 total_ms="+(android.os.SystemClock.uptimeMillis()-navStartMs));navDonePending=false;}navigation.close();View root=activity.shirazContentView();if(root!=null)root.invalidate();}}
@@ -725,6 +726,18 @@ public final class ActivityRunner {
                                 return keepFrame;
                             }
                             private boolean renderFrame(){
+                                if (showStorage && hostVisible) {
+                                    showStorage = false;
+                                    // Start on the first frame so cold startup cannot consume the notice.
+                                    String path = context.getDataDir().getAbsolutePath();
+                                    if (path.length() > 4000) path = path.substring(0, 4000) + "…";
+                                    android.widget.Toast.makeText(context, "App data  ·  Ctrl+Shift+P\n" + path,
+                                            android.widget.Toast.LENGTH_LONG).show();
+                                }
+                                String deviceNotice = context.capture.takeDeviceNotice();
+                                if (deviceNotice != null) {
+                                    android.widget.Toast.makeText(context, deviceNotice, android.widget.Toast.LENGTH_LONG).show();
+                                }
                                 boolean measureFrames=traceFrames||activity.getWindow().shirazObservesFrames();
                                 long renderStart=measureFrames?System.nanoTime():0;
                                 modalInput(android.os.SystemClock.uptimeMillis());

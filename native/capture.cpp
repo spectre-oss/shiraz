@@ -196,6 +196,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_shiraz_runtime_NativeCapture_microphoneO
         }
 
         if (!c->pw) {
+            const char* target = std::getenv("SHIRAZ_PIPEWIRE_MIC_TARGET");
+            if (target && *target)
+                throw std::runtime_error("Requested PipeWire microphone is unavailable");
             const char* device = std::getenv("SHIRAZ_CAPTURE_AUDIO_DEVICE");
             if (!device || !*device)
                 device = "default";

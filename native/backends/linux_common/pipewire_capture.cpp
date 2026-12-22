@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "pipewire_capture.hpp"
+#include "shiraz/pipewire_socket.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -129,7 +130,6 @@ constexpr int kPwDirectionInput = 0;
 constexpr int kPwStreamFlagAutoconnect = 1 << 0;
 constexpr int kPwStreamFlagMapBuffers = 1 << 2;
 constexpr int kPwStreamStateError = -1;
-constexpr int kPwStreamStateStreaming = 3;
 
 } // namespace
 
@@ -149,14 +149,11 @@ struct PipeWireCaptureStream::Impl {
     std::size_t buffered = 0;
     bool stopped = false;
     bool streamError = false;
-    bool streaming = false;
 
     static void onStateChanged(void* data, int, int state, const char*) {
         auto* self = static_cast<Impl*>(data);
         std::lock_guard<std::mutex> lock(self->mutex);
-        if (state == kPwStreamStateStreaming)
-            self->streaming = true;
-        else if (state == kPwStreamStateError)
+        if (state == kPwStreamStateError)
             self->streamError = true;
         self->cv.notify_all();
     }
@@ -239,14 +236,7 @@ bool PipeWireCaptureStream::shouldPreferPipeWire() {
     const char* dev = std::getenv("SHIRAZ_CAPTURE_AUDIO_DEVICE");
     if (dev && *dev && std::strcmp(dev, "default") != 0)
         return false;
-    const char* pwRt = std::getenv("PIPEWIRE_RUNTIME_DIR");
-    const char* rt = (pwRt && *pwRt) ? pwRt : std::getenv("XDG_RUNTIME_DIR");
-    if (!rt || !*rt)
-        return false;
-    const std::string pwSock = std::string(rt) + "/pipewire-0";
-    if (::access(pwSock.c_str(), F_OK) != 0)
-        return false;
-    return pwApi().ready();
+    return shiraz::hasPipeWireSocket() && pwApi().ready();
 }
 
 bool PipeWireCaptureStream::open(int sampleRate, int channels, const std::string& targetNode) {
@@ -276,7 +266,8 @@ bool PipeWireCaptureStream::open(int sampleRate, int channels, const std::string
         resolvedTarget
             ? pwApi().propertiesNew("media.type", "Audio", "media.category", "Capture",
                                     "media.role", "Communication", "node.name", "shiraz-capture",
-                                    "target.object", resolvedTarget, nullptr)
+                                    "target.object", resolvedTarget, "node.dont-fallback", "true",
+                                    "node.dont-reconnect", "true", "node.linger", "true", nullptr)
             : pwApi().propertiesNew("media.type", "Audio", "media.category", "Capture",
                                     "media.role", "Communication", "node.name", "shiraz-capture",
                                     nullptr);
@@ -324,15 +315,14 @@ bool PipeWireCaptureStream::open(int sampleRate, int channels, const std::string
     if (pwApi().threadLoopStart(impl->loop) < 0)
         return false;
 
-    // Wait briefly (up to 1500 ms) for PipeWire graph to link or report error.
+    // A linked graph can still fail to deliver audio. Only report an open
+    // microphone once a complete PCM frame has arrived.
     {
         std::unique_lock<std::mutex> lock(impl->mutex);
         impl->cv.wait_for(lock, std::chrono::milliseconds(1500), [&]() {
-            return impl->stopped || impl->streamError || impl->streaming || impl->buffered > 0;
+            return impl->stopped || impl->streamError || impl->buffered > 0;
         });
-        if (impl->streamError || impl->stopped)
-            return false;
-        if (!impl->streaming && impl->buffered == 0)
+        if (impl->streamError || impl->stopped || impl->buffered == 0)
             return false;
     }
 

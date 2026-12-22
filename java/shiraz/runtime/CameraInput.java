@@ -16,6 +16,8 @@ public final class CameraInput implements AutoCloseable {
     private volatile int[] still;
     private volatile boolean closed;
     private long nextFrame;
+    private long stalledSince, darkSince;
+    private boolean darkReported;
 
     private CameraInput(CapturePermissions policy, int[] frame) {
         this.policy = policy;
@@ -45,7 +47,36 @@ public final class CameraInput implements AutoCloseable {
 
     public int[] frame(boolean snapshot) {
         if (closed) return null;
-        if (handle != 0) return snapshot ? NativeCapture.cameraSnapshot(handle) : NativeCapture.cameraFrame(handle);
+        if (handle != 0) {
+            if (snapshot) return NativeCapture.cameraSnapshot(handle);
+            int[] frame = NativeCapture.cameraFrame(handle);
+            long now = SystemClock.uptimeMillis();
+            if (frame == null) {
+                if (stalledSince == 0) stalledSince = now;
+                if (now - stalledSince > 3000) throw new IllegalStateException("Camera stopped delivering frames");
+                return null;
+            }
+            stalledSince = 0;
+            // Some privacy shutters and inactive virtual devices send valid
+            // black frames. Never substitute another camera on the user's behalf.
+            if (!darkReported) {
+                boolean dark = true;
+                int step = Math.max(1, (frame.length - 2) / 257);
+                for (int i = 2; i < frame.length; i += step) {
+                    if ((frame[i] & 0x00f8f8f8) != 0) {
+                        dark = false;
+                        break;
+                    }
+                }
+                if (!dark) darkSince = 0;
+                else if (darkSince == 0) darkSince = now;
+                else if (now - darkSince >= 2000) {
+                    policy.cameraDark();
+                    darkReported = true;
+                }
+            }
+            return frame;
+        }
         // Keep one-shot barcode callbacks working without a busy loop.
         if (!snapshot) {
             long delay = nextFrame - SystemClock.uptimeMillis();
