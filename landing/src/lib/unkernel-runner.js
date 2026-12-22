@@ -189,31 +189,12 @@ async function sha256Hex(bytes) {
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Discard the worker and its Go heap on completion, failure or Stop. */
-export async function inspectApkForBrowser(base, file, runtimeVersion, signal) {
-  signal.throwIfAborted();
-  const worker = new Worker(new URL('./apk-inspector.worker.js', import.meta.url), { type: 'module' });
-  let cancel;
-  try {
-    return await new Promise((resolve, reject) => {
-      cancel = () => reject(signal.reason);
-      signal.addEventListener('abort', cancel, { once: true });
-      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);
-      worker.onerror = event => reject(new Error(event.message || 'Could not start the APK inspector.'));
-      worker.postMessage({ base, file, runtimeVersion });
-    });
-  } finally {
-    signal.removeEventListener('abort', cancel);
-    worker.terminate();
-  }
-}
-
 // Compile the browser kernel while Go inspects the APK. The result can be
 // cloned to new workers without downloading or compiling again on restart.
 let kernelCache;
 export function prepareKernel(base, cpuCount, signal, onProgress) {
   const smp = cpuCount > 1;
-  const url = new URL(`${base}/unkernel/unkernel.wasm`, location.href).href;
+  const url = new URL(`${base}/${__SHIRAZ_CLIENT_ASSETS__.kernel}`, location.href).href;
   if (kernelCache?.url === url && kernelCache.smp === smp && !kernelCache.signal?.aborted) {
     return kernelCache.promise;
   }
@@ -554,7 +535,10 @@ async function openSession({
 
   // Strictly same-origin unkernel & optional virgl WebGL2 renderer bundles.
   // We never connect to unkernel.dev or pass `net`, so zero telemetry occurs.
-  const virglUrl = new URL(`${base}/unkernel/virgl.mjs`, window.location.href).href;
+  const gl = {
+    module: new URL(`${base}/${__SHIRAZ_CLIENT_ASSETS__.virgl}`, location.href).href,
+    wasm: new URL(`${base}/${__SHIRAZ_CLIENT_ASSETS__.virglWasm}`, location.href).href
+  };
 
   let useWorker = false;
   let runtimeMode = 'disk';
@@ -730,7 +714,7 @@ async function openSession({
       },
       ...(mounts ? { mounts } : {}),
       ...(audio ? { sound: audio } : {}),
-      ...(enableGpu ? { gpu: true, gl: { module: virglUrl } } : {})
+      ...(enableGpu ? { gpu: true, gl } : {})
     };
 
     signal.throwIfAborted();

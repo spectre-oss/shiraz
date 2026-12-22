@@ -36,9 +36,9 @@ async function prepare(apkBytes, runtimeVersion) {
   };
 }
 
-self.onmessage = async ({ data: { base, file, runtimeVersion } }) => {
+self.onmessage = async ({ data: { inspector, goScript, file, runtimeVersion } }) => {
   try {
-    const [response, buffer] = await Promise.all([fetch(`${base}/shiraz-assemble.wasm`), file.arrayBuffer(), import(/* @vite-ignore */ `${base}/wasm_exec.js`)]);
+    const [response, buffer] = await Promise.all([fetch(inspector), file.arrayBuffer(), import(/* @vite-ignore */ goScript)]);
     if (!response.ok) throw new Error(`Inspector WASM download failed: HTTP ${response.status}`);
     const go = new globalThis.Go();
     const { instance } = response.headers.get('content-type')?.startsWith('application/wasm')

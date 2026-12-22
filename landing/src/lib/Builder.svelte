@@ -87,14 +87,14 @@
     if (!globalThis.Go) {
       await new Promise((resolve, reject) => {
         const script = document.createElement('script');
-        script.src = `${base}/wasm_exec.js`;
+        script.src = `${base}/${__SHIRAZ_CLIENT_ASSETS__.go}`;
         script.onload = resolve;
         script.onerror = () => { script.remove(); reject(new Error('Cannot load the builder runtime. Please reload and try again.')); };
         document.head.append(script);
       });
     }
     const go = new globalThis.Go();
-    const response = await fetch(`${base}/shiraz-assemble.wasm`);
+    const response = await fetch(`${base}/${__SHIRAZ_CLIENT_ASSETS__.inspector}`);
     if (!response.ok) throw new Error(`Builder download failed: HTTP ${response.status}`);
     const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
     // Go registers the synchronous assembly entry points before yielding.

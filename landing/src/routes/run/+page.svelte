@@ -22,7 +22,6 @@
     clearPersistentStorage,
     disposeWarmVm,
     getIsolationCapabilities,
-    inspectApkForBrowser,
     localDiskWorkerSupported,
     prepareKernel,
     resolveCpuCount,
@@ -30,6 +29,7 @@
     startShirazBrowserSession
   } from '#lib/unkernel-runner.js';
   import { exitMessage } from '#lib/runner-activity.js';
+  import { inspectApkForBrowser } from '#lib/apk-inspector.js';
   import '../../styles.css';
 
   const base = resolve('/').replace(/\/$/, '');
@@ -948,17 +948,14 @@
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onAppInstalled);
 
-    // Register minimal zero-telemetry same-origin service worker for PWA installability,
-    // Cross-Origin Isolation (/run/ only -> SMP multi-core), and runtime Range block caching.
+    // The layout registers the service worker once for the whole site.
     const onSwController = () => {
       isolation = getIsolationCapabilities();
       if (!isolation.smpReady) swReadyForReload = true;
     };
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', onSwController);
-      navigator.serviceWorker
-        .register(`${base}/sw.js`, { scope: `${base}/` })
-        .then(() => navigator.serviceWorker.ready)
+      navigator.serviceWorker.ready
         .then(() => {
           isolation = getIsolationCapabilities();
           if (!isolation.smpReady && navigator.serviceWorker.controller) {

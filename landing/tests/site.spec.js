@@ -66,7 +66,7 @@ test('responsive site keeps table columns aligned and has no accessibility viola
 
 test('builder anchor stays on the page and missing APK fails before loading WASM', async ({page}) => {
   let wasmRequests = 0;
-  page.on('request', request => { if (request.url().endsWith('.wasm')) wasmRequests++; });
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('.wasm')) wasmRequests++; });
   await page.goto('/');
   await page.getByRole('link', {name:'Open the builder'}).click();
   await expect(page).toHaveURL(/#builder$/);
@@ -522,7 +522,7 @@ test('home page links to the client-side browser APK runner with unkernel credit
 
   // Missing APK fails before loading WASM.
   let wasmRequests = 0;
-  page.on('request', req => { if (req.url().endsWith('.wasm')) wasmRequests++; });
+  page.on('request', req => { if (new URL(req.url()).pathname.endsWith('.wasm')) wasmRequests++; });
   await page.locator('#runner-launch').click();
   await expect(page.locator('#runner-status')).toContainText('Select or drop an Android .apk file first.');
   expect(wasmRequests).toBe(0);

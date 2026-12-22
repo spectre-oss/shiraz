@@ -12,16 +12,17 @@ test('browser APK runner rejects oversized files and recovers when inspection st
   await page.route('**/release.json', route => route.fulfill({
     json: { version: '0.375.1', browser_runtime: { file: 'base/runtime.erofs', size: 1024 } }
   }));
-  await page.route('**/unkernel/unkernel.wasm', route => route.abort());
+  await page.route(/\/unkernel\/unkernel\.wasm\?v=[a-f0-9]{16}$/, route => route.abort());
   // Hold the inspector download until after the timeout, without allocating a large archive.
   let release;
   const stalled = new Promise(resolve => { release = resolve; });
-  await page.route('**/shiraz-assemble.wasm', async route => {
+  await page.route(/\/shiraz-assemble\.wasm\?v=[a-f0-9]{16}$/, async route => {
     await stalled;
     await route.abort().catch(() => {});
   });
   await page.goto('/run/');
   await page.waitForFunction(() => navigator.serviceWorker?.controller);
+  expect(await page.evaluate(() => navigator.serviceWorker.controller.scriptURL)).toMatch(/\/sw\.js\?v=[a-f0-9]{16}$/);
   await page.reload();
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
   await expect(page.locator('.builder-base strong')).toContainText('aarch64');
@@ -36,7 +37,7 @@ test('browser APK runner rejects oversized files and recovers when inspection st
   });
   await expect(status).toContainText('768 MiB');
   try {
-    const inspecting = page.waitForRequest('**/shiraz-assemble.wasm');
+    const inspecting = page.waitForRequest(/\/shiraz-assemble\.wasm\?v=[a-f0-9]{16}$/);
     await input.setInputFiles({ name: 'stalled.apk', mimeType: 'application/zip', buffer: Buffer.from('PK00') });
     await inspecting;
     await page.clock.fastForward(181000);

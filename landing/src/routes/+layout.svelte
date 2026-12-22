@@ -30,7 +30,9 @@
   // Isolation (SMP multi-core) and runtime block caching on first navigation.
   onMount(() => {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register(`${base}/sw.js`, { scope: `${base}/` }).catch(() => {});
+      navigator.serviceWorker
+        .register(`${base}/${__SHIRAZ_CLIENT_ASSETS__.serviceWorker}`, { scope: `${base}/`, updateViaCache: 'none' })
+        .catch(() => {});
     }
   });
   // Cross-fade between the two routes where the browser supports it.
