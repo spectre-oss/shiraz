@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFrameReader } from '../src/lib/runner-display.js';
 import { exitMessage, guestCommand, launchActivity } from '../src/lib/runner-activity.js';
-import { keyboardEventToLiveCommands, runtimeReadPlan } from '../src/lib/unkernel-runner.js';
+import { keyboardEventToLiveCommands, publishedDiskIdentity, runtimeReadPlan } from '../src/lib/unkernel-runner.js';
 
 test('skip identical frames while preserving the previous buffer and one-pixel edits', () => {
   const reader = createFrameReader();
@@ -39,6 +39,19 @@ test('hold a cleared framebuffer on rotation but allow genuinely black content',
   assert.equal(reader.pending, false);
   assert.equal(reader.changed(null, 200), false);
   assert.ok(reader.changed(black, 208), 'ordinary frame must not be delayed');
+});
+
+test('only same-origin release disks have a stable identity across Pages deployments', () => {
+  const origin = 'https://shiraz.foo';
+  const url = new URL('/nested/base/Shiraz-Browser-Runtime-1.2.3-aarch64.erofs', origin);
+  const source = { version: '1.2.3', sha256: 'a'.repeat(64), size: 108 * 1024 * 1024, format: 'erofs' };
+  assert.deepEqual(publishedDiskIdentity(source, url, origin), { ignoreValidator: true, sha256: source.sha256 });
+  for (const changes of [{ version: '1.2.4' }, { sha256: 'incomplete' }, { size: 0 }, { format: 'ext4' }]) {
+    assert.deepEqual(publishedDiskIdentity({ ...source, ...changes }, url, origin), {});
+  }
+  for (const other of [new URL(url.pathname, 'https://other.invalid'), new URL('custom.erofs', url), new URL('?override=1', url)]) {
+    assert.deepEqual(publishedDiskIdentity(source, other, origin), {});
+  }
 });
 
 test('read only on demand for constrained devices and unrecognized images', () => {

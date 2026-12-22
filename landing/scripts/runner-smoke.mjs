@@ -12,7 +12,16 @@ const [site, apk] = process.argv.slice(2);
 if (!site || !apk) throw new Error('Expected the packaged site directory and tap fixture APK');
 await access(resolve(site, 'release.json'));
 await access(apk);
-const serve = sirv(resolve(site), { dev: true });
+const serve = sirv(resolve(site), {
+  dev: true,
+  // The same disk served from two Pages deployments can have two ETags.
+  // Reproduce this on every launch, including the first framework.jar read.
+  setHeaders(res, name) {
+    if (name.endsWith('.erofs')) {
+      res.setHeader('ETag', res.req.headers.range?.startsWith('bytes=0-') ? '"earlier"' : '"redeployed"');
+    }
+  }
+});
 const faults = [];
 let ranges = 0;
 let runtimePath;
@@ -25,7 +34,7 @@ const server = createServer((req, res) => {
   }
   if (req.headers.range && req.url.includes('.erofs')) {
     ranges++;
-    runtimePath = req.url;
+    runtimePath = req.url.split('?')[0];
     if (req.headers.range === 'bytes=1024-1027') probes++;
   }
   serve(req, res);

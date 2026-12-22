@@ -72,6 +72,23 @@ export function runtimeReadPlan(source, { connection, deviceMemory } = navigator
     : { chunkSize: mib / 4, prefetch: 36 * mib };
 }
 
+// GitHub Pages derives ETags from the deployment time. Cached and fresh
+// ranges of the very same release can therefore have different ETags.
+// Only the site's immutable, versioned disk can use the release identity.
+// unkernel still checks the requested offsets and total size on each read.
+export function publishedDiskIdentity(source, url, origin) {
+  const { version, sha256, size, format } = source;
+  const ext = format === 'erofs' ? 'erofs' : format === 'ext4' ? 'img' : '';
+  if (
+    !ext || !/^\d+\.\d+\.\d+$/.test(version) || !/^[a-f0-9]{64}$/.test(sha256) ||
+    !Number.isSafeInteger(size) || size <= 0 ||
+    !['http:', 'https:'].includes(url.protocol) || url.origin !== origin ||
+    url.username || url.password || url.search || url.hash ||
+    !url.pathname.endsWith(`/base/Shiraz-Browser-Runtime-${version}-aarch64.${ext}`)
+  ) return {};
+  return { ignoreValidator: true, sha256 };
+}
+
 function semverAtLeast(version, major, minor, patch = 0) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(version || ''));
   if (!match) return false;
@@ -549,12 +566,14 @@ async function openSession({
   if (runtimeSource.kind === 'http-image') {
     useWorker = true;
     fsType = runtimeSource.format === 'erofs' ? 'erofs' : 'ext4';
-    const fullUrl = new URL(runtimeSource.url, window.location.href).href;
+    const url = new URL(runtimeSource.url, window.location.href);
+    const fullUrl = url.href;
     runtimeId = `http:${fullUrl}:${runtimeSource.sha256 || runtimeSource.version || ''}`;
     disks.push({
       kind: 'http',
       url: fullUrl,
       readOnly: true,
+      ...publishedDiskIdentity(runtimeSource, url, window.location.origin),
       ...runtimeReadPlan(runtimeSource)
     });
   } else if (runtimeSource.kind === 'local-image') {
