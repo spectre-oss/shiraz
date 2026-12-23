@@ -462,6 +462,9 @@ pub fn inspect_apk_bytes(
 static NEXT_INSPECT_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(not(target_arch = "wasm32"))]
+/// In-memory inspect cache key. The last element is the SHA-256 of the cache
+/// file contents: file size and mtime alone cannot detect a same-size rewrite of
+/// the cache file when the filesystem timestamp does not advance between writes.
 type MemInspectKey = (
     std::path::PathBuf,
     std::path::PathBuf,
@@ -470,6 +473,7 @@ type MemInspectKey = (
     i128,
     u64,
     i128,
+    [u8; 32],
 );
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -612,39 +616,44 @@ pub fn inspect_apk_path_with_cache_arc(
         && !cmeta.file_type().is_symlink()
         && let Some(cns) = mtime_nanos(&cmeta)
     {
-        let mem_key = (
-            cp.clone(),
-            resolved.clone(),
-            require_dex,
-            meta.len(),
-            ns,
-            cmeta.len(),
-            cns,
-        );
-        if let Some(hit) = MEM_INSPECT_CACHE
-            .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&mem_key)
-            .cloned()
-        {
-            return Ok(hit);
-        }
-        if let Ok(raw) = std::fs::read(cp)
-            && let Ok(cached) = serde_json::from_slice::<FastInspectCache>(&raw)
-            && cached.size == meta.len()
-            && cached.mtime_ns == ns
-        {
-            let arc = std::sync::Arc::new(cached.report);
-            let mut guard = MEM_INSPECT_CACHE
+        // Read the small cache file before the in-memory lookup so the key can
+        // include its content digest; a stale entry is never served when the
+        // file was rewritten in place with the same size and timestamp.
+        if let Ok(raw) = std::fs::read(cp) {
+            let mem_key = (
+                cp.clone(),
+                resolved.clone(),
+                require_dex,
+                meta.len(),
+                ns,
+                cmeta.len(),
+                cns,
+                <[u8; 32]>::from(Sha256::digest(&raw)),
+            );
+            if let Some(hit) = MEM_INSPECT_CACHE
                 .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
                 .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if guard.len() >= MAX_MEM_INSPECT_ENTRIES {
-                guard.clear();
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&mem_key)
+                .cloned()
+            {
+                return Ok(hit);
             }
-            guard.insert(mem_key, std::sync::Arc::clone(&arc));
-            return Ok(arc);
+            if let Ok(cached) = serde_json::from_slice::<FastInspectCache>(&raw)
+                && cached.size == meta.len()
+                && cached.mtime_ns == ns
+            {
+                let arc = std::sync::Arc::new(cached.report);
+                let mut guard = MEM_INSPECT_CACHE
+                    .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if guard.len() >= MAX_MEM_INSPECT_ENTRIES {
+                    guard.clear();
+                }
+                guard.insert(mem_key, std::sync::Arc::clone(&arc));
+                return Ok(arc);
+            }
         }
     }
 
@@ -667,6 +676,7 @@ pub fn inspect_apk_path_with_cache_arc(
             mtime_ns: ns,
             report: (*report).clone(),
         }) {
+            let digest = <[u8; 32]>::from(Sha256::digest(&bytes));
             let stem = cp.file_stem().and_then(|s| s.to_str()).unwrap_or("inspect");
             let seq = NEXT_INSPECT_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let tmp = cp.with_file_name(format!(".{stem}.tmp.{}.{seq}", std::process::id()));
@@ -685,7 +695,7 @@ pub fn inspect_apk_path_with_cache_arc(
                     guard.clear();
                 }
                 guard.insert(
-                    (cp, resolved, require_dex, sz, ns, cmeta.len(), cns),
+                    (cp, resolved, require_dex, sz, ns, cmeta.len(), cns, digest),
                     std::sync::Arc::clone(&report),
                 );
             }

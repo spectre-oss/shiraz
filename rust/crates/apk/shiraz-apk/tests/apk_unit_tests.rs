@@ -1876,6 +1876,61 @@ fn test_fast_inspect_and_flags_cache_with_temp_root() {
 }
 
 #[test]
+fn test_inspect_mem_cache_detects_same_size_same_mtime_cache_rewrite() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let cache_root = tmp.path().join("cache");
+    let apk_path = tmp.path().join("cached.apk");
+    let manifest_xml = r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="sample.cache.rewrite"><application/></manifest>"#;
+    let apk = write_zip_stored(&[
+        ("AndroidManifest.xml", manifest_xml.as_bytes()),
+        ("classes.dex", &dex_fixture()),
+    ]);
+    std::fs::write(&apk_path, &apk).expect("write apk");
+
+    // Populate the on-disk and in-memory inspect caches.
+    let first =
+        inspect_apk_path_with_cache(&apk_path, true, Some(&cache_root)).expect("first inspect");
+    let inspect_dir = cache_root.join("shiraz").join("inspect");
+    let cache_files: Vec<_> = std::fs::read_dir(&inspect_dir)
+        .expect("read inspect dir")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .collect();
+    assert_eq!(cache_files.len(), 1);
+    let cache_file = &cache_files[0];
+
+    // Rewrite the cache file in place with a same-length sentinel and restore its
+    // original mtime, so size and mtime are identical to the cached entry. This is
+    // deterministic and does not depend on the filesystem timestamp resolution.
+    let before = std::fs::metadata(cache_file).expect("cache metadata");
+    let original_mtime = before.modified().expect("cache mtime");
+    let raw = std::fs::read_to_string(cache_file).expect("read cache");
+    let mut val: serde_json::Value = serde_json::from_str(&raw).expect("json");
+    let sentinel = "b".repeat(64);
+    assert_ne!(first.apk_sha256, sentinel);
+    val["report"]["apk_sha256"] = serde_json::json!(sentinel);
+    let rewritten = serde_json::to_vec(&val).expect("serialize sentinel");
+    assert_eq!(rewritten.len() as u64, before.len());
+    std::fs::write(cache_file, &rewritten).expect("rewrite cache");
+    std::fs::File::options()
+        .write(true)
+        .open(cache_file)
+        .expect("open cache")
+        .set_modified(original_mtime)
+        .expect("restore mtime");
+    let after = std::fs::metadata(cache_file).expect("cache metadata after");
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after.modified().expect("mtime after"), original_mtime);
+
+    let hit = inspect_apk_path_with_cache(&apk_path, true, Some(&cache_root)).expect("cache hit");
+    assert_eq!(hit.apk_sha256, sentinel);
+
+    // Unchanged cache file: the refreshed in-memory entry is still served.
+    let again = inspect_apk_path_with_cache(&apk_path, true, Some(&cache_root)).expect("again");
+    assert_eq!(again.apk_sha256, sentinel);
+}
+
+#[test]
 fn test_zip_stub_trailing_and_0x7075_targeted_resolve_label() {
     let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[0u8; 24]].concat();
     let dex = dex_fixture();
