@@ -210,7 +210,7 @@ pub fn local_path(root: &Path, path: &Path, directory: &str) -> Result<PathBuf> 
     Ok(resolved_path)
 }
 
-/// Use the same persistent data root as the registry and service broker. A
+/// Resolve the default launch profile, including mandatory isolation. A
 /// standalone runtime can be replaced or its cache cleared between launches.
 pub fn app_data_path(
     root: &Path,
@@ -234,7 +234,7 @@ pub(crate) fn profile_data_path(
         .filter(|value| !value.is_empty())
         .map(Path::new)
         .unwrap_or(root);
-    let scope = if isolated {
+    let scope = if isolated || crate::art_runner::requires_isolation(package) {
         "data/isolated/apps"
     } else {
         "data/apps"

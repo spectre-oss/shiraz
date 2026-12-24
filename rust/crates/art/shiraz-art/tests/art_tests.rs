@@ -64,6 +64,42 @@ fn standalone_data_survives_runtime_changes_and_respects_confinement() {
     assert!(app_data_path(&next, "org.example", &env).is_err());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn isolated_apps_use_private_metadata_paths_and_require_direct_sandboxed_runs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let state = root.join("state");
+    let env = BTreeMap::from([("SHIRAZ_DATA_ROOT".into(), state.display().to_string())]);
+
+    for package in ["com.twitter.android", "com.instagram.android"] {
+        let apk = root.join(format!("{package}.apk"));
+        build_test_apk(&apk, package, &[]);
+        let report = inspect_apk_path(&apk, true).unwrap();
+        assert_eq!(
+            app_data_path(root, &report.manifest.package, &env).unwrap(),
+            state.join("data/isolated/apps").join(package)
+        );
+
+        let mut opts =
+            RunActivityOptions::for_launcher(root.to_owned(), root.join("host"), apk, report);
+        assert!(
+            run_activity(&opts)
+                .unwrap_err()
+                .to_string()
+                .contains("Linux sandbox")
+        );
+        opts.sandbox = true;
+        opts.registry = Some(root.join("registry"));
+        assert!(
+            run_activity(&opts)
+                .unwrap_err()
+                .to_string()
+                .contains("direct run")
+        );
+    }
+}
+
 fn minimal_dex() -> Vec<u8> {
     let mut dex = vec![0u8; 112];
     dex[0..8].copy_from_slice(b"dex\n035\0");
