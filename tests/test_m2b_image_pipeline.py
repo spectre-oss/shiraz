@@ -60,6 +60,7 @@ class M2bImagePipelineTests(unittest.TestCase):
             else:
                 env.pop('SDL_RENDER_DRIVER', None)
                 env.pop('SHIRAZ_CANVAS', None)
+                env['SHIRAZ_TEST_SOFTWARE_GL'] = '1'
             existing_ld = env.get('LD_LIBRARY_PATH', '')
             if existing_ld:
                 env['LD_LIBRARY_PATH'] = ':'.join(lib_paths + [existing_ld])

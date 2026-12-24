@@ -113,6 +113,7 @@ class M2cShadowTests(unittest.TestCase):
                 else:
                     env.pop('SDL_RENDER_DRIVER', None)
                     env.pop('SHIRAZ_CANVAS', None)
+                    env['SHIRAZ_TEST_SOFTWARE_GL'] = '1'
 
                 if runtime == 'openjdk':
                     lib_paths = [str(ROOT / 'build')]

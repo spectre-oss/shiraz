@@ -161,7 +161,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_unsupported_profile_and_native_abi(self):
         with patch('shiraz.runtime.subprocess.run', side_effect=AssertionError('must not launch')):
-            for minimum in ('28', '35', 'preview', '²'):
+            for minimum in ('29', '35', 'preview', '²'):
                 report = deepcopy(self.report)
                 report['manifest']['min_sdk'] = minimum
                 with self.assertRaisesRegex(FormatError, 'API profile'):

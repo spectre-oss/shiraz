@@ -56,6 +56,8 @@ fn exit_codes_2_126_127() {
     )
     .unwrap();
     let missing_cmd = Command::new(bin_path())
+        .env_remove("SHIRAZ_SANDBOX_ALLOW_FALLBACK")
+        .env_remove("SHIRAZ_SANDBOX_NAMESPACES")
         .args([
             ok_plan.to_str().unwrap(),
             "--",
@@ -63,7 +65,13 @@ fn exit_codes_2_126_127() {
         ])
         .output()
         .unwrap();
-    assert_eq!(missing_cmd.status.code(), Some(127));
+    if cfg!(target_os = "linux") && landlock_abi_version() <= 0 {
+        // Sandbox setup must fail before exec on kernels without Landlock.
+        assert_eq!(missing_cmd.status.code(), Some(126));
+        assert!(String::from_utf8_lossy(&missing_cmd.stderr).contains("Landlock failed"));
+    } else {
+        assert_eq!(missing_cmd.status.code(), Some(127));
+    }
 }
 
 #[test]

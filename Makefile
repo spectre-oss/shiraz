@@ -1637,7 +1637,7 @@ check: webview-dom-js-smoke
 signing-metadata-smoke: framework build/libshiraz-host.so
 	mkdir -p build/signing-metadata-smoke
 	javac --release 8 -cp build/framework/classes -d build/signing-metadata-smoke tests/java/InstallerSmoke.java
-	$(JAVA) -Djava.library.path=build -cp build/signing-metadata-smoke:build/framework/classes InstallerSmoke build/signing-metadata-smoke --certificates
+	$(JAVA) -Djava.library.path=build -cp build/signing-metadata-smoke:build/framework/classes:context/art_standalone/out/host/common/obj/JAVA_LIBRARIES/core-libart-hostdex_intermediates/classes.jar InstallerSmoke build/signing-metadata-smoke --certificates
 check: signing-metadata-smoke
 
 .PHONY: resolver-properties-smoke
@@ -1801,10 +1801,10 @@ check: locale-defaults-smoke
 ifeq ($(shell uname -s),Darwin)
 game-input-smoke: macos-game-input-smoke
 else
-game-input-smoke: framework
+game-input-smoke: framework build/libshiraz-host.so
 	mkdir -p build/game-input-smoke
 	javac --release 8 -cp build/framework/classes -d build/game-input-smoke tests/java/GameInputSmoke.java
-	$(JAVA) -cp build/game-input-smoke:build/framework/classes GameInputSmoke
+	$(JAVA) -Djava.library.path=build -cp build/game-input-smoke:build/framework/classes:context/art_standalone/out/host/common/obj/JAVA_LIBRARIES/core-libart-hostdex_intermediates/classes.jar GameInputSmoke
 endif
 check: game-input-smoke
 

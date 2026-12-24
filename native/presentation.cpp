@@ -923,6 +923,8 @@ void present(const Surface& initial, const std::string& title, int frames,
         throw std::runtime_error(SDL_GetError());
     SDL_RendererInfo rendererInfo{};
     checked(SDL_GetRendererInfo(renderer.get(), &rendererInfo));
+    const char* rawVideoDriver = SDL_GetCurrentVideoDriver();
+    const std::string currentVideoDriver = rawVideoDriver ? rawVideoDriver : "";
     std::string deviceName = "unknown", vendorName = "unknown";
     if ((rendererInfo.flags & SDL_RENDERER_ACCELERATED) && SDL_GL_GetCurrentContext()) {
         using GetString = const unsigned char* (*)(unsigned);
@@ -942,7 +944,11 @@ void present(const Surface& initial, const std::string& title, int frames,
              {"llvmpipe", "softpipe", "swrast", "software rasterizer", "swiftshader"})
             if (lower.find(name) != std::string::npos)
                 cpuDriver = true;
-        if (cpuDriver) {
+        // Offscreen tests can exercise Ganesh on Mesa without a hardware GPU.
+        const char* testGL = std::getenv("SHIRAZ_TEST_SOFTWARE_GL");
+        if (cpuDriver && currentVideoDriver == "offscreen" && testGL && !std::strcmp(testGL, "1")) {
+            std::cerr << "SHIRAZ_TEST_SOFTWARE_GL device=" << deviceName << "\n";
+        } else if (cpuDriver) {
             if (rendererMode == "gpu")
                 throw std::runtime_error("GPU presentation requested but OpenGL is software: " +
                                          deviceName);
@@ -978,8 +984,6 @@ void present(const Surface& initial, const std::string& title, int frames,
 #endif
     if (rendererMode == "gpu" && !(rendererInfo.flags & SDL_RENDERER_ACCELERATED))
         throw std::runtime_error("GPU presentation requested but SDL selected software");
-    const char* rawVideoDriver = SDL_GetCurrentVideoDriver();
-    const std::string currentVideoDriver = rawVideoDriver ? rawVideoDriver : "";
     const bool hardwareVsyncDriver = (rendererInfo.flags & SDL_RENDERER_PRESENTVSYNC) != 0 &&
                                      (rendererInfo.flags & SDL_RENDERER_ACCELERATED) != 0 &&
                                      !currentVideoDriver.empty() && currentVideoDriver != "dummy" &&

@@ -126,11 +126,21 @@ class M2aPacingTests(unittest.TestCase):
         modes = [
             {'SDL_VIDEODRIVER': 'dummy', 'SDL_RENDER_DRIVER': 'software'},
             {'SDL_VIDEODRIVER': 'offscreen', 'SDL_RENDER_DRIVER': 'software'},
-            {'SDL_VIDEODRIVER': 'offscreen', 'SHIRAZ_RENDERER': 'gpu'},
+            {'SDL_VIDEODRIVER': 'offscreen', 'SHIRAZ_RENDERER': 'auto'},
+            {
+                'SDL_VIDEODRIVER': 'offscreen',
+                'SHIRAZ_RENDERER': 'gpu',
+                'SHIRAZ_TEST_SOFTWARE_GL': '1',
+            },
         ]
         for overrides in modes:
             env = os.environ.copy()
-            for key in ('SDL_VIDEODRIVER', 'SDL_RENDER_DRIVER', 'SHIRAZ_RENDERER'):
+            for key in (
+                'SDL_VIDEODRIVER',
+                'SDL_RENDER_DRIVER',
+                'SHIRAZ_RENDERER',
+                'SHIRAZ_TEST_SOFTWARE_GL',
+            ):
                 env.pop(key, None)
             env.update(overrides)
             env['LD_LIBRARY_PATH'] = f"{ROOT / 'build'}:{env.get('LD_LIBRARY_PATH', '')}".rstrip(
