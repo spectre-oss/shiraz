@@ -602,3 +602,21 @@ fn test_properties_spr_shzmap_shzf() {
     bad_hdr[4095] = 1;
     assert!(ShzfHeader::decode(&bad_hdr).is_err());
 }
+
+#[test]
+fn launch_sdk_round_trip_preserves_legacy_requests() {
+    use shiraz_wire::daemon_ipc::DaemonRequest;
+    for sdk in [None, Some(27), Some(32), Some(33), Some(34)] {
+        let mut input = serde_json::json!({"cmd":"launch","package":"test.app"});
+        if let Some(level) = sdk {
+            input["use_sdk"] = serde_json::json!(level);
+        }
+        let line = format!("{input}\n");
+        let request = DaemonRequest::decode_line(line.as_bytes());
+        if sdk == Some(34) {
+            assert!(request.is_err());
+        } else {
+            assert_eq!(request.unwrap().to_json_value().unwrap(), input);
+        }
+    }
+}

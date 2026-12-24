@@ -73,13 +73,23 @@ pub struct BoundedZip<R: Read + Seek> {
     by_name: BTreeMap<String, usize>,
 }
 
+/// Large multi-ABI packages may exceed the ordinary expanded size budget.
+/// Keep small archives at the original limit and cap all packages at 1.25 GiB.
+/// This does not change individual entry limits or explicit caller budgets.
+pub(crate) fn apk_budget(file_bytes: u64) -> u64 {
+    file_bytes
+        .saturating_mul(3)
+        .clamp(MAX_TOTAL, 1280 * 1024 * 1024)
+}
+
 impl<R: Read + Seek> BoundedZip<R> {
     /// Open and validate a ZIP archive with default Shiraz limits.
-    pub fn open(reader: R, require_manifest: bool) -> Result<Self> {
+    pub fn open(mut reader: R, require_manifest: bool) -> Result<Self> {
+        let budget = apk_budget(reader.seek(SeekFrom::End(0))?);
         Self::open_with_limits(
             reader,
             require_manifest,
-            MAX_TOTAL,
+            budget,
             MAX_ENTRY,
             MAX_NATIVE_ENTRY,
             MAX_ASSET_ENTRY,
@@ -1040,5 +1050,17 @@ pub fn read_targeted_entry<R: Read + Seek>(
             "unsupported compression method {} for {name}",
             entry.method
         ))),
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    #[test]
+    fn large_package_budget_is_bounded() {
+        assert_eq!(apk_budget(1), MAX_TOTAL);
+        assert_eq!(apk_budget(256 << 20), MAX_TOTAL);
+        assert_eq!(apk_budget(300 << 20), 900 << 20);
+        assert_eq!(apk_budget(u64::MAX), 1280 << 20);
     }
 }

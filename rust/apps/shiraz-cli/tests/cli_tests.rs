@@ -1296,3 +1296,46 @@ fn cli_hidden_worker_subcommands_reject_missing_args() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("shiraz:"));
     }
 }
+
+#[test]
+fn cli_sdk_profiles_are_explicit_and_bounded() {
+    let dir = TempDir::new().unwrap();
+    let apk = dir.path().join("legacy.apk");
+    build_apk(&apk, "org.example.legacy", "Legacy");
+    for sdk in [27, 28, 29, 30, 31, 32, 33] {
+        let out = Command::new(cli_bin())
+            .arg("inspect")
+            .arg(&apk)
+            .args(["--use-sdk", &sdk.to_string()])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["sdk"]["selected"], sdk);
+        assert_eq!(report["sdk"]["min_sdk_satisfied"], true);
+        assert_eq!(report["manifest"]["target_sdk"], "33");
+    }
+    let out = Command::new(cli_bin())
+        .arg("inspect")
+        .arg(&apk)
+        .output()
+        .unwrap();
+    let legacy: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(legacy.get("sdk").is_none());
+    for command in ["inspect", "run", "register-package"] {
+        for sdk in ["26", "34", "preview"] {
+            let out = Command::new(cli_bin())
+                .arg(command)
+                .arg(&apk)
+                .args(["--use-sdk", sdk])
+                .output()
+                .unwrap();
+            assert!(!out.status.success());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("27 through 33"));
+        }
+    }
+}

@@ -173,6 +173,9 @@ pub fn extract_native(
             .ok_or_else(|| {
                 ArtError::Format("APK native payload exceeds package budget".to_owned())
             })?;
+        if shiraz_apk::dex::is_native_sidecar(&data) {
+            continue;
+        }
         if data.len() < 64 || &data[..6] != b"\x7fELF\x02\x01" {
             return Err(ArtError::Format(format!(
                 "Native payload must be little-endian {architecture} ET_DYN ELF"

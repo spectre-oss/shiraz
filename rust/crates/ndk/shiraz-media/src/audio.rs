@@ -13,6 +13,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+// AAudio uses 1 and 2, distinct from the Java AudioAttributes values.
+pub const SPATIALIZATION_BEHAVIOR_AUTO: i32 = 1;
+pub const SPATIALIZATION_BEHAVIOR_NEVER: i32 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Output,
@@ -137,7 +141,7 @@ impl Default for Config {
             usage: 1,
             content_type: 2,
             input_preset: 1,
-            spatialization_behavior: 1,
+            spatialization_behavior: SPATIALIZATION_BEHAVIOR_AUTO,
             content_spatialized: false,
             allowed_capture_policy: 1,
             session_id: -1,
@@ -169,6 +173,13 @@ impl Config {
     }
     fn resolve(&mut self) -> Result<()> {
         static NEXT_SESSION: AtomicI32 = AtomicI32::new(100);
+        if !matches!(
+            self.spatialization_behavior,
+            SPATIALIZATION_BEHAVIOR_AUTO | SPATIALIZATION_BEHAVIOR_NEVER
+        ) || !matches!(self.allowed_capture_policy, 1..=3)
+        {
+            return Err(Error::Invalid);
+        }
         if self.device_id == 0 {
             self.device_id = 1;
         }

@@ -30,7 +30,49 @@ pub struct Metadata {
     entries: BTreeMap<u32, Entry>,
     pub physical_ids: Vec<String>,
 }
+/// Android 12L camera metadata tags (section and index).
+pub const INFO_DEVICE_STATE_ORIENTATIONS: u32 = (21 << 16) | 3;
+pub const SENSOR_ORIENTATION: u32 = (14 << 16) | 14;
+pub const DEVICE_STATE_NORMAL: i64 = 0;
+pub const DEVICE_STATE_FOLDED: i64 = 1 << 2;
+
 impl Metadata {
+    /// Resolve the sensor angle for a physical device state. Fixed cameras use
+    /// SENSOR_ORIENTATION only when there is no state-dependent map.
+    pub fn sensor_orientation(&self, state: i64) -> Result<i32> {
+        if let Some(pairs) = self.orientation_pairs()? {
+            return pairs
+                .iter()
+                .rev()
+                .find(|pair| pair[0] == state)
+                .map(|pair| pair[1] as i32)
+                .ok_or(Error::NotFound);
+        }
+        match self.get(SENSOR_ORIENTATION)? {
+            Entry::I32(v) if matches!(v.as_slice(), [0 | 90 | 180 | 270]) => Ok(v[0]),
+            _ => Err(Error::Malformed),
+        }
+    }
+
+    fn orientation_pairs(&self) -> Result<Option<&[[i64; 2]]>> {
+        match self.entries.get(&INFO_DEVICE_STATE_ORIENTATIONS) {
+            None => Ok(None),
+            Some(Entry::I64(values)) => {
+                let (pairs, remainder) = values.as_chunks::<2>();
+                if !remainder.is_empty()
+                    || pairs.is_empty()
+                    || pairs
+                        .iter()
+                        .any(|pair| !matches!(pair[1], 0 | 90 | 180 | 270))
+                {
+                    return Err(Error::Malformed);
+                }
+                Ok(Some(pairs))
+            }
+            _ => Err(Error::Malformed),
+        }
+    }
+
     pub fn set(&mut self, tag: u32, value: Entry) {
         self.entries.insert(tag, value);
     }
@@ -116,6 +158,8 @@ impl Manager {
         if id.is_empty() || self.cameras.contains_key(id) {
             return Err(Error::Invalid);
         }
+        // Reject malformed characteristics before publishing availability.
+        metadata.orientation_pairs()?;
         self.cameras.insert(
             id.into(),
             Arc::new(Camera {

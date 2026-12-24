@@ -230,6 +230,8 @@ pub struct ConfigureArgs {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_sdk: Option<shiraz_types::android::SdkLevel>,
     pub package: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<i32>,

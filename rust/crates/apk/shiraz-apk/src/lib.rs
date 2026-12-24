@@ -49,8 +49,8 @@ pub use manifest_flags::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use manifest_flags::{
-    normalize_manifest_flags, normalize_manifest_flags_with_cache,
-    normalize_manifest_flags_with_env,
+    normalize_manifest_flags, normalize_manifest_flags_for_sdk,
+    normalize_manifest_flags_with_cache, normalize_manifest_flags_with_env,
 };
 pub use metadata::{
     REGISTRY_METADATA_VERSION, application_metadata, application_metadata_from_reader,

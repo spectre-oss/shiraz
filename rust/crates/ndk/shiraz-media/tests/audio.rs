@@ -319,3 +319,21 @@ fn an_interrupted_callback_never_passes_its_block_to_the_next_stage() {
         assert!(receive.try_recv().is_err());
     }
 }
+
+#[test]
+fn spatialization_policy_survives_stream_creation() {
+    for behavior in [SPATIALIZATION_BEHAVIOR_AUTO, SPATIALIZATION_BEHAVIOR_NEVER] {
+        let mut builder = StreamBuilder::default();
+        builder.config.spatialization_behavior = behavior;
+        builder.config.content_spatialized = true;
+        let stream = builder.open().unwrap();
+        assert_eq!(stream.config().spatialization_behavior, behavior);
+        assert!(stream.config().content_spatialized);
+    }
+    for (behavior, policy) in [(0, 1), (3, 1), (1, 0), (1, 4)] {
+        let mut builder = StreamBuilder::default();
+        builder.config.spatialization_behavior = behavior;
+        builder.config.allowed_capture_policy = policy;
+        assert!(matches!(builder.open(), Err(Error::Invalid)));
+    }
+}

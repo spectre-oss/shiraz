@@ -30,6 +30,8 @@ use crate::multicall::fast_control_socket_path;
 
 #[derive(Debug, Args)]
 pub struct InstallAppArgs {
+    #[command(flatten)]
+    pub sdk: super::SdkOptions,
     pub apk: PathBuf,
     #[arg(long)]
     pub registry: Option<PathBuf>,
@@ -48,6 +50,8 @@ pub struct UninstallAppArgs {
 
 #[derive(Debug, Args)]
 pub struct LaunchAppArgs {
+    #[command(flatten)]
+    pub sdk: super::SdkOptions,
     pub package: String,
     #[command(flatten)]
     pub google: super::play_services::GoogleOptions,
@@ -97,11 +101,12 @@ pub fn cmd_install_app(args: InstallAppArgs) -> CliResult<i32> {
             .get("SHIRAZ_STRICT_ABI")
             .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     let registry = PackageRegistry::open(&reg_dir)?;
-    let enrolled = registry.enroll_with_strict_abi(
+    let enrolled = registry.enroll_for_profile(
         &apk,
         &ApkSignerVerifier,
         EnrollOptions::default(),
         strict_abi,
+        args.sdk.use_sdk.unwrap_or_default(),
     )?;
     let enrolled_apk = registry.launch_apk(&enrolled.package, &enrolled.apk_sha256)?;
     let report = inspect_apk_path(&enrolled_apk, true)?;
@@ -337,6 +342,9 @@ pub fn cmd_launch_app(args: LaunchAppArgs) -> CliResult<i32> {
     let mut payload = Map::new();
     payload.insert("cmd".into(), Value::String("launch".to_owned()));
     payload.insert("package".into(), Value::String(args.package));
+    if let Some(sdk) = args.sdk.use_sdk {
+        payload.insert("use_sdk".into(), Value::from(sdk.level()));
+    }
     if let Some(choice) = args.google.choice() {
         payload.insert("enable_google_services".into(), Value::Bool(choice));
     }

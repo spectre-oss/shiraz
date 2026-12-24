@@ -325,3 +325,15 @@ fn dispatch_command(cmd: Commands) -> CliResult<i32> {
         Commands::Pkg(args) => pkg::cmd_pkg(args),
     }
 }
+
+/// The package profile controls SDK compatibility and versioned resources.
+/// Managed execution still requires the installed ART framework to support the APK.
+#[derive(Debug, clap::Args)]
+pub struct SdkOptions {
+    #[arg(
+        long,
+        value_name = "LEVEL",
+        help = "Select package and resource SDK (27–33, default 32). Managed ART retains its own framework limit"
+    )]
+    pub use_sdk: Option<shiraz_types::android::SdkLevel>,
+}

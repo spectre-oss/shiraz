@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Bounded static manifest flags for the API-28, normal-UI enrollment profile (`src/shiraz/manifest_flags.py`).
+//! Bounded static manifest flags for the Rust normal-UI enrollment profile.
 
+use shiraz_types::android::SdkLevel;
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Seek};
 
@@ -9,7 +10,7 @@ use crate::error::{ApkError, Result};
 use crate::manifest::Manifest;
 use crate::zip_bounds::BoundedZip;
 
-pub const DEFAULT_FLAG_SDK: u16 = 28;
+pub const DEFAULT_FLAG_SDK: u16 = shiraz_types::android::API_LEVEL;
 pub const DEFAULT_FLAG_UI_TYPE: u8 = 1;
 pub const MAX_PENDING_FLAGS: usize = 4096;
 
@@ -92,15 +93,22 @@ pub fn select_manifest_flag<S: FlagValueSource>(
 /// Follow up to 8 `TYPE_REFERENCE` hops with cycle detection.
 pub fn resolve_manifest_flag_value<S: FlagValueSource>(
     source: &S,
+    ident: u32,
+) -> Result<(u8, u32)> {
+    resolve_value(source, ident, SdkLevel::default())
+}
+
+fn resolve_value<S: FlagValueSource>(
+    source: &S,
     mut ident: u32,
+    sdk: SdkLevel,
 ) -> Result<(u8, u32)> {
     let mut seen = HashSet::new();
     for _ in 0..9 {
         if !seen.insert(ident) {
             return Err(ApkError::Format("Cyclic manifest flag resource".to_owned()));
         }
-        let (kind, value) =
-            select_manifest_flag(source, ident, DEFAULT_FLAG_SDK, DEFAULT_FLAG_UI_TYPE)?;
+        let (kind, value) = select_manifest_flag(source, ident, sdk.level(), DEFAULT_FLAG_UI_TYPE)?;
         if kind == 1 {
             ident = value;
             continue;
@@ -114,7 +122,11 @@ pub fn resolve_manifest_flag_value<S: FlagValueSource>(
 
 /// Resolve a boolean manifest flag to `"true"` or `"false"`.
 pub fn resolve_manifest_flag_boolean<S: FlagValueSource>(source: &S, ident: u32) -> Result<String> {
-    let (kind, value) = resolve_manifest_flag_value(source, ident)?;
+    resolve_boolean(source, ident, SdkLevel::default())
+}
+
+fn resolve_boolean<S: FlagValueSource>(source: &S, ident: u32, sdk: SdkLevel) -> Result<String> {
+    let (kind, value) = resolve_value(source, ident, sdk)?;
     if kind != 18 {
         return Err(ApkError::Format(
             "Manifest flag resource is not boolean".to_owned(),
@@ -400,6 +412,7 @@ fn apply_resolved(
 fn resolve_pending<S: FlagValueSource>(
     source: &S,
     pending: &[PendingFlag],
+    sdk: SdkLevel,
     cache: &mut BTreeMap<(u32, bool), String>,
 ) -> Result<()> {
     for p in pending {
@@ -408,7 +421,7 @@ fn resolve_pending<S: FlagValueSource>(
             continue;
         }
         let resolved = if p.field.is_process() {
-            let (kind, value) = resolve_manifest_flag_value(source, p.ident)?;
+            let (kind, value) = resolve_value(source, p.ident, sdk)?;
             if kind != 3 {
                 return Err(ApkError::Format(
                     "Manifest process resource is not a string".to_owned(),
@@ -422,7 +435,7 @@ fn resolve_pending<S: FlagValueSource>(
             }
             s
         } else {
-            resolve_manifest_flag_boolean(source, p.ident)?
+            resolve_boolean(source, p.ident, sdk)?
         };
         cache.insert(key, resolved);
     }
@@ -440,7 +453,7 @@ pub fn normalize_manifest_flags_with_table(
         return Ok(result);
     }
     let mut cache = BTreeMap::new();
-    resolve_pending(table, &pending, &mut cache)?;
+    resolve_pending(table, &pending, SdkLevel::default(), &mut cache)?;
     apply_resolved(&mut result, &pending, &cache);
     Ok(result)
 }
@@ -470,7 +483,7 @@ pub fn normalize_manifest_flags_from_reader<R: Read + Seek>(
     let arsc_bytes = zip.read_entry("resources.arsc", Some(MAX_TABLE as u64))?;
     let table = ResourceTable::parse(arsc_bytes)?;
     let mut cache = BTreeMap::new();
-    resolve_pending(&table, &pending, &mut cache)?;
+    resolve_pending(&table, &pending, SdkLevel::default(), &mut cache)?;
     apply_resolved(&mut result, &pending, &cache);
     Ok(result)
 }
@@ -546,6 +559,7 @@ fn map_fast_flags_cache_root(env: &BTreeMap<String, String>) -> Option<std::path
 fn fast_flags_cache_path_in(
     cache_root: Option<&std::path::Path>,
     resolved: &std::path::Path,
+    sdk: SdkLevel,
 ) -> Option<std::path::PathBuf> {
     use sha2::{Digest, Sha256};
 
@@ -555,7 +569,7 @@ fn fast_flags_cache_path_in(
     Some(
         root.join("shiraz")
             .join("manifest_flags")
-            .join(format!("{hex}.json")),
+            .join(format!("{hex}-v{sdk}-ui{DEFAULT_FLAG_UI_TYPE}.json")),
     )
 }
 
@@ -607,7 +621,19 @@ pub fn normalize_manifest_flags_with_env(
     env: &BTreeMap<String, String>,
 ) -> Result<Manifest> {
     let cache_root = map_fast_flags_cache_root(env);
-    normalize_manifest_flags_with_cache(apk_path, manifest, cache_root.as_deref())
+    let sdk = env
+        .get(SdkLevel::ENV)
+        .map(|v| v.parse::<SdkLevel>())
+        .transpose()
+        .map_err(|e| ApkError::Format(e.to_owned()))?
+        .unwrap_or_default();
+    if !sdk.supports(manifest.min_sdk.as_deref()) {
+        return Err(ApkError::Format(format!(
+            "APK requires minSdkVersion {}, selected SDK is {sdk}",
+            manifest.min_sdk.as_deref().unwrap_or_default()
+        )));
+    }
+    normalize_for_sdk(apk_path, manifest, cache_root.as_deref(), sdk)
 }
 
 /// Resolve component visibility/process flags using an explicit `cache_root` (for isolated tests).
@@ -617,6 +643,30 @@ pub fn normalize_manifest_flags_with_cache(
     manifest: &Manifest,
     cache_root: Option<&std::path::Path>,
 ) -> Result<Manifest> {
+    normalize_for_sdk(apk_path, manifest, cache_root, SdkLevel::default())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn normalize_manifest_flags_for_sdk(
+    apk_path: &std::path::Path,
+    manifest: &Manifest,
+    sdk: SdkLevel,
+) -> Result<Manifest> {
+    normalize_for_sdk(
+        apk_path,
+        manifest,
+        env_fast_flags_cache_root().as_deref(),
+        sdk,
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn normalize_for_sdk(
+    apk_path: &std::path::Path,
+    manifest: &Manifest,
+    cache_root: Option<&std::path::Path>,
+    sdk: SdkLevel,
+) -> Result<Manifest> {
     let mut result = manifest.clone();
     let pending = collect_pending(&result)?;
     if pending.is_empty() {
@@ -624,7 +674,7 @@ pub fn normalize_manifest_flags_with_cache(
     }
 
     let resolved = std::fs::canonicalize(apk_path).unwrap_or_else(|_| apk_path.to_path_buf());
-    let cache_path = fast_flags_cache_path_in(cache_root, &resolved);
+    let cache_path = fast_flags_cache_path_in(cache_root, &resolved, sdk);
     let stamp = cache_path.as_ref().and_then(|_| file_stamp(&resolved));
     let mut cache: BTreeMap<(u32, bool), String> = BTreeMap::new();
 
@@ -688,7 +738,7 @@ pub fn normalize_manifest_flags_with_cache(
     }
     let arsc_bytes = zip.read_entry("resources.arsc", Some(MAX_TABLE as u64))?;
     let table = ResourceTable::parse(arsc_bytes)?;
-    resolve_pending(&table, &pending, &mut cache)?;
+    resolve_pending(&table, &pending, sdk, &mut cache)?;
     apply_resolved(&mut result, &pending, &cache);
 
     if let (Some(cp), Some(st)) = (cache_path, post_open_stamp) {

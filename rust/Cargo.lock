@@ -3005,6 +3005,7 @@ name = "shiraz-android-process"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "shiraz-types",
 ]
 
 [[package]]
@@ -3262,6 +3263,7 @@ dependencies = [
  "shiraz-elf-loader",
  "shiraz-icu",
  "shiraz-media",
+ "shiraz-types",
  "shiraz-window",
  "ttf-parser",
 ]

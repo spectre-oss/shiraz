@@ -17,25 +17,25 @@ shiraz play-services help [<command>]
 shiraz pkg help [<command>]
 
 # APK Inspection, Signing & Registration
-shiraz inspect <apk>
+shiraz inspect <apk> [--use-sdk <level>]
 shiraz plan <apk> --output <file>
 shiraz icon <apk> --output-dir <dir>
 shiraz label <apk>
 shiraz metadata <apk> [--installer <package>]
 shiraz signer <apk>
 shiraz verify-signature <apk>
-shiraz register-package <apk> --registry <dir> [--expected-package <package>] [--expected-sha256 <sha256>] [--expected-current <sha256|absent>]
+shiraz register-package <apk> --registry <dir> [--use-sdk <level>] [--expected-package <package>] [--expected-sha256 <sha256>] [--expected-current <sha256|absent>]
 
 # Apps & Desktop Launchers
-shiraz install-app <apk> [--registry <dir>] [--no-aot] [--strict-abi]
+shiraz install-app <apk> [--use-sdk <level>] [--registry <dir>] [--no-aot] [--strict-abi]
 shiraz list-apps [--registry <dir>]
-shiraz launch-app <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>] [--enable-google-services | --disable-google-services]
+shiraz launch-app <package> [--use-sdk <level>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>] [--enable-google-services | --disable-google-services]
 shiraz uninstall-app <package> [--registry <dir>]
 shiraz install-desktop <apk> [--name <name>] [--icon <file>] [[--sandbox] [--no-network] | --no-sandbox] [--applications-dir <dir>]
 shiraz uninstall-desktop <package> [--applications-dir <dir>]
 
 # Execution & Sessions
-shiraz run <apk> [--registry <dir> | [--native-split <apk>] [--resource-split <apk>]...] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network] | --no-sandbox] [--isolate] [--enable-google-services | --disable-google-services]
+shiraz run <apk> [--use-sdk <level>] [--registry <dir> | [--native-split <apk>] [--resource-split <apk>]...] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network] | --no-sandbox] [--isolate] [--enable-google-services | --disable-google-services]
 shiraz run-session --registry <dir> [--timeout <seconds>] [--enable-google-services | --disable-google-services] <package...>
 shiraz serve-session --registry <dir> [--library <dir>] [--enable-google-services | --disable-google-services]
 
@@ -69,7 +69,7 @@ shiraz store install <repo> [--version <tag>] [--asset <filename>] [--sha256 <he
 shiraz store installed [--json]
 shiraz store updates [<repo>] [--json]
 shiraz store update (<repo>|--all) [--check] [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--json]
-shiraz store run <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--offline] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network] [--isolate] [--enable-google-services | --disable-google-services]
+shiraz store run <repo> [--use-sdk <level>] [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--offline] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network] [--isolate] [--enable-google-services | --disable-google-services]
 shiraz store license
 
 # Play Services
@@ -92,8 +92,8 @@ shiraz receiver-worker <registry> <package> <sha256> <component> <channel-fd> <b
 shiraz job-worker <registry> <package> <sha256> <component> <channel-fd> <broker-fd> <parent-pid> <lifetime-fd|-1>
 
 # Executable Shortcuts
-shiraz-install-apk <apk> [--registry <dir>] [--no-aot] [--strict-abi]
-shiraz-launch <package> [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>] [--enable-google-services | --disable-google-services]
+shiraz-install-apk <apk> [--use-sdk <level>] [--registry <dir>] [--no-aot] [--strict-abi]
+shiraz-launch <package> [--use-sdk <level>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--no-sandbox] [--native-code <1|0|true|false|yes|no|on|off>] [--enable-google-services | --disable-google-services]
 shiraz-daemon [--registry <dir>] [--no-prewarm] [--no-aot] [--sandbox|--no-sandbox] [--width <pixels>] [--height <pixels>] [--scale <number>]
 shiraz-ctl status
 shiraz-ctl stop <package>

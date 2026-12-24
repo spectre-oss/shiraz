@@ -1164,3 +1164,43 @@ async fn test_sync_requests_dispatch_and_scheduler() {
     drop(sess);
     broker.close().await.unwrap();
 }
+
+#[test]
+fn pending_intent_mutability_uses_creator_target_sdk() {
+    let (dir, reg) = setup_registry();
+    let store = PendingIntentStore::new(&reg);
+    for target in [30, 31, 32] {
+        let (uid, sha) = enroll_apk(
+            &reg,
+            dir.path(),
+            &format!("org.pi.target{target}"),
+            SIGNER_A,
+            &format!(r#"<uses-sdk android:targetSdkVersion="{target}"/><application/>"#),
+            &[],
+        );
+        let obtain = |flags| {
+            store.obtain(
+                i64::from(uid),
+                &sha,
+                1,
+                10,
+                b"id",
+                b"payload",
+                i64::from(flags),
+            )
+        };
+        if target >= 31 {
+            assert!(
+                obtain(0)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("FLAG_IMMUTABLE")
+            );
+        } else {
+            assert!(obtain(0).unwrap().is_some());
+        }
+        assert!(obtain(FLAG_IMMUTABLE).unwrap().is_some());
+        assert!(obtain(FLAG_MUTABLE).unwrap().is_some());
+        assert!(obtain(FLAG_MUTABLE | FLAG_IMMUTABLE).is_err());
+    }
+}

@@ -2153,20 +2153,42 @@ fn test_enroll_validates_min_sdk_abi_strict_abi_and_arm64_multidex() {
     let reg = PackageRegistry::open(tmp.path().join("reg")).expect("open");
     let v = StaticSignerVerifier::new(vec![signer('c')]).unwrap();
 
-    // 1. min_sdk > 27 rejected cleanly
-    let xml_sdk28 = r#"<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.sdk28" android:versionCode="1" android:versionName="1.0">
-  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
+    // 1. min_sdk > 32 rejected cleanly
+    let xml_sdk33 = r#"<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.sdk33" android:versionCode="1" android:versionName="1.0">
+  <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
   <application android:label="TooNew"><activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application>
 </manifest>"#;
-    let apk_sdk28 = write_apk(tmp.path(), "sdk28.apk", xml_sdk28, &[]);
-    let err_sdk28 = reg
-        .enroll_with(&apk_sdk28, &v, EnrollOptions::default())
+    let apk_sdk33 = write_apk(tmp.path(), "sdk33.apk", xml_sdk33, &[]);
+    let err_sdk33 = reg
+        .enroll_with(&apk_sdk33, &v, EnrollOptions::default())
         .unwrap_err();
     assert!(
-        err_sdk28.to_string().contains("API-27"),
-        "unexpected min_sdk=28 error: {err_sdk28}"
+        err_sdk33.to_string().contains("API-32"),
+        "unexpected min_sdk=33 error: {err_sdk33}"
     );
+
+    let xml_sdk32 = xml_sdk33.replace("33", "32");
+    let apk_sdk32 = write_apk(tmp.path(), "sdk32.apk", &xml_sdk32, &[]);
+    reg.enroll_with(&apk_sdk32, &v, EnrollOptions::default())
+        .expect("API 32 package with newer target SDK");
+
+    reg.enroll_with_sdk(
+        &apk_sdk33,
+        &v,
+        EnrollOptions::default(),
+        "33".parse().unwrap(),
+    )
+    .expect("API 33 APK can enroll under 33");
+    let sdk27 = "27".parse().unwrap();
+    let err = reg
+        .enroll_with_sdk(&apk_sdk32, &v, EnrollOptions::default(), sdk27)
+        .unwrap_err();
+    assert!(err.to_string().contains("API-27"));
+    let xml_sdk27 = xml_sdk33.replace("33", "27");
+    let apk_sdk27 = write_apk(tmp.path(), "sdk27.apk", &xml_sdk27, &[]);
+    reg.enroll_with_sdk(&apk_sdk27, &v, EnrollOptions::default(), sdk27)
+        .expect("API 27 APK can still enroll under 27");
 
     // 2. Non-numeric min_sdk rejected cleanly
     let xml_sdk_codename = r#"<?xml version="1.0" encoding="utf-8"?>

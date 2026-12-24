@@ -51,6 +51,8 @@ pub struct RunArgs {
 #[derive(Debug, Args)]
 pub struct RunOptions {
     #[command(flatten)]
+    pub sdk: super::SdkOptions,
+    #[command(flatten)]
     pub google: super::play_services::GoogleOptions,
     #[arg(long, default_value_t = 360)]
     pub width: u32,
@@ -166,6 +168,15 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     let allow_network = !args.no_network;
     let log_level = LogLevel::parse(&args.log_level)?;
     let report = inspect_apk_path_with_env(&apk, true, &env)?;
+    let sdk = args.sdk.use_sdk.unwrap_or_default();
+    if !sdk.supports(report.manifest.min_sdk.as_deref()) {
+        return Err(CliError::Message(format!(
+            "{} requires minSdkVersion {}, selected SDK is {sdk}",
+            report.manifest.package,
+            report.manifest.min_sdk.as_deref().unwrap_or_default()
+        )));
+    }
+    env.insert(shiraz_types::android::SdkLevel::ENV.into(), sdk.to_string());
     if shiraz_art::art_runner::requires_isolation(&report.manifest.package)
         && (no_sandbox || registry.is_some())
     {

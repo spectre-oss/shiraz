@@ -15,6 +15,8 @@ use crate::commands::{CliError, CliResult, resolve_shiraz_paths};
 
 #[derive(Debug, Args)]
 pub struct InspectArgs {
+    #[command(flatten)]
+    pub sdk: super::SdkOptions,
     pub apk: PathBuf,
 }
 
@@ -71,8 +73,22 @@ fn is_valid_fdroid_package(s: &str) -> bool {
 }
 
 pub fn cmd_inspect(args: InspectArgs) -> CliResult<i32> {
-    let report = inspect_apk_path(&args.apk, true)?;
-    println!("{}", serde_json::to_string_pretty(&report)?);
+    let mut report = inspect_apk_path(&args.apk, true)?;
+    if let Some(sdk) = args.sdk.use_sdk {
+        report.manifest =
+            shiraz_apk::normalize_manifest_flags_for_sdk(&args.apk, &report.manifest, sdk)?;
+        let minimum = report.manifest.min_sdk.as_deref();
+        let mut output = serde_json::to_value(&report)?;
+        output["sdk"] = serde_json::json!({
+            "selected": sdk.level(),
+            "min_sdk_satisfied": sdk.supports(minimum),
+            "managed_framework": shiraz_types::android::ART_FRAMEWORK_API,
+            "managed_min_sdk_satisfied": shiraz_types::android::supports_min_sdk(minimum, shiraz_types::android::ART_FRAMEWORK_API)
+        });
+        println!("{}", serde_json::to_string_pretty(&output)?);
+    } else {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    }
     Ok(0)
 }
 

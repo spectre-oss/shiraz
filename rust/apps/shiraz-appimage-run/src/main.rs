@@ -1205,6 +1205,7 @@ fn configure_runtime_env(
             "SHIRAZ_ANDROID_DISPLAY_ID",
             &format!("Shiraz {}", facts.version),
         );
+        set_env("SHIRAZ_MANAGED_ART", "1");
         set_env("SHIRAZ_ANDROID_RELEASE", "8.1");
         unset_env("BIONIC_LD_LIBRARY_PATH");
     } else if facts.native {
@@ -1220,6 +1221,7 @@ fn configure_runtime_env(
             "SHIRAZ_ANDROID_DISPLAY_ID",
             &format!("Shiraz {}", facts.version),
         );
+        set_env("SHIRAZ_MANAGED_ART", "1");
         set_env("SHIRAZ_ANDROID_RELEASE", "8.1");
         unset_env("BERBERIS_GUEST_LD_LIBRARY_PATH");
         if lib.join("libEGL_shiraz.so.1").is_file() {

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod abi;
+pub mod android;
 pub mod error;
 pub mod ids;
 pub mod limits;

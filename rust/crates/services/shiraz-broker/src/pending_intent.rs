@@ -16,7 +16,7 @@ use shiraz_registry::{PackageRegistry, parse_manifest_bool};
 use shiraz_types::{Sha256, Uid};
 use shiraz_wire::base64;
 use shiraz_wire::pending_intent::{
-    FILL_LIMIT, FLAG_CANCEL_CURRENT, FLAG_IMMUTABLE, FLAG_NO_CREATE, FLAG_ONE_SHOT,
+    FILL_LIMIT, FLAG_CANCEL_CURRENT, FLAG_IMMUTABLE, FLAG_MUTABLE, FLAG_NO_CREATE, FLAG_ONE_SHOT,
     FLAG_UPDATE_CURRENT, IDENTITY_FLAGS, IDENTITY_LIMIT, LIVE_PREFIX, PAYLOAD_LIMIT,
     PendingIntentFacts, parse_live_reference, validate_flags, validate_kind, validate_request_code,
 };
@@ -54,6 +54,15 @@ pub struct PendingIntentRecord {
 }
 
 fn check_caller_tx(conn: &Connection, uid: i64, sha256: &str) -> Result<String> {
+    caller_for_request(conn, uid, sha256, None)
+}
+
+fn caller_for_request(
+    conn: &Connection,
+    uid: i64,
+    sha256: &str,
+    request_flags: Option<u32>,
+) -> Result<String> {
     let row: Option<(String, String, String)> = conn
         .query_row(
             "SELECT package, sha256, manifest FROM packages WHERE uid=?",
@@ -75,6 +84,19 @@ fn check_caller_tx(conn: &Connection, uid: i64, sha256: &str) -> Result<String> 
     if !parse_manifest_bool(manifest.get("application_enabled"), true)? {
         return Err(BrokerError::Permission(
             "PendingIntent caller disabled".to_owned(),
+        ));
+    }
+    // Use the verified creator's target in this transaction. Sending an
+    // existing token must not reapply the creator's compatibility checks.
+    if request_flags.is_some_and(|flags| flags & (FLAG_IMMUTABLE | FLAG_MUTABLE) == 0)
+        && shiraz_types::android::requires_explicit_flags(
+            manifest["target_sdk"].as_str(),
+            manifest["min_sdk"].as_str(),
+        )
+    {
+        return Err(BrokerError::InvalidArgument(
+            "PendingIntent requires FLAG_IMMUTABLE or FLAG_MUTABLE for target SDK 31 or newer"
+                .to_owned(),
         ));
     }
     Ok(package)
@@ -241,7 +263,7 @@ impl<'a> PendingIntentStore<'a> {
 
         self.registry
             .with_immediate_tx(|tx| {
-                let owner_pkg = check_caller_tx(tx, uid, sha256).map_err(to_reg_err)?;
+                let owner_pkg = caller_for_request(tx, uid, sha256, Some(flags_u32)).map_err(to_reg_err)?;
                 tx.execute(
                     "DELETE FROM pending_intent_tokens WHERE NOT EXISTS
                      (SELECT 1 FROM packages p WHERE p.uid=owner_uid AND p.sha256=owner_sha256)",

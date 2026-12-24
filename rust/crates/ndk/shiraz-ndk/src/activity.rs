@@ -29,7 +29,7 @@ impl NativeActivity {
             external_path,
             obb_path,
             assets,
-            sdk_version: 35,
+            sdk_version: i32::from(shiraz_types::android::SdkLevel::from_environment().level()),
             window_format: 1,
             window_flags: 0,
             soft_input_visible: false,

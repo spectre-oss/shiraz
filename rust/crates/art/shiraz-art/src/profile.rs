@@ -230,6 +230,7 @@ pub fn native_build_environment(
     }
 
     let mut env = BTreeMap::new();
+    env.insert("SHIRAZ_MANAGED_ART".to_owned(), "1".to_owned());
     for (key, val) in &values {
         let suffix = match *key {
             "display" => "DISPLAY_ID".to_owned(),

@@ -284,3 +284,35 @@ fn openmax_state_notifications_are_ordered() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn camera_orientation_follows_fold_state() -> Result<()> {
+    let mut metadata = Metadata::default();
+    metadata.set(SENSOR_ORIENTATION, Entry::I32(vec![90]));
+    assert_eq!(metadata.sensor_orientation(DEVICE_STATE_FOLDED)?, 90);
+    let mut manager = Manager::default();
+    let source: Source = Arc::new(|_| Err(Error::Unsupported));
+    for malformed in [
+        Entry::I32(vec![0, 90]),
+        Entry::I64(vec![]),
+        Entry::I64(vec![0, 90, 4]),
+        Entry::I64(vec![0, 45]),
+    ] {
+        metadata.set(INFO_DEVICE_STATE_ORIENTATIONS, malformed);
+        assert_eq!(
+            manager.connect("test", metadata.clone(), source.clone()),
+            Err(Error::Malformed)
+        );
+        assert_eq!(manager.ids().len(), 0);
+    }
+    metadata.set(
+        INFO_DEVICE_STATE_ORIENTATIONS,
+        Entry::I64(vec![0, 90, 4, 270]),
+    );
+    manager.connect("test", metadata, source)?;
+    let c = manager.characteristics("test")?;
+    assert_eq!(c.sensor_orientation(DEVICE_STATE_NORMAL)?, 90);
+    assert_eq!(c.sensor_orientation(DEVICE_STATE_FOLDED)?, 270);
+    assert_eq!(c.sensor_orientation(2), Err(Error::NotFound));
+    Ok(())
+}

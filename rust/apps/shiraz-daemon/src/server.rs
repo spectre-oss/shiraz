@@ -994,6 +994,9 @@ impl ShirazDaemon {
         }
 
         let mut launch_env = BTreeMap::new();
+        if let Some(sdk) = args.use_sdk {
+            launch_env.insert(shiraz_types::android::SdkLevel::ENV.into(), sdk.to_string());
+        }
         match shiraz_play_services::Policy::resolve(&self.env, args.enable_google_services) {
             Ok(policy) => policy.apply(&mut launch_env),
             Err(error) => {

@@ -735,6 +735,28 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
 
     let sdk = root.first_child_named("uses-sdk");
     let app = root.first_child_named("application");
+    // Android 12 requires an explicit export decision for filtered components.
+    // Check the XML before legacy defaults erase whether the flag was supplied.
+    if let (Some(node), Some(application)) = (sdk, app)
+        && shiraz_types::android::requires_explicit_flags(
+            node.android_attr_str("targetSdkVersion"),
+            node.android_attr_str("minSdkVersion"),
+        )
+    {
+        for component in &application.children {
+            if matches!(
+                component.tag.as_str(),
+                "activity" | "activity-alias" | "service" | "receiver"
+            ) && component.first_child_named("intent-filter").is_some()
+                && component.android_attr("exported").is_none()
+            {
+                return Err(ApkError::Manifest(format!(
+                    "{} with intent-filter requires android:exported for target SDK 31 or newer",
+                    component.tag
+                )));
+            }
+        }
+    }
 
     let cleartext = app
         .and_then(|a| a.android_attr_str("usesCleartextTraffic"))
@@ -870,6 +892,13 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
     };
 
     let app_process = app.and_then(|a| a.android_attr_str("process").filter(|s| !s.is_empty()));
+    let permission_name = |name: &str| {
+        if name.starts_with('.') {
+            format!("{package}{name}")
+        } else {
+            name.to_owned()
+        }
+    };
     let app_permission = app.and_then(|a| a.android_attr_str("permission"));
     let app_direct_boot = app.and_then(|a| a.android_attr_str("directBootAware"));
 
@@ -919,7 +948,7 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
             let permission = activity
                 .android_attr_str("permission")
                 .or(app_permission)
-                .map(str::to_owned);
+                .map(permission_name);
             activities.push(ActivityDecl {
                 name,
                 launch_mode,
@@ -981,7 +1010,7 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
                 target,
                 enabled: alias.android_attr_str("enabled").map(str::to_owned),
                 exported,
-                permission: alias.android_attr_str("permission").map(str::to_owned),
+                permission: alias.android_attr_str("permission").map(permission_name),
                 filters,
             });
         }
@@ -1025,7 +1054,7 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
                 permission: service
                     .android_attr_str("permission")
                     .or(app_permission)
-                    .map(str::to_owned),
+                    .map(permission_name),
                 direct_boot_aware: service
                     .android_attr_str("directBootAware")
                     .map(str::to_owned),
@@ -1061,7 +1090,7 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
             receivers.push(ReceiverDecl {
                 enabled: receiver.android_attr_str("enabled").map(str::to_owned),
                 exported: receiver.android_attr_str("exported").map(str::to_owned),
-                permission: receiver.android_attr_str("permission").map(str::to_owned),
+                permission: receiver.android_attr_str("permission").map(permission_name),
                 direct_boot_aware: receiver
                     .android_attr_str("directBootAware")
                     .map(str::to_owned),
@@ -1092,14 +1121,14 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
             let permission = provider
                 .android_attr_str("permission")
                 .or(app_permission)
-                .map(str::to_owned);
+                .map(permission_name);
             let read_permission = provider
                 .android_attr_str("readPermission")
-                .map(str::to_owned)
+                .map(permission_name)
                 .or_else(|| permission.clone());
             let write_permission = provider
                 .android_attr_str("writePermission")
-                .map(str::to_owned)
+                .map(permission_name)
                 .or_else(|| permission.clone());
             let meta = collect_metadata(provider)?;
             let filters = activity_filters(provider)?;
@@ -1330,7 +1359,7 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
                 &package,
                 app_node.android_attr_str("appComponentFactory"),
             ),
-            permission: app_permission.map(str::to_owned),
+            permission: app_permission.map(permission_name),
             process_name,
             task_affinity,
             description_res: app_node.android_ref("description").unwrap_or(0),
@@ -1387,7 +1416,7 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
             true,
         )?;
         defined_permissions.push(DefinedPermission {
-            name: perm.android_attr_str("name").map(str::to_owned),
+            name: perm.android_attr_str("name").map(permission_name),
             protection,
         });
     }
@@ -1396,7 +1425,7 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
         .children_named("uses-permission")
         .filter_map(|x| x.android_attr_str("name"))
         .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+        .map(permission_name)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();

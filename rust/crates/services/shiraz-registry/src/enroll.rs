@@ -13,7 +13,8 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256 as Sha256Hasher};
-use shiraz_apk::{inspect_apk_path, normalize_manifest_flags};
+use shiraz_apk::{inspect_apk_path, normalize_manifest_flags_for_sdk};
+use shiraz_types::android::SdkLevel;
 use shiraz_types::{Sha256, is_valid_java_name};
 use shiraz_wire::job_definition::JobDefinition;
 use tempfile::TempDir;
@@ -265,10 +266,21 @@ impl PackageRegistry {
         verifier: &dyn SignerVerifier,
         opts: EnrollOptions<'_>,
     ) -> Result<EnrolledPackage> {
+        self.enroll_with_sdk(apk, verifier, opts, SdkLevel::default())
+    }
+
+    /// Validate and resolve the frozen APK against the selected package profile.
+    pub fn enroll_with_sdk(
+        &self,
+        apk: &Path,
+        verifier: &dyn SignerVerifier,
+        opts: EnrollOptions<'_>,
+        sdk: SdkLevel,
+    ) -> Result<EnrolledPackage> {
         let strict_abi = std::env::var("SHIRAZ_STRICT_ABI")
             .ok()
             .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-        self.enroll_with_strict_abi(apk, verifier, opts, strict_abi)
+        self.enroll_for_profile(apk, verifier, opts, strict_abi, sdk)
     }
 
     /// Enrolls (or updates) an APK using an explicit `SignerVerifier` and strict host-ABI policy.
@@ -278,6 +290,18 @@ impl PackageRegistry {
         verifier: &dyn SignerVerifier,
         opts: EnrollOptions<'_>,
         strict_abi: bool,
+    ) -> Result<EnrolledPackage> {
+        self.enroll_for_profile(apk, verifier, opts, strict_abi, SdkLevel::default())
+    }
+
+    /// Enroll with explicit package API and native ABI requirements.
+    pub fn enroll_for_profile(
+        &self,
+        apk: &Path,
+        verifier: &dyn SignerVerifier,
+        opts: EnrollOptions<'_>,
+        strict_abi: bool,
+        sdk: SdkLevel,
     ) -> Result<EnrolledPackage> {
         validate_enroll_options(opts)?;
 
@@ -297,18 +321,12 @@ impl PackageRegistry {
                 "Verified APK content changed".to_owned(),
             ));
         }
-        let normalized = normalize_manifest_flags(&frozen, &report.manifest)?;
-        if let Some(ref minimum) = normalized.min_sdk
-            && !minimum.is_empty()
-            && (!minimum.bytes().all(|b| b.is_ascii_digit())
-                || minimum.parse::<u32>().is_err_and(|_| true)
-                || minimum.parse::<u32>().unwrap_or(u32::MAX) > 27)
-        {
-            return Err(RegistryError::Format(
-                "APK requires a newer Android API profile than the current experimental API-27 subset"
-                    .to_owned(),
-            ));
+        if !sdk.supports(report.manifest.min_sdk.as_deref()) {
+            return Err(RegistryError::Format(format!(
+                "APK requires a newer Android API profile than the Rust package profile (API-{sdk})"
+            )));
         }
+        let normalized = normalize_manifest_flags_for_sdk(&frozen, &report.manifest, sdk)?;
         if !report.native_abis.is_empty() {
             let has_supported = report
                 .native_abis

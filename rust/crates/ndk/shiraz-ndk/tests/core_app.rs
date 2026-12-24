@@ -20,7 +20,8 @@ use std::{
 fn configuration_masks_and_locale() {
     let mut a = Configuration::from_locale("fa_IR.UTF-8");
     assert_eq!((a.language, a.country), (*b"fa", *b"IR"));
-    assert_eq!(a.sdk_version, 35);
+    assert_eq!(a.sdk_version, 32);
+    assert_eq!(a.sdk_version, Configuration::default().sdk_version);
     assert_eq!(Configuration::from_locale("en-GB").country, *b"GB");
     assert_eq!(Configuration::from_locale("C").country, *b"US");
     assert_eq!(Configuration::from_locale("de").country, [0; 2]);
@@ -119,6 +120,7 @@ fn asset_access_and_activity() -> std::io::Result<()> {
     file.read_to_end(&mut bytes)?;
     assert_eq!(a.as_bytes(), bytes);
     let mut act = NativeActivity::new(base.clone(), base.clone(), base.clone(), manager);
+    assert_eq!(act.sdk_version, Configuration::default().sdk_version);
     assert!(!act.is_finished());
     act.window_format = 2;
     act.set_window_flags(5, 1);

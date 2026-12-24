@@ -292,17 +292,36 @@ fn sha256_hex_stream<R: Read + Seek>(reader: &mut R) -> Result<String> {
     Ok(shiraz_types::Sha256::from_bytes(digest).into_inner())
 }
 
+/// Some packages place compressed dex modules or opaque data in lib/<abi>
+/// to take advantage of split delivery. Never pass these bytes to an ELF loader.
+/// Only the outer signature is classified, without inflating nested archives.
+pub fn is_native_sidecar(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"\x7fKOM\x01\0\0\0") || bytes.starts_with(b"NBL1\x02\0\0\0") {
+        return true;
+    }
+    if bytes.len() < 30 || !bytes.starts_with(b"PK\x03\x04") {
+        return false;
+    }
+    let len = usize::from(u16::from_le_bytes([bytes[26], bytes[27]]));
+    bytes
+        .get(30..30 + len)
+        .and_then(|name| std::str::from_utf8(name).ok())
+        .is_some_and(is_dex_entry_name)
+}
+
 /// Inspect an APK from any `Read + Seek` stream (`wasm32`-safe).
 pub fn inspect_apk_reader<R: Read + Seek>(
     reader: &mut R,
     require_dex: bool,
     host_machine: Option<&str>,
 ) -> Result<ApkReport> {
+    let budget = crate::zip_bounds::apk_budget(reader.seek(SeekFrom::End(0))?);
+    reader.seek(SeekFrom::Start(0))?;
     inspect_apk_reader_with_limits(
         reader,
         require_dex,
         host_machine,
-        crate::zip_bounds::MAX_TOTAL,
+        budget,
         MAX_ENTRY,
         MAX_NATIVE_ENTRY,
         crate::zip_bounds::MAX_ASSET_ENTRY,
@@ -339,6 +358,7 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
     let metas: Vec<_> = zip.entries().to_vec();
     let mut dex_files = Vec::new();
     let mut native_libraries = Vec::new();
+    let mut sidecars = 0usize;
     let mut all_types = BTreeSet::new();
     let mut methods = BTreeSet::new();
     let mut fields = BTreeSet::new();
@@ -362,6 +382,10 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
         if is_native_so_path(&meta.name) {
             let abi = meta.name.split('/').nth(1).unwrap_or_default().to_owned();
             let bytes = zip.read_by_meta(&meta, meta.limit)?;
+            if is_native_sidecar(&bytes) {
+                sidecars += 1;
+                continue;
+            }
             if bytes.len() < 20 || &bytes[..4] != b"\x7fELF" || bytes[5] != 1 {
                 return Err(ApkError::Format(
                     "native library has invalid or unsupported ELF header".to_owned(),
@@ -426,7 +450,7 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
     let abi_refs: Vec<&str> = native_abis.iter().map(String::as_str).collect();
     let host_native_candidate = shiraz_types::supports_native_abis(&abi_refs, host_machine);
 
-    Ok(ApkReport {
+    let mut report = ApkReport {
         schema: 1,
         apk_sha256,
         manifest,
@@ -445,7 +469,11 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
         ],
         runnable: None,
         compatibility_verified: false,
-    })
+    };
+    if sidecars != 0 {
+        report.limitations.push(format!("{sidecars} non-ELF data files under lib/ were excluded from native loading. Nested code was not inspected."));
+    }
+    Ok(report)
 }
 
 /// Inspect an APK from an in-memory byte slice (`wasm32`-safe).
@@ -540,7 +568,13 @@ fn fast_inspect_cache_path_in(
     require_dex: bool,
 ) -> Option<std::path::PathBuf> {
     let root = cache_root?;
-    let key = format!("{}:{}", resolved.to_string_lossy(), u8::from(require_dex));
+    // Do not reuse reports produced before the Android 12 export checks.
+    let key = format!(
+        "sdk{}:{}:{}",
+        shiraz_types::android::API_LEVEL,
+        resolved.to_string_lossy(),
+        u8::from(require_dex)
+    );
     let digest: [u8; 32] = Sha256::digest(key.as_bytes()).into();
     let hex = shiraz_types::Sha256::from_bytes(digest).into_inner();
     Some(

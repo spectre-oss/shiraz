@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Public `android:attr` resource IDs matching `src/shiraz/android_attributes.py`.
+//! Public `android:attr` resource IDs through SDK 33, including legacy names for older APKs.
 
-pub const ANDROID_ATTRIBUTE_COUNT: usize = 1361;
+pub const ANDROID_ATTRIBUTE_COUNT: usize = 1509;
 const ATTR_BASE: u32 = 0x01010000;
-const ATTR_EXTRA_FOREGROUND_SERVICE_TYPE: u32 = 0x01010599;
-const ATTR_TABLE_LEN: usize = 1390;
+const ATTR_TABLE_LEN: usize = 1651;
 
+// Keep the generated ID columns stable as longer names are added.
+#[rustfmt::skip]
 static ATTR_TABLE: [Option<&'static str>; ATTR_TABLE_LEN] = [
     Some("theme"),                                      // 0x01010000
     Some("label"),                                      // 0x01010001
@@ -1397,13 +1398,271 @@ static ATTR_TABLE: [Option<&'static str>; ATTR_TABLE_LEN] = [
     Some("classLoader"),                                // 0x0101056B
     Some("windowLightNavigationBar"),                   // 0x0101056C
     Some("navigationBarDividerColor"),                  // 0x0101056D
+    Some("cantSaveState"),                                 // 0x0101056E
+    Some("ttcIndex"),                                      // 0x0101056F
+    Some("fontVariationSettings"),                         // 0x01010570
+    Some("dialogCornerRadius"),                            // 0x01010571
+    None,                                                  // 0x01010572
+    None,                                                  // 0x01010573
+    Some("screenReaderFocusable"),                         // 0x01010574
+    Some("buttonCornerRadius"),                            // 0x01010575
+    Some("versionCodeMajor"),                              // 0x01010576
+    Some("versionMajor"),                                  // 0x01010577
+    None,                                                  // 0x01010578
+    Some("widgetFeatures"),                                // 0x01010579
+    Some("appComponentFactory"),                           // 0x0101057A
+    Some("fallbackLineSpacing"),                           // 0x0101057B
+    Some("accessibilityPaneTitle"),                        // 0x0101057C
+    Some("firstBaselineToTopHeight"),                      // 0x0101057D
+    Some("lastBaselineToBottomHeight"),                    // 0x0101057E
+    Some("lineHeight"),                                    // 0x0101057F
+    Some("accessibilityHeading"),                          // 0x01010580
+    Some("outlineSpotShadowColor"),                        // 0x01010581
+    Some("outlineAmbientShadowColor"),                     // 0x01010582
+    Some("maxLongVersionCode"),                            // 0x01010583
+    None,                                                  // 0x01010584
+    Some("textFontWeight"),                                // 0x01010585
+    Some("windowLayoutInDisplayCutoutMode"),               // 0x01010586
+    Some("packageType"),                                   // 0x01010587
+    Some("opticalInsetLeft"),                              // 0x01010588
+    Some("opticalInsetTop"),                               // 0x01010589
+    Some("opticalInsetRight"),                             // 0x0101058A
+    Some("opticalInsetBottom"),                            // 0x0101058B
+    Some("forceDarkAllowed"),                              // 0x0101058C
+    None,                                                  // 0x0101058D
+    None,                                                  // 0x0101058E
+    Some("nonInteractiveUiTimeout"),                       // 0x0101058F
+    Some("isLightTheme"),                                  // 0x01010590
+    Some("isSplitRequired"),                               // 0x01010591
+    Some("textLocale"),                                    // 0x01010592
+    Some("settingsSliceUri"),                              // 0x01010593
+    Some("shell"),                                         // 0x01010594
+    Some("interactiveUiTimeout"),                          // 0x01010595
+    Some("supportsMultipleDisplays"),                      // 0x01010596
+    Some("useAppZygote"),                                  // 0x01010597
+    Some("selectionDividerHeight"),                        // 0x01010598
+    Some("foregroundServiceType"),                         // 0x01010599
+    Some("hasFragileUserData"),                            // 0x0101059A
+    Some("minAspectRatio"),                                // 0x0101059B
+    Some("inheritShowWhenLocked"),                         // 0x0101059C
+    Some("zygotePreloadName"),                             // 0x0101059D
+    Some("useEmbeddedDex"),                                // 0x0101059E
+    Some("forceUriPermissions"),                           // 0x0101059F
+    None,                                                  // 0x010105A0
+    None,                                                  // 0x010105A1
+    None,                                                  // 0x010105A2
+    None,                                                  // 0x010105A3
+    None,                                                  // 0x010105A4
+    None,                                                  // 0x010105A5
+    None,                                                  // 0x010105A6
+    None,                                                  // 0x010105A7
+    None,                                                  // 0x010105A8
+    None,                                                  // 0x010105A9
+    None,                                                  // 0x010105AA
+    None,                                                  // 0x010105AB
+    None,                                                  // 0x010105AC
+    None,                                                  // 0x010105AD
+    None,                                                  // 0x010105AE
+    None,                                                  // 0x010105AF
+    None,                                                  // 0x010105B0
+    None,                                                  // 0x010105B1
+    None,                                                  // 0x010105B2
+    None,                                                  // 0x010105B3
+    None,                                                  // 0x010105B4
+    None,                                                  // 0x010105B5
+    None,                                                  // 0x010105B6
+    None,                                                  // 0x010105B7
+    None,                                                  // 0x010105B8
+    None,                                                  // 0x010105B9
+    None,                                                  // 0x010105BA
+    None,                                                  // 0x010105BB
+    None,                                                  // 0x010105BC
+    None,                                                  // 0x010105BD
+    None,                                                  // 0x010105BE
+    None,                                                  // 0x010105BF
+    None,                                                  // 0x010105C0
+    None,                                                  // 0x010105C1
+    None,                                                  // 0x010105C2
+    None,                                                  // 0x010105C3
+    None,                                                  // 0x010105C4
+    None,                                                  // 0x010105C5
+    None,                                                  // 0x010105C6
+    None,                                                  // 0x010105C7
+    None,                                                  // 0x010105C8
+    None,                                                  // 0x010105C9
+    None,                                                  // 0x010105CA
+    None,                                                  // 0x010105CB
+    None,                                                  // 0x010105CC
+    None,                                                  // 0x010105CD
+    None,                                                  // 0x010105CE
+    None,                                                  // 0x010105CF
+    None,                                                  // 0x010105D0
+    None,                                                  // 0x010105D1
+    None,                                                  // 0x010105D2
+    None,                                                  // 0x010105D3
+    None,                                                  // 0x010105D4
+    None,                                                  // 0x010105D5
+    None,                                                  // 0x010105D6
+    None,                                                  // 0x010105D7
+    None,                                                  // 0x010105D8
+    None,                                                  // 0x010105D9
+    None,                                                  // 0x010105DA
+    None,                                                  // 0x010105DB
+    None,                                                  // 0x010105DC
+    None,                                                  // 0x010105DD
+    None,                                                  // 0x010105DE
+    None,                                                  // 0x010105DF
+    None,                                                  // 0x010105E0
+    None,                                                  // 0x010105E1
+    None,                                                  // 0x010105E2
+    None,                                                  // 0x010105E3
+    None,                                                  // 0x010105E4
+    None,                                                  // 0x010105E5
+    None,                                                  // 0x010105E6
+    None,                                                  // 0x010105E7
+    None,                                                  // 0x010105E8
+    None,                                                  // 0x010105E9
+    None,                                                  // 0x010105EA
+    None,                                                  // 0x010105EB
+    None,                                                  // 0x010105EC
+    None,                                                  // 0x010105ED
+    None,                                                  // 0x010105EE
+    None,                                                  // 0x010105EF
+    None,                                                  // 0x010105F0
+    None,                                                  // 0x010105F1
+    None,                                                  // 0x010105F2
+    None,                                                  // 0x010105F3
+    None,                                                  // 0x010105F4
+    None,                                                  // 0x010105F5
+    None,                                                  // 0x010105F6
+    None,                                                  // 0x010105F7
+    None,                                                  // 0x010105F8
+    None,                                                  // 0x010105F9
+    None,                                                  // 0x010105FA
+    None,                                                  // 0x010105FB
+    None,                                                  // 0x010105FC
+    None,                                                  // 0x010105FD
+    None,                                                  // 0x010105FE
+    None,                                                  // 0x010105FF
+    None,                                                  // 0x01010600
+    Some("allowAudioPlaybackCapture"),                     // 0x01010601
+    Some("secureElementName"),                             // 0x01010602
+    Some("requestLegacyExternalStorage"),                  // 0x01010603
+    Some("enforceStatusBarContrast"),                      // 0x01010604
+    Some("enforceNavigationBarContrast"),                  // 0x01010605
+    Some("identifier"),                                    // 0x01010606
+    Some("importantForContentCapture"),                    // 0x01010607
+    Some("forceQueryable"),                                // 0x01010608
+    Some("resourcesMap"),                                  // 0x01010609
+    Some("animatedImageDrawable"),                         // 0x0101060A
+    Some("htmlDescription"),                               // 0x0101060B
+    Some("preferMinimalPostProcessing"),                   // 0x0101060C
+    Some("supportsInlineSuggestions"),                     // 0x0101060D
+    Some("crossProfile"),                                  // 0x0101060E
+    Some("canTakeScreenshot"),                             // 0x0101060F
+    None,                                                  // 0x01010610
+    None,                                                  // 0x01010611
+    Some("allowNativeHeapPointerTagging"),                 // 0x01010612
+    Some("autoRevokePermissions"),                         // 0x01010613
+    Some("preserveLegacyExternalStorage"),                 // 0x01010614
+    Some("mimeGroup"),                                     // 0x01010615
+    Some("gwpAsanMode"),                                   // 0x01010616
+    Some("rollbackDataPolicy"),                            // 0x01010617
+    Some("allowClickWhenDisabled"),                        // 0x01010618
+    Some("windowLayoutAffinity"),                          // 0x01010619
+    Some("canPauseRecording"),                             // 0x0101061A
+    Some("windowBlurBehindRadius"),                        // 0x0101061B
+    Some("windowBlurBehindEnabled"),                       // 0x0101061C
+    Some("requireDeviceScreenOn"),                         // 0x0101061D
+    Some("pathSuffix"),                                    // 0x0101061E
+    Some("sspSuffix"),                                     // 0x0101061F
+    Some("pathAdvancedPattern"),                           // 0x01010620
+    Some("sspAdvancedPattern"),                            // 0x01010621
+    Some("fontProviderSystemFontFamily"),                  // 0x01010622
+    Some("hand_second"),                                   // 0x01010623
+    Some("memtagMode"),                                    // 0x01010624
+    Some("nativeHeapZeroInitialized"),                     // 0x01010625
+    None,                                                  // 0x01010626
+    Some("previewLayout"),                                 // 0x01010627
+    Some("clipToOutline"),                                 // 0x01010628
+    None,                                                  // 0x01010629
+    Some("knownCerts"),                                    // 0x0101062A
+    Some("windowBackgroundBlurRadius"),                    // 0x0101062B
+    Some("windowSplashScreenBackground"),                  // 0x0101062C
+    Some("windowSplashScreenAnimatedIcon"),                // 0x0101062D
+    Some("windowSplashScreenAnimationDuration"),           // 0x0101062E
+    Some("windowSplashScreenBrandingImage"),               // 0x0101062F
+    Some("windowSplashScreenIconBackgroundColor"),         // 0x01010630
+    Some("splashScreenTheme"),                             // 0x01010631
+    Some("maxResizeWidth"),                                // 0x01010632
+    Some("maxResizeHeight"),                               // 0x01010633
+    Some("targetCellWidth"),                               // 0x01010634
+    Some("targetCellHeight"),                              // 0x01010635
+    Some("dialTint"),                                      // 0x01010636
+    Some("dialTintMode"),                                  // 0x01010637
+    Some("hand_hourTint"),                                 // 0x01010638
+    Some("hand_hourTintMode"),                             // 0x01010639
+    Some("hand_minuteTint"),                               // 0x0101063A
+    Some("hand_minuteTintMode"),                           // 0x0101063B
+    Some("hand_secondTint"),                               // 0x0101063C
+    Some("hand_secondTintMode"),                           // 0x0101063D
+    Some("dataExtractionRules"),                           // 0x0101063E
+    Some("passwordsActivity"),                             // 0x0101063F
+    Some("selectableAsDefault"),                           // 0x01010640
+    Some("isAccessibilityTool"),                           // 0x01010641
+    Some("attributionTags"),                               // 0x01010642
+    Some("suppressesSpellChecker"),                        // 0x01010643
+    Some("usesPermissionFlags"),                           // 0x01010644
+    Some("requestRawExternalStorageAccess"),               // 0x01010645
+    None,                                                  // 0x01010646
+    Some("lStar"),                                         // 0x01010647
+    Some("showInInputMethodPicker"),                       // 0x01010648
+    Some("effectColor"),                                   // 0x01010649
+    None,                                                  // 0x0101064A
+    Some("attributionsAreUserVisible"),                    // 0x0101064B
+    Some("shouldUseDefaultUnfoldTransition"),              // 0x0101064C
+    Some("sharedUserMaxSdkVersion"),                       // 0x0101064D
+    Some("requiredSplitTypes"),                            // 0x0101064E
+    Some("splitTypes"),                                    // 0x0101064F
+    Some("canDisplayOnRemoteDevices"),                     // 0x01010650
+    Some("supportedTypes"),                                // 0x01010651
+    Some("resetEnabledSettingsOnAppDataCleared"),          // 0x01010652
+    Some("supportsStylusHandwriting"),                     // 0x01010653
+    Some("showClockAndComplications"),                     // 0x01010654
+    None,                                                  // 0x01010655
+    Some("supportsBatteryGameMode"),                       // 0x01010656
+    Some("supportsPerformanceGameMode"),                   // 0x01010657
+    Some("allowGameAngleDriver"),                          // 0x01010658
+    Some("allowGameDownscaling"),                          // 0x01010659
+    Some("allowGameFpsOverride"),                          // 0x0101065A
+    Some("localeConfig"),                                  // 0x0101065B
+    Some("showBackdrop"),                                  // 0x0101065C
+    Some("preferKeepClear"),                               // 0x0101065D
+    Some("autoHandwritingEnabled"),                        // 0x0101065E
+    Some("fromExtendLeft"),                                // 0x0101065F
+    Some("fromExtendTop"),                                 // 0x01010660
+    Some("fromExtendRight"),                               // 0x01010661
+    Some("fromExtendBottom"),                              // 0x01010662
+    Some("toExtendLeft"),                                  // 0x01010663
+    Some("toExtendTop"),                                   // 0x01010664
+    Some("toExtendRight"),                                 // 0x01010665
+    Some("toExtendBottom"),                                // 0x01010666
+    Some("tileService"),                                   // 0x01010667
+    Some("windowSplashScreenBehavior"),                    // 0x01010668
+    Some("allowUntrustedActivityEmbedding"),               // 0x01010669
+    Some("knownActivityEmbeddingCerts"),                   // 0x0101066A
+    Some("intro"),                                         // 0x0101066B
+    Some("enableOnBackInvokedCallback"),                   // 0x0101066C
+    Some("supportsInlineSuggestionsWithTouchExploration"), // 0x0101066D
+    Some("lineBreakStyle"),                                // 0x0101066E
+    Some("lineBreakWordStyle"),                            // 0x0101066F
+    None,                                                  // 0x01010670
+    None,                                                  // 0x01010671
+    Some("backdropColor"),                                 // 0x01010672
 ];
 
 /// Look up the public `android:` attribute name for a framework attribute resource ID.
 pub fn android_attribute_name(id: u32) -> Option<&'static str> {
-    if id == ATTR_EXTRA_FOREGROUND_SERVICE_TYPE {
-        return Some("foregroundServiceType");
-    }
     let idx = id.checked_sub(ATTR_BASE)? as usize;
     ATTR_TABLE.get(idx).copied().flatten()
 }
@@ -1414,8 +1673,4 @@ pub fn android_attributes_iter() -> impl Iterator<Item = (u32, &'static str)> {
         .iter()
         .enumerate()
         .filter_map(|(idx, opt)| opt.map(|name| (ATTR_BASE + idx as u32, name)))
-        .chain(std::iter::once((
-            ATTR_EXTRA_FOREGROUND_SERVICE_TYPE,
-            "foregroundServiceType",
-        )))
 }

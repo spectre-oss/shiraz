@@ -422,7 +422,16 @@ fn build_binary_xml(elements: &[TestXmlElem<'_>]) -> Vec<u8> {
 fn test_attributes_table_exact_count_and_entries() {
     let entries: Vec<_> = android_attributes_iter().collect();
     assert_eq!(entries.len(), ANDROID_ATTRIBUTE_COUNT);
-    assert_eq!(ANDROID_ATTRIBUTE_COUNT, 1361);
+    assert_eq!(ANDROID_ATTRIBUTE_COUNT, 1509);
+    assert!(entries.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    for (id, name) in entries {
+        assert_eq!(android_attribute_name(id), Some(name));
+    }
+    assert_eq!(
+        android_attribute_name(0x0101_064c),
+        Some("shouldUseDefaultUnfoldTransition")
+    );
+    assert_eq!(android_attribute_name(0x0101_0672), Some("backdropColor"));
     assert_eq!(android_attribute_name(0x0101_0000), Some("theme"));
     assert_eq!(
         android_attribute_name(0x0101_0599),
@@ -506,6 +515,26 @@ fn test_dex_and_apk_inventory_and_bounds() {
             .unwrap()
             .host_native_candidate
     );
+    let module = write_zip(&[("classes.dex", &dex)]);
+    let mixed = write_zip(&[
+        (
+            "AndroidManifest.xml",
+            br#"<manifest package="sample.app"/>"#,
+        ),
+        ("classes.dex", &dex),
+        ("lib/arm64-v8a/libsample.so", &arm64_elf),
+        ("lib/arm64-v8a/libmodule.so", &module),
+        ("lib/arm64-v8a/libdata.so", b"NBL1\x02\0\0\0data"),
+    ]);
+    let mixed = inspect_apk_bytes(&mixed, true, Some("x86_64")).unwrap();
+    assert_eq!(mixed.native_libraries.len(), 1);
+    assert!(!mixed.host_native_candidate);
+    assert!(mixed.limitations.last().unwrap().contains("2 non-ELF"));
+    assert!(!shiraz_apk::dex::is_native_sidecar(b"PK\x03\x04"));
+    assert!(!shiraz_apk::dex::is_native_sidecar(&write_zip(&[(
+        "unrelated",
+        &dex
+    )])));
     let bad_abi_apk = write_zip(&[
         (
             "AndroidManifest.xml",
@@ -773,7 +802,16 @@ fn test_manifest_flags_selection_and_normalization() {
             flag_entry(1, 21, 1, None, 18),
         ],
     );
+    map.insert(
+        4,
+        vec![
+            flag_entry(0, 31, 0, None, 18),
+            flag_entry(1, 32, 0, None, 18),
+            flag_entry(0, 33, 0, None, 18),
+        ],
+    );
     let tbl = MockTable(map);
+    assert_eq!(resolve_manifest_flag_boolean(&tbl, 4).unwrap(), "true");
     assert_eq!(resolve_manifest_flag_boolean(&tbl, 1).unwrap(), "false");
     assert_eq!(resolve_manifest_flag_boolean(&tbl, 2).unwrap(), "true");
     assert_eq!(select_manifest_flag(&tbl, 1, 33, 1).unwrap(), (18, 1));
@@ -2140,4 +2178,79 @@ fn test_dex_041_provider_dedup_and_extract_native_libs() {
         </manifest>"#
     );
     assert!(inspect_manifest(xml_bad.as_bytes()).is_err());
+}
+
+#[test]
+fn explicit_export_required_for_filtered_android_12_components() {
+    for tag in ["activity", "activity-alias", "service", "receiver"] {
+        let xml = format!(
+            r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.exported">
+            <uses-sdk android:targetSdkVersion="32"/>
+            <application><activity android:name=".Main"/>
+            <{tag} android:name=".Filtered" android:targetActivity=".Main">
+                <intent-filter><action android:name="test.EVENT"/></intent-filter>
+            </{tag}></application></manifest>"#
+        );
+        let err = inspect_manifest(xml.as_bytes()).unwrap_err();
+        assert!(err.to_string().contains("android:exported"));
+        inspect_manifest(xml.replace("32", "30").as_bytes()).unwrap();
+        inspect_manifest(
+            xml.replace(".Filtered\"", ".Filtered\" android:exported=\"false\"")
+                .as_bytes(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn profile_specific_resource_cache_does_not_leak_between_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.apk");
+    let xml = format!(
+        r#"<manifest xmlns:android="{ANDROID_NS}" package="test.versioned">
+        <permission android:name=".permission.LOCAL" android:protectionLevel="signature"/>
+        <uses-permission android:name=".permission.LOCAL"/>
+        <application><service android:name=".Svc" android:permission=".permission.LOCAL"
+            android:enabled="@0x7f010000"/></application></manifest>"#
+    );
+    let parsed = inspect_manifest(xml.as_bytes()).unwrap();
+    let permission = "test.versioned.permission.LOCAL";
+    assert_eq!(parsed.permissions, [permission]);
+    assert_eq!(
+        parsed.defined_permissions[0].name.as_deref(),
+        Some(permission)
+    );
+    assert_eq!(parsed.services[0].permission.as_deref(), Some(permission));
+    let chunk = |sdk: u16, value| {
+        let mut bytes = build_type_chunk(1, &[(0, 18, value, false)], 0, 0, [0; 4]);
+        // ResTable_type header followed by ResTable_config.sdkVersion.
+        bytes[44..46].copy_from_slice(&sdk.to_le_bytes());
+        bytes
+    };
+    let arsc = build_arsc_table(&[], &[chunk(0, 0), chunk(32, 1), chunk(33, 0)], true);
+    std::fs::write(
+        &path,
+        write_zip_stored(&[
+            ("AndroidManifest.xml", xml.as_bytes()),
+            ("resources.arsc", &arsc),
+        ]),
+    )
+    .unwrap();
+    for (sdk, expected) in [
+        ("27", "false"),
+        ("32", "true"),
+        ("33", "false"),
+        ("32", "true"),
+    ] {
+        let env = BTreeMap::from([
+            ("SHIRAZ_FAST_INSPECT".to_owned(), "1".to_owned()),
+            (
+                "XDG_CACHE_HOME".to_owned(),
+                dir.path().to_str().unwrap().to_owned(),
+            ),
+            ("SHIRAZ_USE_SDK".to_owned(), sdk.to_owned()),
+        ]);
+        let m = shiraz_apk::normalize_manifest_flags_with_env(&path, &parsed, &env).unwrap();
+        assert_eq!(m.services[0].enabled.as_deref(), Some(expected));
+    }
 }

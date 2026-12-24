@@ -57,7 +57,7 @@ impl Default for Configuration {
             navigation: 0,
             keys_hidden: 0,
             nav_hidden: 0,
-            sdk_version: 35,
+            sdk_version: i32::from(shiraz_types::android::SdkLevel::from_environment().level()),
             screen_size: 0,
             screen_long: 0,
             screen_round: 0,

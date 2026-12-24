@@ -1145,15 +1145,14 @@ pub(crate) fn validate_common_launch_bounds(
         ));
     }
     // Match the highest SDK advertised by android.os.Build.VERSION.SDK_INT.
-    if let Some(ref minimum) = manifest.min_sdk
-        && !minimum.is_empty()
-        && (!minimum.bytes().all(|b| b.is_ascii_digit())
-            || minimum.parse::<u32>().unwrap_or(u32::MAX) > 28)
-    {
-        return Err(ArtError::Format(
-            "APK requires a newer Android API profile than the current experimental API-28 subset"
-                .to_owned(),
-        ));
+    if !shiraz_types::android::supports_min_sdk(
+        manifest.min_sdk.as_deref(),
+        shiraz_types::android::ART_FRAMEWORK_API,
+    ) {
+        return Err(ArtError::Format(format!(
+            "APK requires a newer Android API profile than the bundled ART framework (API-{})",
+            shiraz_types::android::ART_FRAMEWORK_API
+        )));
     }
     if manifest.application_enabled.as_deref() == Some("false") {
         return Err(ArtError::Format(

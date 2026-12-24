@@ -34,6 +34,8 @@ pub struct ApkArg {
 
 #[derive(Debug, Args)]
 pub struct RegisterPackageArgs {
+    #[command(flatten)]
+    pub sdk: super::SdkOptions,
     pub apk: PathBuf,
     #[arg(long)]
     pub registry: PathBuf,
@@ -505,7 +507,7 @@ pub fn cmd_verify_signature(args: ApkArg) -> CliResult<i32> {
 
 pub fn cmd_register_package(args: RegisterPackageArgs) -> CliResult<i32> {
     let reg = PackageRegistry::open(&args.registry)?;
-    let enrolled = reg.enroll_with(
+    let enrolled = reg.enroll_with_sdk(
         &args.apk,
         &ApkSignerVerifier,
         EnrollOptions {
@@ -513,6 +515,7 @@ pub fn cmd_register_package(args: RegisterPackageArgs) -> CliResult<i32> {
             expected_sha256: args.expected_sha256.as_deref(),
             expected_current: args.expected_current.as_deref(),
         },
+        args.sdk.use_sdk.unwrap_or_default(),
     )?;
     println!("{}", serde_json::to_string(&enrolled)?);
     Ok(0)
