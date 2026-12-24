@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-digitalis-libc"
+description = "Digitalis ARM64 libc extensions for Android SDK profiles, allocation and thread cleanup."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "berberis_proxy_libc"
+crate-type = ["cdylib"]
+
+[dependencies]
+libc.workspace = true
+shiraz-digitalis = { path = "../shiraz-digitalis" }
+shiraz-types.workspace = true

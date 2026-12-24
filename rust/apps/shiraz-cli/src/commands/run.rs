@@ -52,6 +52,12 @@ pub struct RunArgs {
 pub struct RunOptions {
     #[command(flatten)]
     pub sdk: super::SdkOptions,
+    #[arg(
+        long,
+        value_name = "DIRECTORY",
+        help = "Guest system directory for ARM64 APKs on Linux x86_64 using Digitalis"
+    )]
+    pub digitalis_system: Option<PathBuf>,
     #[command(flatten)]
     pub google: super::play_services::GoogleOptions,
     #[arg(long, default_value_t = 360)]
@@ -79,7 +85,20 @@ pub struct RunOptions {
     pub no_network: bool,
     #[arg(
         long,
-        help = "Linux private offline mode. Keep only the Wayland window, without host media, file picker or app broker. Automatic for Instagram and X."
+        conflicts_with = "no_network",
+        help = "Enable IP networking and --isolate on Linux. Host Unix sockets, media and the broker remain unavailable"
+    )]
+    pub allow_network: bool,
+    #[arg(
+        long,
+        requires = "allow_network",
+        value_name = "HTTPS_ORIGIN",
+        help = "Check one HTTPS origin in the sandbox before launch. Requires --allow-network"
+    )]
+    pub network_check: Option<String>,
+    #[arg(
+        long,
+        help = "Linux private mode. Offline unless --allow-network is given. Automatic for Instagram and X."
     )]
     pub isolate: bool,
 }
@@ -148,6 +167,11 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
                 .into(),
         ));
     }
+    if args.allow_network && (no_sandbox || registry.is_some()) {
+        return Err(CliError::Message(
+            "--allow-network requires a direct sandboxed launch".into(),
+        ));
+    }
     if no_sandbox && (sandbox || args.no_network) {
         return Err(CliError::Message(
             "--no-sandbox cannot be combined with --sandbox or --no-network".to_owned(),
@@ -164,6 +188,26 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     args.google.apply(&mut env)?;
     ensure_nix_runtime_env(&mut env, Some(&root));
 
+    if let Some(system) = &args.digitalis_system {
+        if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
+            || no_sandbox
+            || registry.is_some()
+        {
+            return Err(CliError::Message(
+                "--digitalis-system requires a direct sandboxed launch on x86_64 Linux".into(),
+            ));
+        }
+        let path = system.canonicalize()?;
+        if !path.is_dir() {
+            return Err(CliError::Message(
+                "Expected a Digitalis guest system directory".into(),
+            ));
+        }
+        env.insert(
+            "SHIRAZ_DIGITALIS_GUEST_SYSTEM".into(),
+            path.display().to_string(),
+        );
+    }
     let use_sandbox = !no_sandbox;
     let allow_network = !args.no_network;
     let log_level = LogLevel::parse(&args.log_level)?;
@@ -299,6 +343,8 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     opts.sandbox = use_sandbox;
     opts.allow_network = allow_network;
     opts.isolate = args.isolate;
+    opts.allow_isolated_network = args.allow_network;
+    opts.network_check = args.network_check;
     opts.environ = env;
     opts.native_split = native_split;
     opts.resource_splits = resource_splits;

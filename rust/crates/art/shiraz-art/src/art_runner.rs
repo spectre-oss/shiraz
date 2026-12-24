@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256 as Sha256Hasher};
 use shiraz_aot::art_isa_for_machine;
 use shiraz_apk::{ApkReport, application_metadata_for_apk, inspect_apk_path_with_env};
-use shiraz_platform::abi::{Abi, current_machine, native_abi, supports_native_abis};
+use shiraz_platform::abi::{Abi, current_machine, native_abi};
 use shiraz_platform::lock::atomic_write_file;
 use shiraz_sandbox::{PrepareOptions, prepare_sandbox_launch};
 use shiraz_types::{HostOs, LogLevel, PackageName, SandboxPolicy, is_valid_java_name};
@@ -22,7 +22,7 @@ use shiraz_wire::properties::properties_text;
 
 use crate::art_command::{
     LaunchCommandSpec, SENSITIVE_HOST_ENV, activity_process_name, art_execution_options,
-    create_app_data, explicit_activity, format_sha256_str, launch_command, local_path,
+    create_app_data, explicit_activity, format_sha256_str, launch_command_with_boot, local_path,
     manifest_bool, runtime_inputs, staged_aot_substitution, validate_common_launch_bounds,
 };
 use crate::darwin::{
@@ -100,6 +100,10 @@ pub fn extend_linux_device_rw_paths(extra_rw: &mut Vec<String>) {
 /// for policy parity, while live ART launches honor `SHIRAZ_SANDBOX_MEMORY_MB` or default
 /// to `32768` MiB (32 GiB `RLIMIT_AS`, clamped to any finite hard `RLIMIT_AS` limit).
 pub fn art_sandbox_memory_limit_mb(environ: &BTreeMap<String, String>) -> u64 {
+    launch_address_space_mb(environ, false)
+}
+
+fn launch_address_space_mb(environ: &BTreeMap<String, String>, digitalis: bool) -> u64 {
     if let Some(raw) = environ.get("SHIRAZ_SANDBOX_MEMORY_MB")
         && let Ok(val) = raw.trim().parse::<u64>()
         && val > 0
@@ -108,7 +112,9 @@ pub fn art_sandbox_memory_limit_mb(environ: &BTreeMap<String, String>) -> u64 {
         return val;
     }
 
-    let desired_mb: u64 = 32_768;
+    // Digitalis InitLargeMmap temporarily maps 16 GiB plus a 32 GiB gap
+    // with MAP_NORESERVE. RLIMIT_AS counts this whole virtual reservation.
+    let desired_mb: u64 = 32_768 + if digitalis { 48 * 1024 } else { 0 };
     #[cfg(target_os = "linux")]
     {
         let rlim = rustix::process::getrlimit(rustix::process::Resource::As);
@@ -260,6 +266,11 @@ pub struct RunActivityOptions {
     pub sandbox: bool,
     pub allow_network: bool,
     pub isolate: bool,
+    /// Separate positive opt-in. The normal network default must never
+    /// bring a mandatory private profile online.
+    pub allow_isolated_network: bool,
+    /// A one-shot HTTPS origin check in the sandbox before app startup.
+    pub network_check: Option<String>,
     pub broker_fd: Option<RawFd>,
     pub package_uid: Option<u32>,
     pub target: LaunchTargetKind,
@@ -291,6 +302,8 @@ impl RunActivityOptions {
             sandbox: false,
             allow_network: true,
             isolate: false,
+            allow_isolated_network: false,
+            network_check: None,
             broker_fd: None,
             package_uid: None,
             target: LaunchTargetKind::LauncherActivity,
@@ -491,7 +504,7 @@ fn exit_code_from_status(status: std::process::ExitStatus) -> i32 {
     1
 }
 
-/// These packages always use a separate, offline Linux profile. Check the
+/// These packages use a separate, offline-by-default Linux profile. Check the
 /// inspected manifest rather than the file name or an optional CLI argument.
 pub fn requires_isolation(package: &str) -> bool {
     cfg!(target_os = "linux") && matches!(package, "com.instagram.android" | "com.twitter.android")
@@ -584,7 +597,10 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         .system
         .unwrap_or_else(|| HostOs::current().unwrap_or(HostOs::Linux));
     let darwin = system == HostOs::Darwin;
-    let isolate = opts.isolate || requires_isolation(&opts.report.manifest.package);
+    let isolate = opts.isolate
+        || opts.allow_isolated_network
+        || requires_isolation(&opts.report.manifest.package);
+    let network = opts.allow_network && (!isolate || opts.allow_isolated_network);
     if isolate {
         if system != HostOs::Linux || !cfg!(target_os = "linux") || !opts.sandbox {
             return Err(ArtError::Permission(
@@ -601,7 +617,8 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         }
         if opts.echo_logs_to_stdio {
             eprintln!(
-                "Shiraz isolation enabled. Network, host audio, camera, microphone and file selection are unavailable."
+                "Shiraz isolation enabled. IP networking is {}. Host audio, camera, microphone and file selection are unavailable.",
+                if network { "enabled" } else { "disabled" }
             );
         }
     }
@@ -634,7 +651,8 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         &opts.report.manifest,
         &opts.environ,
     )?;
-    validate_common_launch_bounds(opts.width, opts.height, opts.frames, &manifest)?;
+    let sdk = crate::managed_sdk::selected(&opts.environ)?;
+    validate_common_launch_bounds(opts.width, opts.height, opts.frames, &manifest, sdk)?;
 
     let package = manifest.package.clone();
     let app = manifest
@@ -805,67 +823,6 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         ));
     }
 
-    let abi_refs: Vec<&str> = opts.report.native_abis.iter().map(String::as_str).collect();
-    let host_abi = native_abi(Some(&machine));
-    let mut digitalis: Option<PathBuf> = None;
-    let mut guest_bridge: Option<PathBuf> = None;
-
-    if darwin {
-        if !opts.report.native_abis.is_empty()
-            && opts
-                .environ
-                .get("SHIRAZ_REFUSE_NATIVE_LIBS")
-                .map(String::as_str)
-                == Some("1")
-        {
-            return Err(ArtError::Format(format!(
-                "APK contains native ABI libraries (lib/{}/); native JNI libraries need the M5 guest loader on macOS",
-                opts.report.native_abis.join("/, lib/")
-            )));
-        }
-        guest_bridge = darwin_guest_bridge(
-            &opts.root,
-            &opts.report.native_abis,
-            &opts.environ,
-            Some(&machine),
-        )?;
-    } else {
-        if !supports_native_abis(&abi_refs, Some(&machine))
-            && host_abi == Some(Abi::X86_64)
-            && opts.report.native_abis.iter().any(|a| a == "arm64-v8a")
-            && let Some(configured_bridge) = opts
-                .environ
-                .get("SHIRAZ_DIGITALIS_LIBRARY")
-                .filter(|s| !s.is_empty())
-        {
-            let resolved_dig = std::fs::canonicalize(configured_bridge).map_err(|_| {
-                ArtError::Format("Configured Digitalis native bridge is missing".to_owned())
-            })?;
-            if !resolved_dig.is_file() {
-                return Err(ArtError::Format(
-                    "Configured Digitalis native bridge is missing".to_owned(),
-                ));
-            }
-            let parent = resolved_dig.parent().unwrap_or_else(|| Path::new("."));
-            for proxy in ["libberberis_proxy_libc.so", "libberberis_proxy_libm.so"] {
-                if !parent.join(proxy).is_file() {
-                    return Err(ArtError::Format(format!(
-                        "Incomplete Digitalis runtime: missing {proxy}; run make runtime-digitalis"
-                    )));
-                }
-            }
-            digitalis = Some(resolved_dig);
-        }
-        if !supports_native_abis(&abi_refs, Some(&machine)) && digitalis.is_none() {
-            let host_abi_str = host_abi
-                .map(|a| a.as_str().to_owned())
-                .unwrap_or_else(|| "None".to_owned());
-            return Err(ArtError::Format(format!(
-                "APK has no native ABI candidate for this host ({host_abi_str})"
-            )));
-        }
-    }
-
     let inputs = runtime_inputs(system, &opts.root, &opts.host, execution_mode)?;
     let legacy_http = opts.root.join("build/shiraz-legacy-http.jar");
     let input_apk = std::fs::canonicalize(&opts.apk)?;
@@ -932,6 +889,54 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     // Android reports splits by name. Keep profile identity stable when
     // arguments are supplied in a different order.
     splits.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+
+    let native_split = splits.iter().find(|s| !s.native_abis.is_empty());
+    let (native_source, effective_native_abis) = match native_split {
+        Some(split) => (&split.path, &split.native_abis),
+        None => (&apk, &opts.report.native_abis),
+    };
+
+    let host_abi = native_abi(Some(&machine));
+    let mut guest_bridge = None;
+    let mut digitalis = None;
+    if darwin {
+        if !effective_native_abis.is_empty()
+            && opts
+                .environ
+                .get("SHIRAZ_REFUSE_NATIVE_LIBS")
+                .map(String::as_str)
+                == Some("1")
+        {
+            return Err(ArtError::Format(format!(
+                "APK contains native ABI libraries (lib/{}/); native JNI libraries need the M5 guest loader on macOS",
+                effective_native_abis.join("/, lib/")
+            )));
+        }
+        guest_bridge = darwin_guest_bridge(
+            &opts.root,
+            effective_native_abis,
+            &opts.environ,
+            Some(&machine),
+        )?;
+    } else {
+        digitalis = crate::digitalis::Digitalis::select(
+            &opts.root,
+            effective_native_abis,
+            &machine,
+            &opts.environ,
+        )?;
+        if digitalis.is_some() && (!opts.sandbox || system != HostOs::Linux) {
+            return Err(ArtError::Format(
+                "Digitalis requires the Linux sandbox for its private Android system directory"
+                    .into(),
+            ));
+        }
+    }
+    let app_abi = if digitalis.is_some() {
+        Some(Abi::Arm64V8a)
+    } else {
+        host_abi
+    };
 
     let mut cp_framework = inputs.framework.clone();
     let mut cp_apk = apk.clone();
@@ -1034,7 +1039,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         template_owned.as_deref(),
         &opts.root,
         &opts.environ,
-        host_abi,
+        app_abi,
     )?;
 
     let snapshot = if let Some(ref snap) = opts.snapshot {
@@ -1117,14 +1122,8 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         std::fs::create_dir_all(work.join(child))?;
     }
 
-    let native_split = splits.iter().find(|s| !s.native_abis.is_empty());
-    let (native_source, effective_native_abis) = match native_split {
-        Some(split) => (&split.path, &split.native_abis),
-        None => (&apk, &opts.report.native_abis),
-    };
-
     let app_lib = work.join("app_lib");
-    let target_arch = if host_abi == Some(Abi::X86_64) && digitalis.is_none() {
+    let target_arch = if app_abi == Some(Abi::X86_64) {
         "x86_64"
     } else {
         "aarch64"
@@ -1222,54 +1221,80 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     atomic_write_file(&metadata, properties_text(&facts).as_bytes(), 0o600, false)?;
 
     let profile_values = match device_profile {
-        Some(ref p) => validate_device_profile_for_abi(p, host_abi)?
+        Some(ref p) => validate_device_profile_for_abi(p, app_abi)?
             .values()
             .clone(),
         None => BTreeMap::new(),
     };
     let version = read_version(&opts.root)?;
+    if network && opts.allow_isolated_network && !is_isolated_service {
+        execution_options.extend(crate::proxy::options(&opts.environ)?);
+    }
+    let check_origin = match opts.network_check.as_deref() {
+        Some(origin) if network && opts.allow_isolated_network && !is_isolated_service => {
+            Some(crate::proxy::check_origin(origin)?)
+        }
+        Some(_) => {
+            return Err(ArtError::Permission(
+                "An HTTPS check requires --allow-network".into(),
+            ));
+        }
+        None => None,
+    };
+    let sdk_dex = crate::managed_sdk::stage_for_launch(
+        &work,
+        sdk,
+        &inputs.framework,
+        digitalis.as_ref(),
+        check_origin.as_deref(),
+    )?;
+    let classpath = format!("{}:{classpath}", sdk_dex.display());
 
     #[cfg(target_os = "linux")]
     let snapshot = match (&snapshot, &mut private) {
         (Some(path), Some(files)) => Some(files.capture(path)),
         _ => snapshot,
     };
-    let (mut command, mut env) = launch_command(&LaunchCommandSpec {
-        system,
-        root: opts.root.clone(),
-        host: opts.host.clone(),
-        environ: opts.environ.clone(),
-        vm: inputs.vm,
-        classpath,
-        framework_resources: inputs.framework_resources,
-        work: work.clone(),
-        data: data.clone(),
-        app_lib,
-        metadata,
-        package: package.clone(),
-        app,
-        activity: activity.clone(),
-        width: opts.width,
-        height: opts.height,
-        frames: opts.frames,
-        snapshot: snapshot.clone(),
-        log_level: opts.log_level,
-        execution_options,
-        device_profile: device_profile.clone(),
-        profile_values,
-        digitalis,
-        version,
-        gles: darwin && !gles_missing,
-        guest_bridge,
-        service_process: service_process.clone(),
-        service_fd,
-        service_density: 160,
-        service_shared,
-        receiver: is_receiver,
-        job: is_job,
-        activity_process,
-        machine: Some(machine),
-    })?;
+    let boot = crate::managed_sdk::stage_boot(&work, sdk, &opts.host, system)?;
+    let (mut command, mut env) = launch_command_with_boot(
+        &LaunchCommandSpec {
+            system,
+            root: opts.root.clone(),
+            host: opts.host.clone(),
+            environ: opts.environ.clone(),
+            vm: inputs.vm,
+            classpath,
+            framework_resources: inputs.framework_resources,
+            work: work.clone(),
+            data: data.clone(),
+            app_lib,
+            metadata,
+            package: package.clone(),
+            app,
+            activity: activity.clone(),
+            width: opts.width,
+            height: opts.height,
+            frames: opts.frames,
+            snapshot: snapshot.clone(),
+            log_level: opts.log_level,
+            execution_options,
+            device_profile: device_profile.clone(),
+            profile_values,
+            digitalis: digitalis.as_ref().map(|d| d.library.clone()),
+            version,
+            gles: darwin && !gles_missing,
+            guest_bridge,
+            service_process: service_process.clone(),
+            service_fd,
+            service_density: 160,
+            service_shared,
+            receiver: is_receiver,
+            job: is_job,
+            activity_process,
+            machine: Some(machine),
+        },
+        boot.as_deref(),
+    )?;
 
     for key in SENSITIVE_HOST_ENV {
         env.remove(key);
@@ -1330,7 +1355,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         None
     };
 
-    let effective_allow_network = opts.allow_network && !is_isolated_service && !isolate;
+    let effective_allow_network = network && !is_isolated_service;
     // This is a hint for framework queries. The Linux namespace and syscall
     // filter independently enforce the policy for Java and native code.
     env.remove("SHIRAZ_OFFLINE");
@@ -1344,6 +1369,13 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         #[cfg(target_os = "linux")]
         if private.is_some() {
             ro_paths = crate::private_files::runtime_files(&opts.root, &opts.host, &apk)?;
+        }
+        if let Some(bridge) = &digitalis {
+            ro_paths.extend(bridge.read_only.iter().cloned());
+        }
+        ro_paths.push(sdk_dex.display().to_string());
+        if let Some(path) = boot {
+            ro_paths.push(path.display().to_string());
         }
         ro_paths.extend(splits.iter().map(|s| s.path.display().to_string()));
         if system != HostOs::Linux {
@@ -1497,7 +1529,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         policy.allow_network = effective_allow_network;
         policy.allow_jit = execution_mode != "interpreter"
             || (darwin && opts.environ.get("SHIRAZ_GUEST_LOADER").map(String::as_str) == Some("1"));
-        policy.memory_limit_mb = art_sandbox_memory_limit_mb(&env);
+        policy.memory_limit_mb = launch_address_space_mb(&env, digitalis.is_some());
         policy.max_processes = art_sandbox_max_processes(&env);
 
         let mut launch = prepare_sandbox_launch(
@@ -1511,7 +1543,12 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         )?;
         #[cfg(target_os = "linux")]
         if let Some(files) = &private {
-            files.wrap(&mut launch.command, &inherited);
+            files.wrap(
+                &mut launch.command,
+                &inherited,
+                effective_allow_network,
+                digitalis.as_ref().map(|d| d.system.as_path()),
+            );
         }
         command = launch.command;
         env.extend(launch.env_updates);

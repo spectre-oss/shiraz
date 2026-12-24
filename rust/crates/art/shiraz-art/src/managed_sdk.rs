@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Build a small class path overlay for the requested SDK. Only the trusted
+//! Shiraz framework and ART runtime are read. Input JARs and APKs are immutable.
+#![forbid(unsafe_code)]
+
+mod application;
+mod back;
+mod ca_store;
+mod configuration;
+mod connectivity;
+mod cursor;
+mod desktop;
+mod dex;
+mod host;
+mod icons;
+mod icu;
+
+mod insets;
+mod looper;
+mod network_check;
+mod parcel;
+mod resources;
+mod services;
+mod shutdown;
+#[cfg(test)]
+mod tests;
+mod text;
+mod uri;
+mod worker;
+mod xml;
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{BufReader, Read};
+use std::path::{Path, PathBuf};
+
+use shiraz_platform::lock::atomic_write_file;
+use shiraz_types::android::SdkLevel;
+use smali::dex::{DexFile, builder::build_dex_file_bytes};
+use smali::smali_ops::{DexOp, v};
+use smali::types::{Modifier, SmaliClass, SmaliOp::Op};
+
+use crate::{ArtError, Result};
+pub(crate) use icu::stage_boot;
+
+const VERSION: &str = "Landroid/os/Build$VERSION;";
+const CONFIG: &str = "Landroid/content/res/Configuration;";
+const DISPLAY: &str = "Landroid/view/Display;";
+const BATTERY: &str = "Landroid/os/BatteryManager;";
+const DEBUG: &str = "Landroid/os/Debug;";
+const VIEW_CONFIG: &str = "Landroid/view/ViewConfiguration;";
+const VIEW: &str = "Landroid/view/View;";
+const WINDOW: &str = "Landroid/view/Window;";
+
+pub(crate) fn selected(env: &BTreeMap<String, String>) -> Result<SdkLevel> {
+    env.get(SdkLevel::ENV)
+        .map(|raw| {
+            raw.parse()
+                .map_err(|e: &str| ArtError::Format(e.to_owned()))
+        })
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+
+pub(crate) fn stage(work: &Path, sdk: SdkLevel, framework: &Path) -> Result<PathBuf> {
+    stage_for_launch(work, sdk, framework, None, None)
+}
+
+pub(crate) fn stage_for_launch(
+    work: &Path,
+    sdk: SdkLevel,
+    framework: &Path,
+    bridge: Option<&crate::digitalis::Digitalis>,
+    check_origin: Option<&str>,
+) -> Result<PathBuf> {
+    let bytes = read_jar(framework)?;
+    let gles_only = bridge.is_some_and(|bridge| !bridge.vulkan);
+    let overlay = build(&bytes, sdk, gles_only, check_origin)?;
+    let suffix = if gles_only { "-gles" } else { "" };
+    let probe = if check_origin.is_some() { "-check" } else { "" };
+    let path = work.join(format!("sdk-{sdk}{suffix}{probe}.dex"));
+    atomic_write_file(&path, &overlay, 0o400, false)?;
+    Ok(path)
+}
+
+fn read_jar(framework: &Path) -> Result<Vec<u8>> {
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    let mut jar = zip::ZipArchive::new(BufReader::new(File::open(framework)?))?;
+    let entry = jar.by_name("classes.dex")?;
+    let mut bytes = Vec::new();
+    entry.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(ArtError::Format("Framework DEX exceeds 64 MiB".into()));
+    }
+    Ok(bytes)
+}
+
+fn select_classes(bytes: &[u8], wanted: &[&str]) -> Result<Vec<SmaliClass>> {
+    let mut dex = DexFile::from_bytes(bytes).map_err(dex_error)?;
+    dex.class_defs.retain(|class| {
+        dex.types
+            .get(class.class_idx)
+            .and_then(|index| dex.strings.get(*index))
+            .and_then(|s| s.to_string().ok())
+            .is_some_and(|s| wanted.contains(&s.as_str()))
+    });
+    dex.to_smali().map_err(dex_error)
+}
+
+fn dex_error(e: impl std::fmt::Display) -> ArtError {
+    ArtError::Format(format!("Cannot build Shiraz SDK classes: {e}"))
+}
+
+fn build(
+    bytes: &[u8],
+    sdk: SdkLevel,
+    gles_only: bool,
+    check_origin: Option<&str>,
+) -> Result<Vec<u8>> {
+    let mut wanted = vec![
+        VERSION,
+        BATTERY,
+        DEBUG,
+        WINDOW,
+        looper::LOOPER,
+        worker::WORKER,
+        ca_store::PROVIDER,
+        parcel::PARCEL,
+        resources::RESOURCES,
+        services::REGISTRY,
+        connectivity::MANAGER,
+        services::PACKAGES,
+        configuration::WRAPPER,
+        services::HOST,
+        services::CONTEXT,
+        uri::BUILDER,
+        xml::READER,
+        cursor::MATRIX,
+        cursor::SQLITE,
+    ];
+    wanted.extend([desktop::ORIENTATION, desktop::SERVICES]);
+    if sdk.level() >= 28 {
+        wanted.push(VIEW_CONFIG);
+        wanted.push(text::TEXT);
+    }
+    if sdk.level() >= 29 {
+        wanted.extend([DISPLAY, application::INFO, application::PACKAGES]);
+    }
+    if sdk.level() >= 30 {
+        wanted.push(VIEW);
+    }
+    if sdk.level() >= 31 {
+        wanted.push(CONFIG);
+    }
+    if sdk.level() >= 32 {
+        wanted.extend([resources::ID, resources::ATTR]);
+    }
+    if sdk.level() >= 33 {
+        wanted.extend([back::ACTIVITY, back::DIALOG]);
+    }
+    if check_origin.is_some() {
+        wanted.push(network_check::CAPS);
+    }
+    let mut classes = select_classes(bytes, &wanted)?;
+    for name in wanted {
+        let class = classes
+            .iter_mut()
+            .find(|c| c.name.as_jni_type() == name)
+            .ok_or_else(|| dex_error(format!("missing {name} in the framework")))?;
+        match name {
+            VERSION => build_version(class, sdk)?,
+            application::INFO | application::PACKAGES => application::extend(class, sdk)?,
+            ca_store::PROVIDER => ca_store::provider(class)?,
+            parcel::PARCEL => parcel::extend(class)?,
+            resources::RESOURCES => resources::text(class)?,
+            DISPLAY => host::display(class),
+            VIEW_CONFIG => host::gesture_thresholds(class, sdk),
+            BATTERY => host::battery(class)?,
+            network_check::CAPS => network_check::capabilities(class)?,
+            looper::LOOPER => {
+                if let Some(origin) = check_origin {
+                    network_check::before_main_loop(class, origin)?;
+                }
+                looper::extend(class)?;
+                worker::looper(class)?;
+            }
+            worker::WORKER => worker::extend(class)?,
+            resources::ID | resources::ATTR => resources::extend(class),
+            xml::READER => xml::extend(class)?,
+            services::REGISTRY => services::registry(class)?,
+            connectivity::MANAGER => connectivity::extend(class)?,
+            uri::BUILDER => uri::extend(class)?,
+            text::TEXT => text::extend(class)?,
+            services::PACKAGES => {
+                services::packages(class, gles_only)?;
+                icons::extend(class);
+            }
+            configuration::WRAPPER => configuration::theme(class)?,
+            services::HOST => services::host(class)?,
+            services::CONTEXT => services::context(class)?,
+            DEBUG => host::debug(class),
+            desktop::ORIENTATION => desktop::orientation(class)?,
+            desktop::SERVICES => desktop::services(class)?,
+            cursor::MATRIX | cursor::SQLITE => cursor::extend(class),
+            CONFIG => configuration::extend(class)?,
+            back::ACTIVITY | back::DIALOG => back::owner(class, name)?,
+            VIEW => {
+                insets::view(class)?;
+                if sdk.level() >= 33 {
+                    back::view(class)?;
+                }
+            }
+            WINDOW => {
+                insets::attributes(class)?;
+                if sdk.level() >= 33 {
+                    back::window(class)?;
+                }
+                if sdk.level() >= 30 {
+                    insets::window(class)?;
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    if sdk.level() >= 30 {
+        classes.push(insets::controller());
+    }
+    classes.extend([worker::exit_type(), shutdown::task(), ca_store::store()]);
+    build_dex_file_bytes(&classes).map_err(dex_error)
+}
+
+fn build_version(class: &mut SmaliClass, sdk: SdkLevel) -> Result<()> {
+    // Preserve the framework's runtime version, security patch, and class
+    // metadata. Only the API level and release are selected by the launcher.
+    let api = dex::method(class, "profileApi", "()I")?;
+    api.locals = 1;
+    api.registers = None;
+    api.ops = vec![
+        Op(DexOp::Const16 {
+            dest: v(0),
+            value: sdk.level() as i16,
+        }),
+        Op(DexOp::Return { src: v(0) }),
+    ];
+    let init = dex::method(class, "<clinit>", "()V")?;
+    let (index, dest) = init
+        .ops
+        .iter()
+        .enumerate()
+        .find_map(|(i, op)| match op {
+            Op(DexOp::SPutObject { src, field })
+                if field.class == VERSION && field.name == "RELEASE" =>
+            {
+                Some((i, src.clone()))
+            }
+            _ => None,
+        })
+        .ok_or_else(|| dex_error("missing Build.VERSION.RELEASE initializer"))?;
+    init.ops.insert(
+        index,
+        Op(DexOp::ConstString {
+            dest,
+            value: sdk.release().to_owned(),
+        }),
+    );
+    for (name, descriptor, value) in [
+        ("DEVICE_INITIAL_SDK_INT", "I", sdk.to_string()),
+        ("RESOURCES_SDK_INT", "I", sdk.to_string()),
+        // Android reports zero on devices with no certified media class.
+        ("MEDIA_PERFORMANCE_CLASS", "I", "0".into()),
+        (
+            "RELEASE_OR_CODENAME",
+            "Ljava/lang/String;",
+            format!("\"{}\"", sdk.release()),
+        ),
+        (
+            "RELEASE_OR_PREVIEW_DISPLAY",
+            "Ljava/lang/String;",
+            format!("\"{}\"", sdk.release()),
+        ),
+    ] {
+        if !class.fields.iter().any(|f| f.name == name) {
+            let mut field = dex::field(name, descriptor, Modifier::Public);
+            field.modifiers.extend([Modifier::Static, Modifier::Final]);
+            field.initial_value = Some(value);
+            class.fields.push(field);
+        }
+    }
+    Ok(())
+}

@@ -136,6 +136,7 @@ impl HostState {
 }
 
 struct HeldResources {
+    broker_done: std::sync::mpsc::Receiver<()>,
     _play: crate::launch_policy::LaunchPolicy,
     _leases: Vec<PackageLease>,
     _session_guard: Option<PackageSessionGuard>,
@@ -1119,9 +1120,9 @@ impl HostSessionInner {
             let play =
                 self.play
                     .acquire(&launch_id, package, &identity.sha256, env_overlay, &mut env)?;
-            let broker_stream =
+            let (broker_stream, broker_done) =
                 self.broker
-                    .open_session(package, &identity.sha256, None, Some(&process_name))?;
+                    .open_application_session(package, &identity.sha256, &process_name)?;
             let broker_fd = OwnedFd::from(broker_stream);
 
             let direct_launch = cfg!(any(target_os = "linux", target_os = "macos"))
@@ -1157,7 +1158,14 @@ impl HostSessionInner {
                     .map(String::as_str)
                     .unwrap_or("1")
                     == "1";
-                let warm_pool_arc = if warm_pool_enabled {
+                // An initialized ART cannot change its Build.VERSION or SDK.
+                let default_sdk = shiraz_types::android::SdkLevel::default();
+                let compatible_standby = env
+                    .get(shiraz_types::android::SdkLevel::ENV)
+                    .is_none_or(|value| value == &default_sdk.to_string())
+                    && settings.device_profile.is_none()
+                    && !env.contains_key("SHIRAZ_DEVICE_PROFILE_TEMPLATE");
+                let warm_pool_arc = if warm_pool_enabled && compatible_standby {
                     self.warm_pool.lock().ok().and_then(|g| g.clone())
                 } else {
                     None
@@ -1306,6 +1314,7 @@ impl HostSessionInner {
                     handle,
                     ctrl,
                     HeldResources {
+                        broker_done,
                         _play: play,
                         _leases: leases,
                         _session_guard: Some(prep.session),
@@ -1352,6 +1361,7 @@ impl HostSessionInner {
                     handle,
                     ProcessController::from_worker(proc_ctrl),
                     HeldResources {
+                        broker_done,
                         _play: play,
                         _leases: leases,
                         _session_guard: None,
@@ -1407,9 +1417,6 @@ impl HostSessionInner {
 
         match start_res {
             Ok((rec, reaper_sync)) => {
-                // Attach changed_cv wakeup by monitoring or wrapping reaper: actually let's spawn
-                // with direct changed_mu + changed_cv signal!
-                let _ = &reaper_sync;
                 guard.launches.push(ActiveLaunch { rec, reaper_sync });
                 drop(guard);
                 self.notify_changed();
@@ -1895,7 +1902,6 @@ fn spawn_reaper_thread(
     let jh = std::thread::Builder::new()
         .name("shiraz-app-reaper".to_owned())
         .spawn(move || {
-            let _held = held;
             match handle.wait() {
                 Ok(status) => {
                     let req_term = term_flag.load(Ordering::Acquire)
@@ -1913,7 +1919,19 @@ fn spawn_reaper_thread(
                     }
                 }
             }
-            drop(_held);
+            // The async broker can observe EOF after waitpid returns. Do
+            // not publish this launch as reusable while its process identity
+            // is still retiring. Wait outside the host and broker locks, and
+            // keep the reaper bounded if a descendant retained a descriptor.
+            let retired = held.broker_done.recv_timeout(Duration::from_secs(2));
+            drop(held);
+            if matches!(retired, Err(std::sync::mpsc::RecvTimeoutError::Timeout))
+                && let Ok(mut error) = cleanup_error.lock()
+            {
+                error.get_or_insert_with(|| {
+                    "Broker session did not retire after child exit".to_owned()
+                });
+            }
             reaper_sync.mark_done();
             let (mu, cv) = &*changed;
             if let Ok(mut seq) = mu.lock() {

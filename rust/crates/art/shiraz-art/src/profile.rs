@@ -201,6 +201,15 @@ pub fn native_build_environment(
     version: &str,
     machine: &str,
 ) -> BTreeMap<String, String> {
+    native_build_environment_for_sdk(profile_values, version, machine, Default::default())
+}
+
+pub(crate) fn native_build_environment_for_sdk(
+    profile_values: &BTreeMap<String, String>,
+    version: &str,
+    machine: &str,
+    sdk: shiraz_types::android::SdkLevel,
+) -> BTreeMap<String, String> {
     let defaults: [(&str, String); 18] = [
         ("model", "Shiraz Linux".to_owned()),
         ("manufacturer", "Shiraz".to_owned()),
@@ -218,7 +227,7 @@ pub fn native_build_environment(
         ("tags", "unsigned".to_owned()),
         ("incremental", version.to_owned()),
         ("securityPatch", "unknown".to_owned()),
-        ("release", "8.1".to_owned()),
+        ("release", sdk.release().to_owned()),
         ("display", format!("Shiraz {version}")),
     ];
 
@@ -229,8 +238,14 @@ pub fn native_build_environment(
         values.insert(key, val);
     }
 
+    // A stored template may predate the selected release. Do not edit the
+    // stored app identity or let it override this launch's SDK.
+    values.insert("release", sdk.release().to_owned());
     let mut env = BTreeMap::new();
-    env.insert("SHIRAZ_MANAGED_ART".to_owned(), "1".to_owned());
+    env.insert(
+        shiraz_types::android::SdkLevel::ENV.to_owned(),
+        sdk.to_string(),
+    );
     for (key, val) in &values {
         let suffix = match *key {
             "display" => "DISPLAY_ID".to_owned(),

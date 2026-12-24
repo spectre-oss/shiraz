@@ -4,6 +4,54 @@ Shiraz is experimental. This list records bounded observations, not certificatio
 or a guarantee that an application works completely. App versions and runtime
 changes matter. New framework experiments run only in a separate test VM.
 
+## Rust CLI on Linux x86-64
+
+On 2026-12-24 the Rust source build launched unmodified APKs under standalone
+ART with software EGL and app-only snapshots. The selected SDK controls the
+runtime level. The app keeps its original target SDK. The table records the
+furthest observed screen and any startup refusal across repeated tests.
+
+| APK | SDK 27 | SDK 32 | SDK 33 |
+| --- | --- | --- | --- |
+| X 12.54.2-prod.01 | Requires 32 | Retry | Retry |
+| Instagram 460.0.0.45.74 | Requires 28 | Page unavailable | Page unavailable |
+| TikTok 48.3.3 | Terms | Terms and birthday picker on restart | Terms |
+| Delta Chat 2.73.0 | Welcome | Welcome and profile recovery dialog | Welcome |
+| OsmAnd 5.5.4 (`net.osmand`) | Welcome | Map, search and settings | Welcome |
+
+The ARM64 builds ran through Digitalis. X used ARM64, English and mdpi
+splits. Instagram used the mdpi split. OsmAnd used ARM64 and mdpi splits.
+Delta Chat selected its native x86-64 libraries. The older X
+10.48.0-release.0 build accepted SDK 27 and stayed on Loading.
+
+X, Instagram and TikTok had explicit Internet access. The guest HTTPS
+check returned 200 from `www.instagram.com` and `www.tiktok.com` and 403
+from `x.com`. X still showed Retry with a validated network. Instagram's
+Refresh returned to the same error. These public responses do not establish
+the status of any app's private API call. TikTok fetched remote resources.
+No accounts were used, terms accepted or birthday submitted. Sign-in,
+feeds, video playback and posting remain unverified.
+
+Delta Chat and OsmAnd ran offline. App-scoped input opened and dismissed the
+Delta Chat dialog and resized the window. In OsmAnd the walkthrough skipped
+downloads, zoomed the base map, resized to landscape, searched for Accra,
+opened the location prompt, returned to portrait, visited Settings and
+reopened the saved map. Location access, downloaded street data, navigation
+and Waydroid visual parity were not verified in this run.
+
+The test kernel lacked Landlock. The shipping helper refused to start on
+that kernel. These tests used an independent supervisor with the Rust
+private-root implementation, dedicated user, PID and mount namespaces,
+capability removal, resource limits and the same seccomp filters. Online
+tests added a separate user-mode network with host loopback disabled.
+Separately, all five sandbox integration tests passed with the standard
+helper on an isolated Debian 6.12 kernel with Landlock active.
+
+A separate guest probe resolved the 40 methods and 53 fields added between
+the public SDK 31 and 32 signatures. It also checked the new resource
+constants, Bundle parcel round trips, read-only CA store and SDK 33 window
+Back dispatch. Full inherited Android API behavior remains an open target.
+
 ## Established app targets
 
 | App | Evidence available | Limitations |

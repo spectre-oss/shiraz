@@ -152,6 +152,7 @@ fn is_valid_process_resource(value: &str) -> bool {
 
 #[derive(Clone, Copy)]
 enum ComponentGroup {
+    Profileable,
     Activity,
     Alias,
     Service,
@@ -161,6 +162,7 @@ enum ComponentGroup {
 
 #[derive(Clone, Copy)]
 enum FlagField {
+    Shell,
     Enabled,
     Exported,
     Process,
@@ -235,6 +237,24 @@ fn collect_pending(manifest: &Manifest) -> Result<Vec<PendingFlag>> {
         Ok(())
     };
 
+    if let Some(app) = &manifest.application_info.app {
+        for (i, item) in app.profileable.iter().enumerate() {
+            push_opt(
+                ComponentGroup::Profileable,
+                i,
+                FlagField::Enabled,
+                item.enabled.as_deref(),
+                None,
+            )?;
+            push_opt(
+                ComponentGroup::Profileable,
+                i,
+                FlagField::Shell,
+                item.shell.as_deref(),
+                None,
+            )?;
+        }
+    }
     for (i, item) in manifest.activities.iter().enumerate() {
         push_opt(
             ComponentGroup::Activity,
@@ -362,6 +382,23 @@ fn apply_resolved(
             continue;
         };
         match (p.group, p.field) {
+            (ComponentGroup::Profileable, FlagField::Enabled | FlagField::Shell) => {
+                let app = result
+                    .application_info
+                    .app
+                    .as_mut()
+                    .expect("pending profileable flag");
+                let flag = &mut app.profileable[p.index];
+                if matches!(p.field, FlagField::Shell) {
+                    flag.shell = Some(val.clone());
+                } else {
+                    flag.enabled = Some(val.clone());
+                }
+            }
+            (_, FlagField::Shell)
+            | (ComponentGroup::Profileable, FlagField::Process | FlagField::Exported) => {
+                unreachable!("invalid field in pending flags")
+            }
             (ComponentGroup::Activity, FlagField::Enabled) => {
                 result.activities[p.index].enabled = Some(val.clone());
             }

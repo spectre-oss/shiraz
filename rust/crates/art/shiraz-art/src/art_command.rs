@@ -26,7 +26,7 @@ use crate::darwin::{
 use crate::error::{ArtError, Result};
 use crate::native_payload::extract_native;
 use crate::profile::{
-    native_build_environment, read_version, selected_device_profile_for_abi,
+    native_build_environment_for_sdk, read_version, selected_device_profile_for_abi,
     validate_device_profile_for_abi,
 };
 use crate::session_locks::{PackageSessionGuard, package_session};
@@ -85,6 +85,18 @@ pub fn art_execution_options(mode: &str) -> Result<Vec<String>> {
         _ => Err(ArtError::Format(
             "SHIRAZ_ART_MODE must be interpreter or jit".to_owned(),
         )),
+    }
+}
+
+// Source checkouts can build both runtimes in the same directory. Keep the
+// legacy library intact for other launchers. Packaged trees already install
+// their chosen implementation under the stable hyphenated name.
+fn process_library(root: &Path) -> &'static str {
+    let rust = "libshiraz_android_process.so";
+    if root.join("build").join(rust).is_file() {
+        rust
+    } else {
+        "libshiraz-android-process.so"
     }
 }
 
@@ -153,7 +165,7 @@ pub fn runtime_inputs(
         root.join("build/libshiraz-audio.so"),
         root.join("build/libshiraz-text.so"),
         root.join("build/libshiraz-resources.so"),
-        root.join("build/libshiraz-android-process.so"),
+        root.join("build").join(process_library(root)),
         host.join("lib64/libandroidfw.so"),
         root.join("build/libshiraz-host.so"),
         root.join("build/libshiraz-jni.so"),
@@ -259,7 +271,7 @@ pub(crate) fn create_app_data(path: &Path) -> Result<()> {
 
 pub(crate) fn add_android_preloads(root: &Path, env: &mut BTreeMap<String, String>) {
     let names = [
-        "libshiraz-android-process.so",
+        process_library(root),
         "libandroid.so",
         "libshiraz-resources.so",
         "libshiraz-android-fonts.so",
@@ -652,6 +664,13 @@ fn map_buffer_defaults(env: &mut BTreeMap<String, String>, package: &str, width:
 
 /// Builds the ART command argv and environment without mutating the filesystem (`runtime.py:1086-1368`).
 pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap<String, String>)> {
+    launch_command_with_boot(spec, None)
+}
+
+pub(crate) fn launch_command_with_boot(
+    spec: &LaunchCommandSpec,
+    boot_extension: Option<&Path>,
+) -> Result<(Vec<String>, BTreeMap<String, String>)> {
     let service = spec.service_process.is_some();
     let activity_process = if let Some(ref ap) = spec.activity_process {
         if service {
@@ -716,7 +735,7 @@ pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap
     }
 
     let jar_list = if darwin { &DARWIN_JARS } else { &JARS };
-    let boot = jar_list
+    let mut jars = jar_list
         .iter()
         .map(|name| {
             spec.host
@@ -725,8 +744,13 @@ pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap
                 .to_string_lossy()
                 .into_owned()
         })
-        .collect::<Vec<_>>()
-        .join(":");
+        .collect::<Vec<_>>();
+    if let Some(overlay) = boot_extension {
+        jars.insert(1, overlay.display().to_string());
+        // A precompiled boot image is keyed to the unextended JAR list.
+        environ.remove("SHIRAZ_AOT_DIR");
+    }
+    let boot = jars.join(":");
 
     let mut env: BTreeMap<String, String>;
     if darwin {
@@ -867,12 +891,32 @@ pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap
         }
     }
 
+    env.remove("BERBERIS_GUEST_LD_LIBRARY_PATH");
+    env.remove("SHIRAZ_DIGITALIS_BASE_LIBC");
     if let Some(ref digitalis) = spec.digitalis {
         if let Some(parent) = digitalis.parent() {
-            let existing_ld = env.get("LD_LIBRARY_PATH").cloned().unwrap_or_default();
+            let extensions = parent.join("rust");
+            let mut paths = Vec::new();
+            if extensions.is_dir() {
+                paths.push(extensions);
+                env.insert(
+                    "SHIRAZ_DIGITALIS_BASE_LIBC".into(),
+                    parent
+                        .join("libberberis_proxy_libc.so")
+                        .display()
+                        .to_string(),
+                );
+            }
+            paths.push(parent.to_path_buf());
+            if let Some(ld) = env.get("LD_LIBRARY_PATH") {
+                // Guest libraries are for Bionic, never the host ELF loader.
+                paths.extend(std::env::split_paths(ld).filter(|dir| dir != &spec.app_lib));
+            }
+            let search = std::env::join_paths(paths)
+                .map_err(|e| ArtError::Format(format!("Invalid Digitalis search path: {e}")))?;
             env.insert(
-                "LD_LIBRARY_PATH".to_owned(),
-                format!("{}:{existing_ld}", parent.display()),
+                "LD_LIBRARY_PATH".into(),
+                search.to_string_lossy().into_owned(),
             );
         }
         env.insert(
@@ -885,10 +929,15 @@ pub fn launch_command(spec: &LaunchCommandSpec) -> Result<(Vec<String>, BTreeMap
         map_buffer_defaults(&mut env, &spec.package, spec.width, spec.height);
     }
     let machine = spec.machine.clone().unwrap_or_else(current_machine);
-    env.extend(native_build_environment(
+    env.extend(native_build_environment_for_sdk(
         &spec.profile_values,
         &spec.version,
-        &machine,
+        if spec.digitalis.is_some() {
+            "aarch64"
+        } else {
+            &machine
+        },
+        crate::managed_sdk::selected(&spec.environ)?,
     ));
 
     let trust_store: Vec<String> = environ
@@ -1128,6 +1177,7 @@ pub(crate) fn validate_common_launch_bounds(
     height: u32,
     frames: Option<u32>,
     manifest: &Manifest,
+    sdk: shiraz_types::android::SdkLevel,
 ) -> Result<()> {
     if !(1..=8192).contains(&width)
         || !(1..=8192).contains(&height)
@@ -1144,14 +1194,10 @@ pub(crate) fn validate_common_launch_bounds(
             "frames must be between 1 and 600".to_owned(),
         ));
     }
-    // Match the highest SDK advertised by android.os.Build.VERSION.SDK_INT.
-    if !shiraz_types::android::supports_min_sdk(
-        manifest.min_sdk.as_deref(),
-        shiraz_types::android::ART_FRAMEWORK_API,
-    ) {
+    if !sdk.supports(manifest.min_sdk.as_deref()) {
         return Err(ArtError::Format(format!(
-            "APK requires a newer Android API profile than the bundled ART framework (API-{})",
-            shiraz_types::android::ART_FRAMEWORK_API
+            "APK requires minSdkVersion {}, selected SDK is {sdk}",
+            manifest.min_sdk.as_deref().unwrap_or_default()
         )));
     }
     if manifest.application_enabled.as_deref() == Some("false") {
@@ -1228,7 +1274,8 @@ pub fn prepare_direct_activity_ref(
 
     let manifest =
         shiraz_apk::normalize_manifest_flags_with_env(opts.apk, &opts.report.manifest, &env_in)?;
-    validate_common_launch_bounds(opts.width, opts.height, opts.frames, &manifest)?;
+    let sdk = crate::managed_sdk::selected(&env_in)?;
+    validate_common_launch_bounds(opts.width, opts.height, opts.frames, &manifest, sdk)?;
 
     let package = manifest.package.clone();
     let app = manifest
@@ -1478,47 +1525,57 @@ pub fn prepare_direct_activity_ref(
     };
 
     let (command, mut env) = if let Some(inputs) = inputs_opt {
-        let mut classpath = format!("{}:{}", cp_framework.display(), cp_apk.display());
+        let sdk_dex = crate::managed_sdk::stage(&work, sdk, &inputs.framework)?;
+        let mut classpath = format!(
+            "{}:{}:{}",
+            sdk_dex.display(),
+            cp_framework.display(),
+            cp_apk.display()
+        );
         if has_legacy_http {
             classpath.push(':');
             classpath.push_str(&legacy_http.to_string_lossy());
         }
-        launch_command(&LaunchCommandSpec {
-            system,
-            root: opts.root.to_path_buf(),
-            host: opts.host.to_path_buf(),
-            environ: env_in,
-            vm: inputs.vm,
-            classpath,
-            framework_resources: inputs.framework_resources,
-            work: work.clone(),
-            data: data.clone(),
-            app_lib: app_lib.clone(),
-            metadata: metadata.clone(),
-            package: package.clone(),
-            app: app.clone(),
-            activity: activity.clone(),
-            width: opts.width,
-            height: opts.height,
-            frames: opts.frames,
-            snapshot: snapshot.clone(),
-            log_level: opts.log_level,
-            execution_options,
-            device_profile: device_profile.clone(),
-            profile_values,
-            digitalis: None,
-            version,
-            gles: false,
-            guest_bridge: None,
-            service_process: None,
-            service_fd: None,
-            service_density: 160,
-            service_shared: false,
-            receiver: false,
-            job: false,
-            activity_process: Some(activity_process.clone()),
-            machine: Some(machine),
-        })?
+        let boot = crate::managed_sdk::stage_boot(&work, sdk, opts.host, system)?;
+        launch_command_with_boot(
+            &LaunchCommandSpec {
+                system,
+                root: opts.root.to_path_buf(),
+                host: opts.host.to_path_buf(),
+                environ: env_in,
+                vm: inputs.vm,
+                classpath,
+                framework_resources: inputs.framework_resources,
+                work: work.clone(),
+                data: data.clone(),
+                app_lib: app_lib.clone(),
+                metadata: metadata.clone(),
+                package: package.clone(),
+                app: app.clone(),
+                activity: activity.clone(),
+                width: opts.width,
+                height: opts.height,
+                frames: opts.frames,
+                snapshot: snapshot.clone(),
+                log_level: opts.log_level,
+                execution_options,
+                device_profile: device_profile.clone(),
+                profile_values,
+                digitalis: None,
+                version,
+                gles: false,
+                guest_bridge: None,
+                service_process: None,
+                service_fd: None,
+                service_density: 160,
+                service_shared: false,
+                receiver: false,
+                job: false,
+                activity_process: Some(activity_process.clone()),
+                machine: Some(machine),
+            },
+            boot.as_deref(),
+        )?
     } else {
         // Warm-pool fast path: construct only the per-launch environment expected by
         // `WarmPoolRunner` without assembling an unused cold `dalvikvm` command line.
@@ -1559,10 +1616,11 @@ pub fn prepare_direct_activity_ref(
                 env.entry(format!("SHIRAZ_HOST_{key}")).or_insert(val);
             }
         }
-        env.extend(native_build_environment(
+        env.extend(native_build_environment_for_sdk(
             &profile_values,
             &version,
             &machine,
+            sdk,
         ));
         if env.get("SHIRAZ_AUDIO_DEVICE").is_none_or(String::is_empty)
             && let Some(detected) = detect_pipewire_alsa(&env, opts.root)

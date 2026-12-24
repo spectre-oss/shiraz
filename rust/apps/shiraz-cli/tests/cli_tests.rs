@@ -1339,3 +1339,26 @@ fn cli_sdk_profiles_are_explicit_and_bounded() {
         }
     }
 }
+
+#[test]
+fn network_access_requires_a_consistent_private_policy() {
+    for args in [
+        &["--network-check", "https://example.com"][..],
+        &["--allow-network", "--no-network"][..],
+        &["--allow-network", "--no-sandbox"][..],
+        &["--allow-network", "--registry", "registry"][..],
+        &["--isolate", "--no-sandbox"][..],
+    ] {
+        let out = Command::new(cli_bin())
+            .args(["run", "missing.apk"])
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(
+            err.contains("--allow-network") || err.contains("--isolate"),
+            "{err}"
+        );
+    }
+}

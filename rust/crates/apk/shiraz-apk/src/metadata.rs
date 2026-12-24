@@ -233,6 +233,28 @@ pub fn application_metadata(
     );
 
     if let Some(ref app_info) = manifest.application_info.app {
+        if !app_info.profileable.is_empty() {
+            // Android 12L intersects enabled and unions shell across declarations.
+            // Neither bit grants a debugger access to the host process.
+            let enabled = app_info
+                .profileable
+                .iter()
+                .all(|p| matches!(p.enabled.as_deref(), None | Some("true" | "1")));
+            let shell = app_info
+                .profileable
+                .iter()
+                .any(|p| matches!(p.shell.as_deref(), Some("true" | "1")));
+            insert_str(
+                &mut values,
+                "applicationInfo.profileable".into(),
+                enabled.to_string(),
+            );
+            insert_str(
+                &mut values,
+                "applicationInfo.profileableByShell".into(),
+                (enabled && shell).to_string(),
+            );
+        }
         insert_opt(
             &mut values,
             "applicationInfo.backupAgent".to_owned(),

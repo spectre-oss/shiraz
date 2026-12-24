@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-digitalis-jnigraphics"
+description = "Digitalis ARM64 proxy for Shiraz's Android bitmap and image decoder libraries."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "berberis_proxy_libjnigraphics"
+crate-type = ["cdylib"]
+
+[dependencies]
+libc.workspace = true
+shiraz-digitalis = { path = "../shiraz-digitalis" }

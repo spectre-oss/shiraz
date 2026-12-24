@@ -19,7 +19,7 @@
 
 #![allow(clippy::missing_safety_doc)]
 
-use shiraz_types::android::{ART_FRAMEWORK_API, SdkLevel};
+use shiraz_types::android::SdkLevel;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
 use std::sync::OnceLock;
@@ -78,22 +78,17 @@ fn lookup_profile_property_env(prop_with_nul: &[u8]) -> Option<&'static [u8]> {
 /// the level of its managed framework for libraries loaded into that process.
 #[unsafe(no_mangle)]
 pub extern "C" fn android_get_device_api_level() -> c_int {
-    let managed = unsafe { getenv_c(b"SHIRAZ_MANAGED_ART\0") };
-    if !managed.is_null() && unsafe { CStr::from_ptr(managed) } == c"1" {
-        ART_FRAMEWORK_API.into()
-    } else {
-        let selected = unsafe { getenv_c(b"SHIRAZ_USE_SDK\0") };
-        if selected.is_null() {
-            return SdkLevel::default().level().into();
-        }
-        unsafe { CStr::from_ptr(selected) }
-            .to_str()
-            .ok()
-            .and_then(|value| value.parse::<SdkLevel>().ok())
-            .unwrap_or_default()
-            .level()
-            .into()
+    let selected = unsafe { getenv_c(b"SHIRAZ_USE_SDK\0") };
+    if selected.is_null() {
+        return SdkLevel::default().level().into();
     }
+    unsafe { CStr::from_ptr(selected) }
+        .to_str()
+        .ok()
+        .and_then(|value| value.parse::<SdkLevel>().ok())
+        .unwrap_or_default()
+        .level()
+        .into()
 }
 
 /// Android `__system_property_get` bridge for guest/host code.
@@ -440,8 +435,6 @@ mod tests {
 
         let mut buf = [0u8; 92];
         let previous_sdk = std::env::var_os(SdkLevel::ENV);
-        let previous_runtime = std::env::var_os("SHIRAZ_MANAGED_ART");
-        unsafe { std::env::remove_var("SHIRAZ_MANAGED_ART") };
         for level in [27, 32, 33] {
             unsafe { std::env::set_var(SdkLevel::ENV, level.to_string()) };
             assert_eq!(android_get_device_api_level(), level);
@@ -457,16 +450,9 @@ mod tests {
         };
         assert_eq!(sdk_len, 2);
         assert_eq!(&buf[..3], b"32\0");
-        unsafe { std::env::set_var("SHIRAZ_MANAGED_ART", "1") };
-        assert_eq!(android_get_device_api_level(), 28);
-        unsafe { __system_property_get(c"ro.build.version.sdk".as_ptr(), buf.as_mut_ptr().cast()) };
-        assert_eq!(&buf[..3], b"28\0");
-        if let Some(value) = previous_sdk {
-            unsafe { std::env::set_var(SdkLevel::ENV, value) };
-        }
-        match previous_runtime {
-            Some(v) => unsafe { std::env::set_var("SHIRAZ_MANAGED_ART", v) },
-            None => unsafe { std::env::remove_var("SHIRAZ_MANAGED_ART") },
+        match previous_sdk {
+            Some(v) => unsafe { std::env::set_var(SdkLevel::ENV, v) },
+            None => unsafe { std::env::remove_var(SdkLevel::ENV) },
         }
 
         let model_len =

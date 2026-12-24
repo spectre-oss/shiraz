@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[package]
+name = "shiraz-digitalis"
+description = "Typed Rust bindings for Shiraz's pinned Digitalis ARM64 proxy interfaces."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true

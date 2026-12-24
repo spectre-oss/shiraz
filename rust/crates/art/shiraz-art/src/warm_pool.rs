@@ -391,7 +391,13 @@ pub fn build_standby_command_with_machine(
         root.join(".local/share").display()
     ));
     command.push("-cp".to_owned());
-    command.push(classpath);
+    // A standby process owns exactly one SDK. An app requesting a
+    // different SDK is launched cold by the session dispatcher.
+    let sdk = shiraz_types::android::SdkLevel::default();
+    let sdk_dex = crate::managed_sdk::stage(&standby_work, sdk, &inputs.framework)?;
+    env.insert(shiraz_types::android::SdkLevel::ENV.into(), sdk.to_string());
+    env.insert("SHIRAZ_ANDROID_RELEASE".into(), sdk.release().to_owned());
+    command.push(format!("{}:{classpath}", sdk_dex.display()));
     command.push("shiraz.runtime.WarmPoolRunner".to_owned());
     command.push(control_fd.to_string());
     // Trailing marker so ServiceProcess recognizes the ART command prefix.

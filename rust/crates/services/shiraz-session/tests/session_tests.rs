@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Unit and integration tests for `shiraz-session`.
 
+#[path = "../../../../tests/fixtures/framework.rs"]
+mod framework;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Write};
@@ -1107,6 +1109,7 @@ fn test_app_worker_supervise_error_and_pre_spawn_control_fd_close() {
         }
         fs::write(&p, b"stub").expect("write stub");
     }
+    framework::write(&root);
     fs::write(host.join("bin/dalvikvm64"), "#!/bin/sh\nsleep 10\n").expect("vm");
     fs::set_permissions(
         host.join("bin/dalvikvm64"),

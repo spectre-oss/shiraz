@@ -93,6 +93,102 @@ For the other interfaces:
   `DIGITALIS_THREAD_OPTIONS`; `scripts/digitalis/thread_smoke.py --help` lists
   the available paths and compiler options. Run this only in your test sandbox.
 
+## Rust CLI with Digitalis
+
+These steps apply to a Linux x86-64 source checkout with the normal Shiraz
+runtime prerequisites. Use the exact revisions in
+[the Digitalis notice](../LICENSES/DIGITALIS-NOTICE.txt). Prepare the translator
+in `context/digitalis`, Bionic in `context/digitalis-bionic` and native bridge
+support in `context/digitalis-native-bridge-support`. Point `DIGITALIS_GUEST_SYSTEM`
+at the pinned Refract `prebuilts/digitalis/system` directory. Keep it separate
+from the host's `/system`. A different Android generation can have an
+incompatible proxy ABI.
+
+```sh
+export DIGITALIS_GUEST_SYSTEM=/absolute/path/to/prebuilts/digitalis/system
+make build framework
+make runtime-digitalis
+make digitalis-platform-proxies build/libjnigraphics.so \
+  build/libnativewindow.so build/libEGL.so build/libGLESv3.so
+make digitalis-platform-smoke DIGITALIS_GUEST_SYSTEM="$DIGITALIS_GUEST_SYSTEM"
+
+cargo build --manifest-path rust/Cargo.toml --release --locked \
+  -p shiraz-cli -p shiraz-sandbox-exec -p shiraz-android-process \
+  -p shiraz-digitalis-libc -p shiraz-digitalis-jnigraphics
+install -m 755 rust/target/release/libshiraz_android_process.so build/
+install -d build/digitalis-host/rust
+install -m 755 rust/target/release/libberberis_proxy_libc.so \
+  rust/target/release/libberberis_proxy_libjnigraphics.so build/digitalis-host/rust/
+test -e build/libOpenSLES.so || ln -s libOpenSLES.so.1 build/libOpenSLES.so
+test -e build/libGLESv2.so || ln -s libGLESv3.so build/libGLESv2.so
+```
+
+Reinstall the two Rust proxies after rebuilding Digitalis. The Rust libc
+adapter chains the original `build/digitalis-host/libberberis_proxy_libc.so`.
+Leave the original in place. The underscore-named process library supplies
+the selected native SDK properties while allowing other launchers to keep
+their existing library. The guest Vulkan loader is exposed only with its
+matching proxy. Without it, translated apps can select GLES.
+
+Some builds, including the tested Instagram APK, also reference the optional
+legacy Apache HTTP classes. With local upstream JARs and license notices, run
+`make legacy-http LEGACY_HTTP_JARS="..." LEGACY_HTTP_NOTICES="..." LEGACY_HTTP_OPTIONS=--smoke`.
+The test used HttpCore 4.4.16, HttpClient 4.5.14, Commons Logging 1.2 and
+Commons Codec 1.15.
+
+### Launch a split APK
+
+Use configuration APKs from the same package and release. Omit
+`--native-split` when the base already contains its native code. Repeat
+`--resource-split` for each required language and density.
+
+```sh
+cli=rust/target/release/shiraz-cli
+"$cli" inspect base.apk --use-sdk 32
+"$cli" run base.apk --use-sdk 32 --digitalis-system "$DIGITALIS_GUEST_SYSTEM" \
+  --native-split config.arm64_v8a.apk --resource-split config.mdpi.apk \
+  --resource-split config.en.apk --isolate
+
+# Enable networking for a direct launch with an optional, explicit HTTPS check.
+"$cli" run application.apk --use-sdk 33 --digitalis-system "$DIGITALIS_GUEST_SYSTEM" \
+  --allow-network --network-check https://www.tiktok.com
+```
+
+The CLI selects the ABI after inspecting splits. A host-native ABI takes
+precedence. DEX-only and host-native apps need no Digitalis installation.
+The bridge runs ARM64 on x86-64 Linux in the direct, sandboxed path.
+Registry and warm-pool launches do not translate ARM64. The default bridge
+is `build/digitalis-host/libberberis_arm64.so`. Set `SHIRAZ_DIGITALIS_LIBRARY`
+to use a different installation of the pinned host build. The guest library
+directory stays out of the host dynamic linker's search path.
+
+Digitalis reserves 48 GiB of virtual address space during initialization.
+Translated runs use a default address-space ceiling of 80 GiB, subject to
+the hard limit. Native runs keep the 32 GiB default. An explicit
+`SHIRAZ_SANDBOX_MEMORY_MB` still applies. These limits describe virtual
+memory reservations. Physical usage depends on the app.
+
+### SDK and network behavior
+
+`--use-sdk` accepts 27 through 33 and defaults to 32. The Rust launcher
+reads the trusted framework JAR, writes selected framework classes into a
+private DEX and prepends it to the app class path. Linux API 33 also extends
+the boot class path when the bundled ICU lacks `MeasureUnit.getIdentifier`.
+No application DEX or shared runtime JAR is rewritten. API selection controls
+resource qualifiers, package checks, managed build values and native
+properties. Device services and inherited framework APIs have partial
+coverage. See [the app checks](tested.md#rust-cli-on-linux-x86-64).
+
+`--network-check` requires `--allow-network` and accepts an HTTPS origin
+without credentials, query, path or fragment. The guest sends one HEAD request
+with normal TLS verification, no redirects and three-second connect and read
+timeouts. `SHIRAZ_NETWORK_CHECK status=` reports the HTTP status, or `-1`
+on an I/O failure. Only a 2xx result supplies `NET_CAPABILITY_VALIDATED` to
+an active route, for up to five minutes. This one-shot check schedules no
+background traffic. An unsuccessful check still allows the app to run.
+See [network isolation](../SECURITY.md#linux-apk-isolation) for proxy handling
+and IP access.
+
 ## Make and verify a change
 
 1. Find the failing layer: framework API, JNI/native adapter, graphics, packaging,

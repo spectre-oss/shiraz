@@ -3,6 +3,12 @@
 //! new, private mount namespace owned by an unprivileged user namespace.
 //! Landlock is installed *after* pivot_root so it covers the actual mounts.
 
+#[path = "private_root/digitalis.rs"]
+mod digitalis;
+
+#[path = "private_root/fonts.rs"]
+mod fonts;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -123,7 +129,12 @@ fn check_descriptors(pass: &[i32]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn enter(root: &Path, plan: &mut LinuxExecPlan, pass: &[i32]) -> Result<()> {
+pub(super) fn enter(
+    root: &Path,
+    plan: &mut LinuxExecPlan,
+    pass: &[i32],
+    digitalis_system: Option<&Path>,
+) -> Result<()> {
     check_descriptors(pass)?;
     let cwd = std::env::current_dir()?;
     if !root.is_absolute() || root != fs::canonicalize(root)? || root.read_dir()?.next().is_some() {
@@ -185,12 +196,30 @@ pub(super) fn enter(root: &Path, plan: &mut LinuxExecPlan, pass: &[i32]) -> Resu
         symlink("self/net", root.join("proc/net"))?;
         symlink("/proc/self/fd", root.join("dev/fd"))?;
     }
+    if let Some(system) = digitalis_system {
+        digitalis::aliases(root, system, &paths)?;
+    }
+    if let Some(xml) = fonts::stage(
+        root,
+        digitalis_system.unwrap_or(Path::new("/system")),
+        &paths,
+    )? {
+        plan.read_only_paths
+            .push(xml.to_string_lossy().into_owned());
+    }
     for (source, writable) in &paths {
         let target = root.join(source.strip_prefix("/").expect("absolute path checked"));
         mount_bind(source, &target).map_err(|e| stage(source, e))?;
         if !writable {
             readonly(&target).map_err(|e| stage(source, e))?;
         }
+    }
+    // Alias only files already mounted read-only in this private root. Do
+    // not bind the host's whole system tree or resolve this link before pivot.
+    if let Some(system) = digitalis_system
+        && system != Path::new("/system")
+    {
+        symlink(system, root.join("system"))?;
     }
     pivot_root(root, root.join(".old")).map_err(|e| stage(root, e))?;
     std::env::set_current_dir("/")?;

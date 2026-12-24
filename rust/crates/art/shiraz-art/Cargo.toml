@@ -13,6 +13,7 @@ rustix = { workspace = true, features = ["event"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+smali.workspace = true
 shiraz-aot.workspace = true
 shiraz-apk.workspace = true
 shiraz-platform.workspace = true
@@ -22,6 +23,7 @@ shiraz-types.workspace = true
 shiraz-wire.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+url.workspace = true
 zip.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

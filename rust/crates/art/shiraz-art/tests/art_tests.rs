@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Unit and integration tests for `shiraz-art`.
 
+#[path = "../../../../tests/fixtures/framework.rs"]
+mod framework;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;
@@ -169,6 +171,7 @@ fn build_mock_art_tree(root: &Path, host: &Path, system: HostOs) {
         }
         fs::write(&p, b"stub").expect("write stub");
     }
+    framework::write(root);
     fs::create_dir_all(host.join("bin")).expect("bin");
     fs::write(host.join("bin/dex2oat"), b"stub").expect("dex2oat");
 }
@@ -264,6 +267,39 @@ fn test_launch_command_linux_env_and_loader_wrapping() {
     assert!(cmd[2].starts_with("/nix/store/core/lib:"));
     assert_eq!(cmd[3], "--preload");
     assert!(cmd[4].contains("libshiraz-android-process.so"));
+    let host_bridge = root.join("build/digitalis-host");
+    fs::create_dir_all(host_bridge.join("rust")).unwrap();
+    fs::write(root.join("build/libshiraz_android_process.so"), b"rust").unwrap();
+    let mut arm = spec.clone();
+    arm.digitalis = Some(host_bridge.join("libberberis_arm64.so"));
+    arm.environ.insert("SHIRAZ_USE_SDK".into(), "33".into());
+    let (arm_cmd, arm_env) = launch_command(&arm).unwrap();
+    assert!(arm_cmd[4].contains("libshiraz_android_process.so"));
+    assert!(!arm_cmd[4].contains("libshiraz-android-process.so"));
+    assert!(arm_cmd[2].starts_with(&format!(
+        "/nix/store/core/lib:{0}/rust:{0}:",
+        host_bridge.display()
+    )));
+    assert!(!std::env::split_paths(&arm_cmd[2]).any(|path| path == arm.app_lib));
+    assert_eq!(
+        arm_env["BERBERIS_GUEST_LD_LIBRARY_PATH"],
+        arm.app_lib.to_string_lossy()
+    );
+    assert_eq!(
+        arm_env["SHIRAZ_DIGITALIS_BASE_LIBC"],
+        host_bridge
+            .join("libberberis_proxy_libc.so")
+            .to_string_lossy()
+    );
+    assert_eq!(arm_env["SHIRAZ_ANDROID_RELEASE"], "13");
+    assert_eq!(arm_env["SHIRAZ_USE_SDK"], "33");
+    assert!(
+        arm_cmd
+            .iter()
+            .any(|arg| arg == "-Dshiraz.guestAbi=arm64-v8a")
+    );
+    assert!(!env.contains_key("BERBERIS_GUEST_LD_LIBRARY_PATH"));
+
     assert!(cmd.contains(&"-Xms64m".to_owned()));
     assert!(cmd.contains(&"-Xmx256m".to_owned()));
     assert!(cmd.contains(&"-Xgc:CMS".to_owned()));

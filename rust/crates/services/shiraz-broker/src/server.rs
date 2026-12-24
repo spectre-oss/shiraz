@@ -272,6 +272,26 @@ impl ServiceBroker {
         Ok(client)
     }
 
+    /// The process reaper must distinguish child exit from completion of
+    /// broker cleanup. The notification follows release of this session's
+    /// identity and owned workers. It cannot revoke a replacement session.
+    pub fn open_application_session(
+        &self,
+        package: &str,
+        apk_sha256: &str,
+        process_name: &str,
+    ) -> Result<(StdUnixStream, std::sync::mpsc::Receiver<()>)> {
+        let (done, completion) = std::sync::mpsc::channel();
+        let (_, client) = self.inner.open_session_tracked(
+            package,
+            apk_sha256,
+            None,
+            Some(process_name),
+            Some(done),
+        )?;
+        Ok((client, completion))
+    }
+
     pub async fn start_job_scheduler(&self) -> Result<Arc<JobScheduler>> {
         let sched = {
             let mut guard = self
@@ -610,6 +630,17 @@ impl BrokerInner {
         worker: Option<(u64, &str, &str)>,
         process_name: Option<&str>,
     ) -> Result<(u64, StdUnixStream)> {
+        self.open_session_tracked(package, apk_sha256, worker, process_name, None)
+    }
+
+    fn open_session_tracked(
+        self: &Arc<Self>,
+        package: &str,
+        apk_sha256: &str,
+        worker: Option<(u64, &str, &str)>,
+        process_name: Option<&str>,
+        done: Option<std::sync::mpsc::Sender<()>>,
+    ) -> Result<(u64, StdUnixStream)> {
         let norm_proc = match process_name {
             Some(pn) => Some(normalize_process_name(package, pn)?),
             None => None,
@@ -690,6 +721,9 @@ impl BrokerInner {
             let id_bg = identity.clone();
             let task = self.handle.spawn(async move {
                 serve_session(inner_bg, sid, tokio_server, id_bg).await;
+                if let Some(done) = done {
+                    let _ = done.send(());
+                }
             });
 
             guard.sessions.insert(

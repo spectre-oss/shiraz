@@ -99,6 +99,32 @@ and seccomp. Use `--no-network` for offline apps. Shiraz's local Play services
 are off by default. See [webcam setup](#use-a-webcam-or-scan-an-image) for
 desktop permission prompts and QR scanning without a webcam.
 
+### Select an Android SDK and check connectivity
+
+The Rust CLI defaults to Android 12L (API 32). Use `--use-sdk` to choose
+an API from 27 through 33. Inspect the base APK first. The report shows its
+minimum SDK and the selected level. Changing levels preserves the APK's
+declared target, signing identity and minimum SDK requirement.
+
+```sh
+shiraz inspect application.apk --use-sdk 32
+shiraz run application.apk --use-sdk 32 --isolate
+shiraz run application.apk --use-sdk 32 --allow-network
+```
+
+On Linux, `--isolate` starts offline. X and Instagram automatically use this
+mode. `--allow-network` keeps the private app profile and enables IP sockets
+for that run. Add `--network-check https://www.instagram.com` to test a
+chosen HTTPS origin before startup. A successful response establishes
+reachability to that site. Other services and account flows can still fail.
+Read the [network boundaries](SECURITY.md#linux-apk-isolation) before use.
+
+For ARM64-only apps on x86-64 Linux, follow the
+[Rust and Digitalis setup](docs/DEVELOPMENT.md#rust-cli-with-digitalis)
+and pass `--digitalis-system` on a direct launch. See
+[the app and SDK results](docs/tested.md#rust-cli-on-linux-x86-64) for
+tested builds, required splits and remaining issues.
+
 ### Build from source or use the browser
 
 - **Package an AppImage or Flatpak in your browser:** Open [Shiraz Builder](https://shiraz.foo/#builder) — no upload, everything runs locally in WebAssembly ([Builder guide](docs/BUILDER.md)).

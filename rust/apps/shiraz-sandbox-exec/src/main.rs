@@ -21,14 +21,19 @@ fn run() -> ExitCode {
     #[cfg(target_os = "linux")]
     let mut pass_fds = Vec::new();
     #[cfg(target_os = "linux")]
-    let mut pairs_only = false;
+    let mut isolated_network = None;
+    #[cfg(target_os = "linux")]
+    let mut digitalis_system = None;
     #[cfg(target_os = "linux")]
     let root = if args.len() >= 6 && args[2] == "--private-root" {
         args.remove(2);
         let dir = std::path::PathBuf::from(args.remove(2));
-        if args[2] == "--socket-pairs-only" {
+        if args[2] == "--socket-pairs-only" || args[2] == "--isolated-network" {
+            isolated_network = Some(args.remove(2) == "--isolated-network");
+        }
+        if args[2] == "--digitalis-system" && args.len() >= 6 {
             args.remove(2);
-            pairs_only = true;
+            digitalis_system = Some(std::path::PathBuf::from(args.remove(2)));
         }
         while let Some(fd) = args
             .get(2)
@@ -79,9 +84,11 @@ fn run() -> ExitCode {
 
         let mut plan = plan;
         let private = root.is_some();
-        if pairs_only && (!plan.seccomp_deny_network || pass_fds.len() > 1) {
+        if isolated_network
+            .is_some_and(|network| network == plan.seccomp_deny_network || pass_fds.len() > 1)
+        {
             eprintln!(
-                "shiraz sandbox: isolation requires an offline plan and at most one window descriptor"
+                "shiraz sandbox: isolation requires a matching network plan and at most one window descriptor"
             );
             return ExitCode::from(126);
         }
@@ -102,7 +109,9 @@ fn run() -> ExitCode {
             }
         });
         if let Some(dir) = root {
-            if let Err(err) = private_root::enter(&dir, &mut plan, &pass_fds) {
+            if let Err(err) =
+                private_root::enter(&dir, &mut plan, &pass_fds, digitalis_system.as_deref())
+            {
                 eprintln!("shiraz sandbox: private filesystem unavailable ({err})");
                 return ExitCode::from(126);
             }
@@ -138,12 +147,11 @@ fn run() -> ExitCode {
         }
 
         let filter = if private {
-            let sockets = if pairs_only {
-                PrivateSockets::PairsOnly
-            } else if plan.seccomp_deny_network {
-                PrivateSockets::Offline
-            } else {
-                PrivateSockets::Online
+            let sockets = match isolated_network {
+                Some(true) => PrivateSockets::IpOnly,
+                Some(false) => PrivateSockets::PairsOnly,
+                None if plan.seccomp_deny_network => PrivateSockets::Offline,
+                None => PrivateSockets::Online,
             };
             shiraz_sandbox::linux_seccomp::apply_private_seccomp(sockets)
         } else if plan.seccomp_deny_network {

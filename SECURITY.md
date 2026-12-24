@@ -53,6 +53,26 @@ executable never installs a profile or invokes sudo.
   the restriction to secondary launches and future workers in the session.
   Local graphics and media sockets can still communicate with host services.
 
+### Rust CLI private network modes
+
+`--isolate` and the mandatory private profiles for X and Instagram start
+offline. Private runs use separate app storage and have no session broker,
+host media channels or file picker. In offline mode only internal Unix
+socket pairs remain available. Direct `--allow-network` on Linux implies
+private mode and explicitly enables IPv4 and IPv6 sockets for this launch.
+It conflicts with `--no-network`, `--no-sandbox` and registry launches.
+The filter still rejects new Unix sockets and TCP listeners. A preconnected
+window descriptor may remain available.
+
+IP access can include loopback, local networks and remote hosts. Use a
+separate network policy when an app should reach only particular services.
+An HTTPS check never acts as a destination allowlist. With explicit network
+access, the launcher forwards credential-free HTTP proxy hosts and ports
+from `http_proxy` and `https_proxy` or their uppercase forms to ART. Proxy
+credentials and `NO_PROXY` entries are not forwarded. Native clients can
+choose their own networking implementation. The optional connectivity
+check uses the guest TLS stack and does not change certificate checks.
+
 ## Play services and network access
 
 Shiraz's local Play services package and its providers are absent by default.

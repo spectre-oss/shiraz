@@ -2254,3 +2254,39 @@ fn profile_specific_resource_cache_does_not_leak_between_runs() {
         assert_eq!(m.services[0].enabled.as_deref(), Some(expected));
     }
 }
+
+#[test]
+fn profiling_metadata_is_separate_from_debugging() {
+    for (children, enabled, shell) in [
+        ("", None, None),
+        (
+            r#"<profileable android:shell="true"/>"#,
+            Some("true"),
+            Some("true"),
+        ),
+        (
+            r#"<profileable android:enabled="false"/><profileable android:shell="true"/>"#,
+            Some("false"),
+            Some("false"),
+        ),
+        (r#"<profileable/>"#, Some("true"), Some("false")),
+    ] {
+        let xml = format!(
+            r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.profile">
+        <application android:debuggable="false">{children}</application></manifest>"#
+        );
+        let manifest = inspect_manifest(xml.as_bytes()).unwrap();
+        let data = application_metadata(&manifest, "/app.apk", "/data").unwrap();
+        assert_eq!(
+            data.get("applicationInfo.profileable")
+                .and_then(Option::as_deref),
+            enabled
+        );
+        assert_eq!(
+            data.get("applicationInfo.profileableByShell")
+                .and_then(Option::as_deref),
+            shell
+        );
+        assert_eq!(data["debuggable"].as_deref(), Some("false"));
+    }
+}

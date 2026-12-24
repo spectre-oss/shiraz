@@ -26,6 +26,9 @@ members = [
     "crates/packaging/shiraz-ostree",
     "crates/packaging/shiraz-pkg",
     "crates/ndk/shiraz-ndk",
+    "crates/ndk/shiraz-digitalis",
+    "crates/ndk/shiraz-digitalis-libc",
+    "crates/ndk/shiraz-digitalis-jnigraphics",
     "crates/ndk/shiraz-binder",
     "crates/ndk/shiraz-window",
     "crates/ndk/shiraz-media",
@@ -88,6 +91,7 @@ rustix = { version = "1.1.6", features = ["fs", "mm", "net", "process", "system"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.10.9"
+smali = "=0.7.0"
 str0m = { version = "0.26.0", default-features = false, features = ["rust-crypto"] }
 tar = "0.4.47"
 tempfile = "3.27.0"

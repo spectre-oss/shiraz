@@ -135,7 +135,8 @@ pub fn apply_linux_seccomp_no_network() -> Result<()> {
 }
 
 /// In a private mount namespace, a normal offline app may still use the
-/// desktop's media sockets. An isolated app may only make internal pairs.
+/// desktop's media sockets. An isolated app always loses new Unix sockets
+/// and may only open IP sockets with explicit network access.
 /// The parent can pass a single already-connected window socket.
 #[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +144,7 @@ pub enum PrivateSockets {
     Online,
     Offline,
     PairsOnly,
+    IpOnly,
 }
 
 #[cfg(all(
@@ -314,7 +316,28 @@ fn private_filter(arch: SeccompArch, sockets: PrivateSockets) -> Vec<SockFilter>
             ));
         }
     }
-    if sockets != PrivateSockets::Online {
+    if sockets == PrivateSockets::IpOnly {
+        // Allow app-initiated IPv4 and IPv6 sockets. Restrict socketpair to
+        // internal Unix pairs. This also excludes abstract Unix connections,
+        // which are not covered by the private filesystem or Landlock.
+        let deny = bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENETUNREACH_VAL);
+        let allow = bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+        let eq = BPF_JMP | BPF_JEQ | BPF_K;
+        rules.extend([
+            bpf_jump(eq, libc::SYS_listen as u32, 0, 1),
+            deny,
+            bpf_jump(eq, libc::SYS_socket as u32, 0, 5),
+            bpf_stmt(BPF_LD | BPF_W | BPF_ABS, 16),
+            bpf_jump(eq, libc::AF_INET as u32, 2, 0),
+            bpf_jump(eq, libc::AF_INET6 as u32, 1, 0),
+            deny,
+            allow,
+            bpf_jump(eq, libc::SYS_socketpair as u32, 0, 3),
+            bpf_stmt(BPF_LD | BPF_W | BPF_ABS, 16),
+            bpf_jump(eq, AF_UNIX_VAL, 1, 0),
+            deny,
+        ]);
+    } else if sockets != PrivateSockets::Online {
         deny_network(&mut rules, arch);
     }
     rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));

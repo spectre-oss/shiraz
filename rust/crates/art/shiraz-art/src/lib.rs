@@ -10,9 +10,11 @@ pub mod art_runner;
 mod camera;
 pub mod darwin;
 pub mod diagnostics;
+mod digitalis;
 pub mod error;
 #[cfg(target_os = "linux")]
 mod file_picker;
+mod managed_sdk;
 #[cfg(target_os = "linux")]
 mod media_channel;
 #[cfg(target_os = "linux")]
@@ -21,6 +23,7 @@ pub mod native_payload;
 #[cfg(target_os = "linux")]
 mod private_files;
 pub mod profile;
+mod proxy;
 pub mod session_locks;
 mod split_apks;
 pub mod warm_pool;

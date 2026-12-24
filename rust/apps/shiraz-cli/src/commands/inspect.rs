@@ -82,8 +82,8 @@ pub fn cmd_inspect(args: InspectArgs) -> CliResult<i32> {
         output["sdk"] = serde_json::json!({
             "selected": sdk.level(),
             "min_sdk_satisfied": sdk.supports(minimum),
-            "managed_framework": shiraz_types::android::ART_FRAMEWORK_API,
-            "managed_min_sdk_satisfied": shiraz_types::android::supports_min_sdk(minimum, shiraz_types::android::ART_FRAMEWORK_API)
+            "managed_framework": sdk.level(),
+            "managed_min_sdk_satisfied": sdk.supports(minimum)
         });
         println!("{}", serde_json::to_string_pretty(&output)?);
     } else {

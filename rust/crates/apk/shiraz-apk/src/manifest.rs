@@ -242,7 +242,15 @@ pub struct InstrumentationDecl {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profiling {
+    pub enabled: Option<String>,
+    pub shell: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSpecificInfo {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profileable: Vec<Profiling>,
     #[serde(rename = "backupAgent")]
     pub backup_agent: Option<String>,
     #[serde(rename = "manageSpaceActivity")]
@@ -1350,6 +1358,13 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
             false,
         )?;
         Some(AppSpecificInfo {
+            profileable: app_node
+                .children_named("profileable")
+                .map(|node| Profiling {
+                    enabled: node.android_attr_str("enabled").map(str::to_owned),
+                    shell: node.android_attr_str("shell").map(str::to_owned),
+                })
+                .collect(),
             backup_agent: qualify_name(&package, app_node.android_attr_str("backupAgent")),
             manage_space_activity: qualify_name(
                 &package,

@@ -166,13 +166,31 @@ impl PrivateFiles {
         source
     }
 
-    pub fn wrap(&self, command: &mut Vec<String>, pass: &[std::os::fd::RawFd]) {
+    pub fn wrap(
+        &self,
+        command: &mut Vec<String>,
+        pass: &[std::os::fd::RawFd],
+        network: bool,
+        digitalis_system: Option<&Path>,
+    ) {
         // Old helpers reject the extra argument instead of silently falling
         // back to a broad filesystem policy.
         let root = self.directory.path().join("root").display().to_string();
         let args = ["--private-root".into(), root]
             .into_iter()
-            .chain(self.isolated.then(|| "--socket-pairs-only".to_owned()))
+            .chain(self.isolated.then(|| {
+                if network {
+                    "--isolated-network"
+                } else {
+                    "--socket-pairs-only"
+                }
+                .to_owned()
+            }))
+            .chain(
+                digitalis_system
+                    .into_iter()
+                    .flat_map(|system| ["--digitalis-system".into(), system.display().to_string()]),
+            )
             .chain(pass.iter().map(|fd| format!("--pass-fd={fd}")));
         command.splice(2..2, args);
     }
@@ -463,6 +481,8 @@ fn retain_runtime_env(env: &mut Env) {
                 | "SHIRAZ_DATA_ROOT"
                 | "SHIRAZ_PICK_FILE"
                 | "SHIRAZ_HOME"
+                | "SHIRAZ_DIGITALIS_LIBRARY"
+                | "SHIRAZ_DIGITALIS_GUEST_SYSTEM"
                 | "SHIRAZ_STANDALONE_EXE"
                 | "SHIRAZ_PRESENT_SAMPLES"
         ) || name.ends_with("_KEY")
@@ -479,6 +499,7 @@ fn retain_runtime_env(env: &mut Env) {
                     | "ANDROID_DATA"
                     | "BOOTCLASSPATH"
                     | "BIONIC_LD_LIBRARY_PATH"
+                    | "BERBERIS_GUEST_LD_LIBRARY_PATH"
                     | "LD_LIBRARY_PATH"
                     | "LD_PRELOAD"
                     | "LANG"

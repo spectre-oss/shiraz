@@ -4,10 +4,6 @@
 /// Android 12L (S_V2). Used by Rust package resources and native services.
 pub const API_LEVEL: u16 = 32;
 
-/// The separate managed framework currently returns 28 from Build.VERSION.SDK_INT.
-/// Installing a package does not imply the managed runtime can launch it.
-pub const ART_FRAMEWORK_API: u16 = 28;
-
 /// Android 12 made component exports and PendingIntent mutability explicit.
 /// Android defaults targetSdkVersion to minSdkVersion, then to API 1.
 /// Unknown preview targets must not silently get legacy permissions.
@@ -37,6 +33,19 @@ impl SdkLevel {
 
     pub const fn level(self) -> u16 {
         self.0
+    }
+
+    /// Android 12 and Android 12L both use "12" as Build.VERSION.RELEASE.
+    pub const fn release(self) -> &'static str {
+        match self.0 {
+            27 => "8.1.0",
+            28 => "9",
+            29 => "10",
+            30 => "11",
+            31 | 32 => "12",
+            33 => "13",
+            _ => unreachable!(),
+        }
     }
 
     /// Select a native host profile without changing Android's targetSdkVersion.
@@ -116,7 +125,14 @@ mod tests {
         for minimum in ["33", "S", "+32", " 32", "32.0", "65536", "4294967296"] {
             assert!(!supports_min_sdk(Some(minimum), API_LEVEL));
         }
-        assert!(supports_min_sdk(Some("28"), ART_FRAMEWORK_API));
-        assert!(!supports_min_sdk(Some("32"), ART_FRAMEWORK_API));
+        for (index, release) in ["8.1.0", "9", "10", "11", "12", "12", "13"]
+            .iter()
+            .enumerate()
+        {
+            let sdk = SdkLevel::try_from(index as u16 + 27).unwrap();
+            assert_eq!(sdk.release(), *release);
+            assert!(sdk.supports(Some(&sdk.to_string())));
+            assert!(!sdk.supports(Some(&(sdk.level() + 1).to_string())));
+        }
     }
 }
