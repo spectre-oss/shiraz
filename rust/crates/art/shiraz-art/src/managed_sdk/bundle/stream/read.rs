@@ -21,7 +21,7 @@ fn expect(parser: SmaliRegister, open: Option<&str>) -> [SmaliOp; 5] {
             value: 0,
         }),
         match open {
-            Some(name) => text(v(9), name),
+            Some(name) => literal(v(9), name),
             None => Op(Const4 {
                 dest: v(9),
                 value: 0,
@@ -42,7 +42,7 @@ fn attribute(dest: SmaliRegister, name: &str) -> [SmaliOp; 4] {
             dest: v(7),
             value: 0,
         }),
-        text(v(8), name),
+        literal(v(8), name),
         virtual_call(
             PARSER,
             "getAttributeValue",
@@ -156,7 +156,7 @@ pub(super) fn map() -> SmaliMethod {
     ops.extend([
         static_call(PERSISTABLE, "shirazReadXmlValue", READ_VALUE, &[p(0), p(1)]),
         Op(MoveResultObject { dest: v(3) }),
-        interface(
+        interface_call(
             MAP,
             "put",
             "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
@@ -175,7 +175,7 @@ pub(super) fn map() -> SmaliMethod {
 
 fn branch(tag: &str, target: &str) -> [SmaliOp; 4] {
     [
-        text(v(1), tag),
+        literal(v(1), tag),
         virtual_call(STRING, "equals", "(Ljava/lang/Object;)Z", &[v(1), v(0)]),
         Op(MoveResult { dest: v(1) }),
         Op(IfNez {

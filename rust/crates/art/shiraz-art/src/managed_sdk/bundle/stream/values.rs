@@ -36,7 +36,7 @@ pub(super) fn tag() -> SmaliMethod {
             reg: p(0),
             offset: label("present"),
         }),
-        text(v(0), "null"),
+        literal(v(0), "null"),
         Op(ReturnObject { src: v(0) }),
         Label(label("present")),
     ];
@@ -52,7 +52,7 @@ pub(super) fn tag() -> SmaliMethod {
                 reg: v(0),
                 offset: next.clone(),
             }),
-            text(v(0), name),
+            literal(v(0), name),
             Op(ReturnObject { src: v(0) }),
             Label(next),
         ]);
@@ -94,7 +94,7 @@ pub(super) fn parse() -> SmaliMethod {
         if boxed == BOOLEAN {
             for value in ["true", "false"] {
                 ops.extend([
-                    text(v(0), value),
+                    literal(v(0), value),
                     virtual_call(
                         STRING,
                         "equalsIgnoreCase",

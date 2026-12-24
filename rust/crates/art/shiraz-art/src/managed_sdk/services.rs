@@ -9,6 +9,8 @@ use smali::types::{
     SmaliOp::{self, Op},
 };
 
+pub(super) mod queries;
+
 pub(super) const REGISTRY: &str = "Landroid/os/ServiceManager;";
 pub(super) const HOST: &str = "Lshiraz/runtime/ActivityRunner$HostContext;";
 pub(super) const CONTEXT: &str = "Landroid/content/Context;";

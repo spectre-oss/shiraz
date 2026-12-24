@@ -179,6 +179,21 @@ resource qualifiers, package checks, managed build values and native
 properties. Device services and inherited framework APIs have partial
 coverage. See [the app checks](tested.md#rust-cli-on-linux-x86-64).
 
+The SDK overlay uses the selected platform's public permission names
+and protection levels for `PackageManager.getPermissionInfo`. It also
+looks up permissions declared by packages visible to the caller. A
+metadata query never grants a permission. The desktop has no Instant
+Apps, updatable Android system modules or vibration hardware.
+
+The app sees one rectangular SDR display. Its presentation deadline
+is one frame at the current refresh rate. Mode and HDR parcels describe
+that display model. Unsupported modes and HDR data are rejected. The
+configuration tracks color mode independently from night mode and the
+API 31 font weight adjustment. Dialogs use the window decor for added
+views, key shortcuts and menu callbacks. Popup presentation still depends
+on the window backend. Link detection uses domain syntax and phone number
+patterns and does not replicate a historical top-level domain list.
+
 The Rust SDK overlay extends the in-process Parcel format. It preserves
 the distinction between a null Bundle and an empty Bundle, supports
 geometry and collection round trips and checks sizes before allocating.
@@ -199,7 +214,9 @@ tests from the repository root.
 The execution test generates its own small DEX and starts ART on SDK 27,
 32 and 33. It exercises Bundle copies, nested persistable values, malformed
 Parcel tags, character and sparse arrays, content URI IDs, layered drawable
-callbacks, relative padding and HandlerThread shutdown. The worker test
+callbacks, relative padding and HandlerThread shutdown. It checks display
+mode parcels, configuration updates, script-sensitive locale matching,
+link filters, permission metadata and versioned device queries. The worker test
 checks a short deadline and a callback that resumes waiting after the
 first interrupt. On 32 and 33 the test also checks Parcelable creators,
 geometry, XML streams, audio spatialization flags and parcel transport.

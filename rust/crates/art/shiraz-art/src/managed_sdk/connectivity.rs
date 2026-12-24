@@ -10,9 +10,34 @@ use smali::types::{
 };
 
 pub(super) const MANAGER: &str = "Landroid/net/ConnectivityManager;";
+pub(super) const WIFI: &str = "Landroid/net/wifi/WifiInfo;";
 const PROXY: &str = "Landroid/net/Proxy;";
 const DEFAULT: &str = "()Landroid/net/ProxyInfo;";
 const PROPERTIES: &str = "(Landroid/net/Network;)Landroid/net/LinkProperties;";
+
+/// Generated code can refer to the erased TransportInfo return type. Reuse
+/// WifiInfo's copy and identifier redaction rather than duplicating them.
+pub(super) fn wifi(class: &mut SmaliClass) {
+    let mut bridge = implementation(
+        "makeCopy",
+        "(J)Landroid/net/TransportInfo;",
+        1,
+        vec![
+            virtual_call(
+                WIFI,
+                "makeCopy",
+                "(J)Landroid/net/wifi/WifiInfo;",
+                &[p(0), p(1), p(2)],
+            ),
+            Op(MoveResultObject { dest: v(0) }),
+            Op(ReturnObject { src: v(0) }),
+        ],
+    );
+    bridge
+        .modifiers
+        .extend([Modifier::Bridge, Modifier::Synthetic]);
+    class.methods.push(bridge);
+}
 
 pub(super) fn extend(class: &mut SmaliClass) -> Result<()> {
     replace(

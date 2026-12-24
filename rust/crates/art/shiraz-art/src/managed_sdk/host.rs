@@ -34,24 +34,6 @@ pub(super) fn battery(class: &mut SmaliClass) -> Result<()> {
     )
 }
 
-pub(super) fn display(class: &mut SmaliClass) {
-    // All pixels of the rectangular SDL surface are usable.
-    if !class.methods.iter().any(|m| m.name == "getCutout") {
-        class.methods.push(implementation(
-            "getCutout",
-            "()Landroid/view/DisplayCutout;",
-            1,
-            vec![
-                Op(Const4 {
-                    dest: v(0),
-                    value: 0,
-                }),
-                Op(ReturnObject { src: v(0) }),
-            ],
-        ));
-    }
-}
-
 pub(super) fn gesture_thresholds(class: &mut SmaliClass, sdk: shiraz_types::android::SdkLevel) {
     use super::{VIEW_CONFIG, dex::call};
     use smali::{smali_ops::p, types::Modifier};

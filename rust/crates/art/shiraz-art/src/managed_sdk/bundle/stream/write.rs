@@ -9,7 +9,7 @@ const ITER: &str = "Ljava/util/Iterator;";
 
 // v7 is always a null namespace. v8 holds the attribute name.
 fn element(writer: SmaliRegister, open: bool, tag: SmaliRegister) -> SmaliOp {
-    interface(
+    interface_call(
         WRITER,
         if open { "startTag" } else { "endTag" },
         "(Ljava/lang/String;Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;",
@@ -19,8 +19,8 @@ fn element(writer: SmaliRegister, open: bool, tag: SmaliRegister) -> SmaliOp {
 
 fn attribute(name: &str, value: SmaliRegister) -> [SmaliOp; 2] {
     [
-        text(v(8), name),
-        interface(
+        literal(v(8), name),
+        interface_call(
             WRITER,
             "attribute",
             "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;",
@@ -40,8 +40,8 @@ pub(super) fn stream() -> SmaliMethod {
             &[],
         ),
         Op(MoveResultObject { dest: v(3) }),
-        text(v(4), "UTF-8"),
-        interface(
+        literal(v(4), "UTF-8"),
+        interface_call(
             WRITER,
             "setOutput",
             "(Ljava/io/OutputStream;Ljava/lang/String;)V",
@@ -51,7 +51,7 @@ pub(super) fn stream() -> SmaliMethod {
             dest: v(7),
             value: 0,
         }),
-        text(v(4), "bundle"),
+        literal(v(4), "bundle"),
         element(v(3), true, v(4)),
         static_call(
             PERSISTABLE,
@@ -60,7 +60,7 @@ pub(super) fn stream() -> SmaliMethod {
             &[v(3), p(0), v(0), v(1)],
         ),
         element(v(3), false, v(4)),
-        interface(WRITER, "flush", "()V", &[v(3)]),
+        interface_call(WRITER, "flush", "()V", &[v(3)]),
         Op(ReturnVoid),
     ]);
     implementation("writeToStream", output::INIT, 8, ops)
@@ -83,7 +83,7 @@ pub(super) fn map() -> SmaliMethod {
         }),
         virtual_call(BASE, "keySet", "()Ljava/util/Set;", &[p(1)]),
         Op(MoveResultObject { dest: v(0) }),
-        interface(
+        interface_call(
             "Ljava/util/Set;",
             "iterator",
             "()Ljava/util/Iterator;",
@@ -91,7 +91,7 @@ pub(super) fn map() -> SmaliMethod {
         ),
         Op(MoveResultObject { dest: v(0) }),
         Label(label("next")),
-        interface(ITER, "hasNext", "()Z", &[v(0)]),
+        interface_call(ITER, "hasNext", "()Z", &[v(0)]),
         Op(MoveResult { dest: v(1) }),
         Op(IfEqz {
             reg: v(1),
@@ -102,7 +102,7 @@ pub(super) fn map() -> SmaliMethod {
             value: 1,
         }),
         static_call(PERSISTABLE, "shirazXmlSpend", SPEND, &[p(2), v(1)]),
-        interface(ITER, "next", "()Ljava/lang/Object;", &[v(0)]),
+        interface_call(ITER, "next", "()Ljava/lang/Object;", &[v(0)]),
         Op(MoveResultObject { dest: v(1) }),
         Op(CheckCast {
             dest: v(1),
@@ -171,7 +171,7 @@ pub(super) fn map() -> SmaliMethod {
             dest: v(2),
             class: STRING.into(),
         }),
-        interface(
+        interface_call(
             WRITER,
             "text",
             "(Ljava/lang/String;)Lorg/xmlpull/v1/XmlSerializer;",
@@ -236,7 +236,7 @@ pub(super) fn array() -> SmaliMethod {
     ];
     ops.extend(attribute("num", v(1)));
     ops.extend([
-        text(v(1), "item"),
+        literal(v(1), "item"),
         Op(Const4 {
             dest: v(2),
             value: 0,

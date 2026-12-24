@@ -63,10 +63,32 @@ fn profiles_are_separate_and_keep_the_shared_framework_immutable() {
                 .iter()
                 .any(|op| matches!(op, Op(DexOp::Const16 { value, .. }) if *value == level as i16))
         );
-        assert_eq!(get(CONFIG).is_some(), level >= 31);
+        let config = get(CONFIG).unwrap();
+        assert!(config.fields.iter().any(|f| f.name == "colorMode"));
+        assert_eq!(
+            config
+                .fields
+                .iter()
+                .any(|f| f.name == "fontWeightAdjustment"),
+            level >= 31
+        );
+        assert_eq!(
+            config.methods.iter().any(|m| m.name == "isNightModeActive"),
+            level >= 30
+        );
         assert_eq!(get(VIEW).is_some(), level >= 30);
         assert_eq!(get(resources::ID).is_some(), level >= 32);
-        assert_eq!(get(back::DIALOG).is_some(), level >= 33);
+        let dialog = get(back::DIALOG).unwrap();
+        for (method, since) in [
+            ("addContentView", 27),
+            ("requireViewById", 28),
+            ("getOnBackInvokedDispatcher", 33),
+        ] {
+            assert_eq!(
+                dialog.methods.iter().any(|m| m.name == method),
+                level >= since
+            );
+        }
         assert!(get(network_check::CAPS).is_none());
         assert_eq!(
             get(services::PACKAGES)

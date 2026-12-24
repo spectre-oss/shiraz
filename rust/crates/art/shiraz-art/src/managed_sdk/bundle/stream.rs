@@ -46,42 +46,6 @@ fn helper(name: &str, descriptor: &str, locals: u32, ops: Vec<SmaliOp>) -> Smali
     m
 }
 
-fn text(dest: SmaliRegister, value: &str) -> SmaliOp {
-    Op(ConstString {
-        dest,
-        value: value.into(),
-    })
-}
-
-fn static_call(owner: &str, name: &str, sig: &str, args: &[SmaliRegister]) -> SmaliOp {
-    Op(InvokeStatic {
-        registers: args.to_vec(),
-        method: call(owner, name, sig),
-    })
-}
-
-fn interface(owner: &str, name: &str, sig: &str, args: &[SmaliRegister]) -> SmaliOp {
-    Op(InvokeInterface {
-        registers: args.to_vec(),
-        method: call(owner, name, sig),
-    })
-}
-
-fn construct(dest: SmaliRegister, owner: &str, sig: &str, args: &[SmaliRegister]) -> [SmaliOp; 2] {
-    let mut registers = vec![dest.clone()];
-    registers.extend_from_slice(args);
-    [
-        Op(NewInstance {
-            dest,
-            class: owner.into(),
-        }),
-        Op(InvokeDirect {
-            registers,
-            method: call(owner, "<init>", sig),
-        }),
-    ]
-}
-
 // Start with a single mutable allowance in v0. Every key and array item
 // draws from it, even when keys repeat or a nested bundle is empty.
 fn allowance() -> [SmaliOp; 5] {

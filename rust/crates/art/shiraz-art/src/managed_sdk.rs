@@ -13,6 +13,8 @@ mod connectivity;
 mod cursor;
 mod desktop;
 mod dex;
+mod dialog;
+mod display;
 mod host;
 mod icons;
 mod icu;
@@ -21,6 +23,8 @@ mod layers;
 mod looper;
 mod network_check;
 mod parcel;
+mod patterns;
+mod properties;
 mod resources;
 mod services;
 mod shutdown;
@@ -28,6 +32,7 @@ mod shutdown;
 mod tests;
 mod text;
 mod uri;
+mod vibrator;
 mod worker;
 mod xml;
 
@@ -121,9 +126,19 @@ fn build(
 ) -> Result<Vec<u8>> {
     let mut wanted = vec![
         VERSION,
+        CONFIG,
+        configuration::locales::LIST,
+        properties::ENVIRONMENT,
+        patterns::PATTERNS,
+        patterns::LINKIFY,
         BATTERY,
+        vibrator::VIBRATOR,
         DEBUG,
         WINDOW,
+        back::DIALOG,
+        DISPLAY,
+        display::MODE,
+        display::HDR,
         looper::LOOPER,
         worker::WORKER,
         ca_store::PROVIDER,
@@ -136,6 +151,7 @@ fn build(
         layers::LAYER,
         resources::RESOURCES,
         services::REGISTRY,
+        services::queries::PERMISSION,
         connectivity::MANAGER,
         services::PACKAGES,
         configuration::WRAPPER,
@@ -155,19 +171,19 @@ fn build(
         wanted.push(text::TEXT);
     }
     if sdk.level() >= 29 {
-        wanted.extend([DISPLAY, application::INFO, application::PACKAGES]);
+        wanted.extend([application::INFO, application::PACKAGES]);
     }
     if sdk.level() >= 30 {
         wanted.push(VIEW);
     }
     if sdk.level() >= 31 {
-        wanted.push(CONFIG);
+        wanted.extend([properties::BUILD, connectivity::WIFI]);
     }
     if sdk.level() >= 32 {
         wanted.extend([resources::ID, resources::ATTR]);
     }
     if sdk.level() >= 33 {
-        wanted.extend([back::ACTIVITY, back::DIALOG]);
+        wanted.push(back::ACTIVITY);
     }
     if check_origin.is_some() {
         wanted.push(network_check::CAPS);
@@ -195,9 +211,11 @@ fn build(
             name if parcel::geometry::CLASSES.contains(&name) => parcel::geometry::extend(class)?,
             layers::DRAWABLE | layers::LAYER => layers::extend(class, name)?,
             resources::RESOURCES => resources::text(class)?,
-            DISPLAY => host::display(class),
+            DISPLAY => display::surface(class, sdk),
+            display::MODE | display::HDR => display::value(class, name, sdk)?,
             VIEW_CONFIG => host::gesture_thresholds(class, sdk),
             BATTERY => host::battery(class)?,
+            vibrator::VIBRATOR => vibrator::extend(class, sdk),
             network_check::CAPS => network_check::capabilities(class)?,
             looper::LOOPER => {
                 if let Some(origin) = check_origin {
@@ -210,7 +228,13 @@ fn build(
             resources::ID | resources::ATTR => resources::extend(class),
             xml::READER => xml::extend(class)?,
             services::REGISTRY => services::registry(class)?,
+            services::queries::PERMISSION => services::queries::metadata(class, sdk),
             connectivity::MANAGER => connectivity::extend(class)?,
+            connectivity::WIFI => connectivity::wifi(class),
+            properties::BUILD => properties::build(class),
+            properties::ENVIRONMENT => properties::storage(class, sdk),
+            patterns::PATTERNS => patterns::extend(class)?,
+            patterns::LINKIFY => patterns::linkify(class)?,
             uri::BUILDER => uri::extend(class)?,
             uri::CONTENT => uri::content(class, sdk)?,
             audio::ATTR | audio::CREATOR | audio::BUILDER | audio::SPATIALIZER => {
@@ -219,6 +243,7 @@ fn build(
             text::TEXT => text::extend(class)?,
             services::PACKAGES => {
                 services::packages(class, gles_only)?;
+                services::queries::extend(class, sdk);
                 icons::extend(class);
             }
             configuration::WRAPPER => configuration::theme(class)?,
@@ -228,8 +253,15 @@ fn build(
             desktop::ORIENTATION => desktop::orientation(class)?,
             desktop::SERVICES => desktop::services(class)?,
             cursor::MATRIX | cursor::SQLITE => cursor::extend(class),
-            CONFIG => configuration::extend(class)?,
-            back::ACTIVITY | back::DIALOG => back::owner(class, name)?,
+            CONFIG => configuration::extend(class, sdk)?,
+            configuration::locales::LIST => configuration::locales::extend(class, sdk),
+            back::ACTIVITY => back::owner(class, name)?,
+            back::DIALOG => {
+                dialog::extend(class, sdk)?;
+                if sdk.level() >= 33 {
+                    back::owner(class, name)?;
+                }
+            }
             VIEW => {
                 insets::view(class)?;
                 if sdk.level() >= 33 {
@@ -253,6 +285,8 @@ fn build(
         classes.push(bundle::stream::output());
     }
     classes.push(parcel::strings::creator());
+    classes.extend(display::creators());
+    classes.extend(patterns::classes());
     classes.extend([worker::exit_type(), shutdown::task(), ca_store::store()]);
     build_dex_file_bytes(&classes).map_err(dex_error)
 }

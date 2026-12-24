@@ -13,6 +13,13 @@ pub fn write(root: &Path) {
             "static profileApi()I static <clinit>()V",
         ),
         ("android/os/BatteryManager", "isCharging()Z"),
+        ("android/os/Build", ""),
+        ("android/os/Environment", ""),
+        ("android/os/LocaleList", ""),
+        ("android/content/pm/PermissionInfo", ""),
+        ("android/net/wifi/WifiInfo", ""),
+        ("android/util/Patterns", "static <clinit>()V"),
+        ("android/text/util/Linkify", "static <clinit>()V"),
         ("android/os/Bundle", ""),
         ("android/os/BaseBundle", ""),
         (
@@ -124,7 +131,10 @@ pub fn write(root: &Path) {
             "android/net/NetworkCapabilities",
             "static shirazHost(I)Landroid/net/NetworkCapabilities;",
         ),
-        ("android/app/Dialog", "onKeyUp(ILandroid/view/KeyEvent;)Z"),
+        (
+            "android/app/Dialog",
+            "onKeyUp(ILandroid/view/KeyEvent;)Z onCreatePanelMenu(ILandroid/view/Menu;)Z onPreparePanel(ILandroid/view/View;Landroid/view/Menu;)Z onMenuItemSelected(ILandroid/view/MenuItem;)Z onPanelClosed(ILandroid/view/Menu;)V",
+        ),
         ("android/app/Activity", "onKeyUp(ILandroid/view/KeyEvent;)Z"),
         (
             "android/content/res/Resources",
@@ -160,6 +170,9 @@ pub fn write(root: &Path) {
         ),
         ("android/view/ViewConfiguration", ""),
         ("android/view/Display", ""),
+        ("android/os/Vibrator", ""),
+        ("android/view/Display$Mode", ""),
+        ("android/view/Display$HdrCapabilities", ""),
         (
             "android/view/View",
             "getWindowInsetsController()Landroid/view/WindowInsetsController; findOnBackInvokedDispatcher()Landroid/window/OnBackInvokedDispatcher;",
@@ -173,7 +186,7 @@ pub fn write(root: &Path) {
             concat!(
                 "<init>()V setTo(Landroid/content/res/Configuration;)V ",
                 "writeToParcel(Landroid/os/Parcel;I)V readFromParcel(Landroid/os/Parcel;)V ",
-                "equals(Ljava/lang/Object;)Z updateFrom(Landroid/content/res/Configuration;)I"
+                "equals(Ljava/lang/Object;)Z hashCode()I updateFrom(Landroid/content/res/Configuration;)I"
             ),
         ),
     ] {

@@ -24,7 +24,10 @@ splits. Instagram used the mdpi split. OsmAnd used ARM64 and mdpi splits.
 Delta Chat selected its native x86-64 libraries. The older X builds
 10.48.0-release.0 and 11.0.0-release.0 accepted SDK 27 and stayed on Loading.
 
-X, Instagram and TikTok had explicit Internet access. The guest HTTPS
+X, Instagram and TikTok had explicit Internet access. With
+`--allow-network` alone on SDK 32, all three opened outbound connections
+and exited cleanly. TikTok reported a successful resource update. Enabling
+`--network-check` separately gave the same three screens. The guest HTTPS
 check returned 200 from `www.instagram.com` and `www.tiktok.com` and 403
 from `x.com`. X still showed Retry with a validated network. Instagram's
 Refresh returned to the same error. These public responses do not establish
@@ -77,6 +80,14 @@ geometry round trips, malformed data and, where available, Android XML
 input, stream round trips and size limits. Resolving a signature does not
 establish complete behavior. Full inherited Android API coverage remains
 an open target.
+
+Another test APK exercised SDK 27 through 33 individually. It checked
+configuration copying and merging, locale matching, link filters, storage
+queries, package metadata, dialog content and callbacks, display timing
+and parcel validation, vibration queries and the API 31 Wi-Fi copy bridge.
+It looked up all 184 public permission names on SDK 32, verified the
+metadata for an app-defined permission and confirmed that camera access
+did not change.
 
 ## Established app targets
 

@@ -84,7 +84,7 @@ pub(super) fn decode() -> SmaliMethod {
         Op(MoveResultObject { dest: v(0) }),
         virtual_call(OBJECT, "toString", "()Ljava/lang/String;", &[v(0)]),
         Op(MoveResultObject { dest: v(0) }),
-        text(v(1), "<!"),
+        literal(v(1), "<!"),
         virtual_call(STRING, "indexOf", "(Ljava/lang/String;)I", &[v(0), v(1)]),
         Op(MoveResult { dest: v(1) }),
         Op(IfGez {
