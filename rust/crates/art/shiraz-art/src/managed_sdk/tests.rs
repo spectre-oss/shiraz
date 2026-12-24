@@ -40,7 +40,8 @@ fn profiles_are_separate_and_keep_the_shared_framework_immutable() {
                 VERSION,
                 CONFIG,
                 VIEW,
-                resources::ID,
+                "Landroid/R$id;",
+                "Landroid/R$attr;",
                 back::DIALOG,
                 graphics::BITMAP,
                 web::VIEW,
@@ -83,8 +84,33 @@ fn profiles_are_separate_and_keep_the_shared_framework_immutable() {
             level >= 30
         );
         assert_eq!(get(VIEW).is_some(), level >= 30);
-        assert_eq!(get(resources::ID).is_some(), level >= 32);
-        assert_eq!(get(assets::RESOLVER).is_some(), level >= 29);
+        for (owner, field, since) in [
+            ("Landroid/R$id;", "accessibilityActionDragStart", 32),
+            ("Landroid/R$attr;", "shouldUseDefaultUnfoldTransition", 32),
+            ("Landroid/R$attr;", "windowSplashScreenAnimatedIcon", 31),
+            ("Landroid/R$attr;", "textColor", 27),
+        ] {
+            let resource = get(owner).unwrap();
+            assert_eq!(
+                resource.fields.iter().any(|f| f.name == field),
+                level >= since,
+                "{field} on API {level}"
+            );
+        }
+        let resolver = get(assets::RESOLVER).unwrap();
+        assert!(
+            resolver
+                .fields
+                .iter()
+                .any(|f| f.name == "EXTRA_HONORED_ARGS")
+        );
+        for alias in ["openFile", "openAssetFile", "openTypedAssetFile"] {
+            assert_eq!(
+                resolver.methods.iter().any(|method| method.name == alias),
+                level >= 29,
+                "{alias} on API {level}"
+            );
+        }
         assert!(
             get(assets::ASSET)
                 .unwrap()

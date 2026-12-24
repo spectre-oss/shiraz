@@ -178,6 +178,10 @@ pub(super) fn int_constants(class: &mut SmaliClass, constants: &[(&str, i32)]) {
     }
 }
 
+pub(super) fn long_constant(class: &mut SmaliClass, name: &str, value: i64) {
+    constant(class, name, "J", format!("{value}L"));
+}
+
 pub(super) fn string_constant(class: &mut SmaliClass, name: &str, value: &str) {
     constant(class, name, "Ljava/lang/String;", format!("{value:?}"));
 }

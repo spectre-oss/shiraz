@@ -176,8 +176,6 @@ pub fn write(root: &Path) {
             "android/os/HandlerThread",
             "run()V static shirazShutdown(J)V",
         ),
-        ("android/R$attr", ""),
-        ("android/R$id", ""),
         ("android/database/MatrixCursor", ""),
         ("android/database/sqlite/SQLiteCursor", ""),
         ("shiraz/runtime/OrientationRequest", "request(III)V"),

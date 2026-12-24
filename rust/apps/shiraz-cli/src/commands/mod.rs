@@ -12,6 +12,7 @@ pub mod pkg;
 pub mod play_services;
 pub mod resources;
 pub mod run;
+pub mod sdk_resources;
 pub mod store;
 
 use std::collections::BTreeMap;
@@ -159,6 +160,11 @@ pub enum Commands {
     Inspect(inspect::InspectArgs),
     Plan(inspect::PlanArgs),
     Run(run::RunArgs),
+    #[command(
+        name = "sdk-resources",
+        about = "Install local Android platform resources for an SDK profile"
+    )]
+    SdkResources(sdk_resources::SdkResources),
     Icon(inspect::IconArgs),
     Label(inspect::LabelArgs),
     Metadata(inspect::MetadataArgs),
@@ -300,6 +306,7 @@ fn dispatch_command(cmd: Commands) -> CliResult<i32> {
         Commands::VerifySignature(args) => package::cmd_verify_signature(args),
         Commands::RegisterPackage(args) => package::cmd_register_package(args),
         Commands::Run(args) => run::cmd_run(args),
+        Commands::SdkResources(args) => sdk_resources::install(args),
         Commands::RunSession(args) => run::cmd_run_session(args),
         Commands::ServeSession(args) => run::cmd_serve_session(args),
         Commands::AppWorker(args) => run::cmd_app_worker(args),

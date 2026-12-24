@@ -168,6 +168,50 @@ the hard limit. Native runs keep the 32 GiB default. An explicit
 `SHIRAZ_SANDBOX_MEMORY_MB` still applies. These limits describe virtual
 memory reservations. Physical usage depends on the app.
 
+### Platform resources
+
+The Rust CLI exposes the public `android.R` classes and numeric constants
+for the selected level from 27 through 33. Looking up the values behind
+those IDs requires a matching table. By default the runtime ships a small
+resource package. That package lacks some resources and some newer IDs
+can refer to older private entries.
+
+To install a platform table, use a trusted Android SDK from the local
+machine and the same Shiraz installation that will run the app. For
+example, with three SDK platforms installed, run the following in Bash.
+
+```sh
+for level in 27 32 33; do
+  "$cli" sdk-resources "$ANDROID_HOME/platforms/android-$level/android.jar" \
+      --use-sdk "$level"
+done
+```
+
+The CLI checks the platform manifest and resource table, then writes
+only the manifest, `resources.arsc` and compiled `res/` files into
+`build/framework-res/sdk-LEVEL.apk` under the Shiraz root. An import
+failure preserves the prior package. The SDK jar stays outside the guest
+class path. Restart any warm pool and relaunch the app after an import.
+Each launch uses the exact level if installed and otherwise falls back
+to `build/framework-res/framework-res.apk`. Removing a level's local
+package restores the bundled behavior. Keep the platform packages local
+and follow the Android SDK license. Support for individual resource
+formats and theme attributes still depends on the runtime.
+
+The generator in `rust/crates/art/shiraz-art/examples/sdk_resources.rs`
+documents how to regenerate the identifier catalog from public SDK data.
+From `rust/`, run `cargo test --locked -p shiraz-art --lib sdk_resources
+-- --include-ignored` with all seven platforms under `ANDROID_HOME` to
+exercise the importer against real SDK files.
+
+The Rust SDK also supplies versioned public `int`, `long` and `String`
+constants for selected framework classes, including `Intent`,
+`PackageManager` and `Build.VERSION_CODES`. Existing framework fields and
+class initializers take precedence. The adjacent `examples/sdk_constants.rs`
+generator compares the trusted Shiraz framework with the seven platform
+jars. These constants work independently of the resource import. An
+action name or feature constant does not imply support for its service.
+
 ### SDK and network behavior
 
 `--use-sdk` accepts 27 through 33 and defaults to 32. The Rust launcher

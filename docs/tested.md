@@ -81,6 +81,21 @@ input, stream round trips and size limits. Resolving a signature does not
 establish complete behavior. Full inherited Android API coverage remains
 an open target.
 
+With the optional [platform resources](DEVELOPMENT.md#platform-resources)
+installed, a guest APK checked class metadata, numeric fields and
+`Resources.getResourceName` against each local Android SDK. Every public
+resource ID resolved to the expected name. The counts from SDK 27 through
+33 were 2,462, 2,487, 2,522, 2,547, 2,663, 2,667 and 2,706. The test
+also read the OK string, black color and content view ID. On the smaller
+bundled table, the same SDK 32 lookup had 1,192 absent IDs and 92 names
+that differed from the SDK. These checks cover resource identity and a
+sample of values. They do not verify every theme or layout.
+
+A second guest compared the types, modifiers and values of additional
+public framework constants with the SDK class files. It checked 953
+constants on API 27, 1,294 on API 32 and 1,357 on API 33. It also checked
+that later additions stayed absent on earlier levels.
+
 Another test APK exercised SDK 27 through 33 individually. It checked
 configuration copying and merging, locale matching, link filters, storage
 queries, package metadata, dialog content and callbacks, display timing

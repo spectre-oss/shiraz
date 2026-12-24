@@ -640,7 +640,8 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         ));
     }
 
-    let inputs = runtime_inputs(system, &opts.root, &opts.host, execution_mode)?;
+    let inputs =
+        runtime_inputs(system, &opts.root, &opts.host, execution_mode)?.for_sdk(&opts.root, sdk)?;
     let legacy_http = opts.root.join("build/shiraz-legacy-http.jar");
     let input_apk = std::fs::canonicalize(&opts.apk)?;
     #[cfg(target_os = "linux")]
@@ -1084,7 +1085,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             environ: opts.environ.clone(),
             vm: inputs.vm,
             classpath,
-            framework_resources: inputs.framework_resources,
+            framework_resources: inputs.framework_resources.clone(),
             work: work.clone(),
             data: data.clone(),
             app_lib,
@@ -1188,7 +1189,12 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         let mut ro_paths = vec![apk.to_string_lossy().into_owned()];
         #[cfg(target_os = "linux")]
         if private.is_some() {
-            ro_paths = crate::private_files::runtime_files(&opts.root, &opts.host, &apk)?;
+            ro_paths = crate::private_files::runtime_files(
+                &opts.root,
+                &opts.host,
+                &apk,
+                &inputs.framework_resources,
+            )?;
         }
         if let Some(bridge) = &digitalis {
             ro_paths.extend(bridge.read_only.iter().cloned());

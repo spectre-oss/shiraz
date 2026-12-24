@@ -12,6 +12,18 @@ return-void
 
 .method public static run(I)V
 .locals 5
+sget-object v0, Landroid/content/Intent;->EXTRA_CHOSEN_COMPONENT_INTENT_SENDER:Ljava/lang/String;
+const-string v1, "android.intent.extra.CHOSEN_COMPONENT_INTENT_SENDER"
+invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+move-result v2
+if-eqz v2, :fail
+sget-wide v0, Landroid/content/pm/PackageManager;->MAXIMUM_VERIFICATION_TIMEOUT:J
+const-wide/32 v2, 0x36ee80
+cmp-long v4, v0, v2
+if-nez v4, :fail
+sget v0, Landroid/os/Build$VERSION_CODES;->CUR_DEVELOPMENT:I
+const/16 v1, 0x2710
+if-ne v0, v1, :fail
 invoke-static {}, Lshiraz/test/PlatformChecks;->configuration()V
 invoke-static {p0}, Lshiraz/test/PlatformChecks;->display(I)V
 invoke-static {}, Lshiraz/test/PlatformChecks;->matching()V

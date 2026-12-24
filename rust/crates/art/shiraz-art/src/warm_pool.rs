@@ -157,7 +157,8 @@ pub fn build_standby_command_with_machine(
             .unwrap_or_else(|| "jit".to_owned())
     };
     let mut execution_options = art_execution_options(&execution_mode)?;
-    let inputs = runtime_inputs(os_name, root, host, &execution_mode)?;
+    let sdk = shiraz_types::android::SdkLevel::default();
+    let inputs = runtime_inputs(os_name, root, host, &execution_mode)?.for_sdk(root, sdk)?;
     let jar_list = if darwin { &DARWIN_JARS } else { &JARS };
     let boot = jar_list
         .iter()
@@ -393,7 +394,6 @@ pub fn build_standby_command_with_machine(
     command.push("-cp".to_owned());
     // A standby process owns exactly one SDK. An app requesting a
     // different SDK is launched cold by the session dispatcher.
-    let sdk = shiraz_types::android::SdkLevel::default();
     let sdk_dex = crate::managed_sdk::stage(&standby_work, sdk, &inputs.framework)?;
     env.insert(shiraz_types::android::SdkLevel::ENV.into(), sdk.to_string());
     env.insert("SHIRAZ_ANDROID_RELEASE".into(), sdk.release().to_owned());

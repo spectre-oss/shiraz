@@ -1,31 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Public android.R identifiers introduced in Android 12L, from the API 32 SDK.
+//! Resource identifiers and string lookups in the selected framework.
+pub(super) mod identifiers;
+
 use super::dex;
 use smali::types::{Modifier, SmaliClass};
-
-pub(super) const ATTR: &str = "Landroid/R$attr;";
-pub(super) const ID: &str = "Landroid/R$id;";
-
-pub(super) fn extend(class: &mut SmaliClass) {
-    let ids: &[(&str, u32)] = match class.name.as_jni_type().as_str() {
-        ATTR => &[("shouldUseDefaultUnfoldTransition", 16844364)],
-        ID => &[
-            ("accessibilityActionDragStart", 16908373),
-            ("accessibilityActionDragDrop", 16908374),
-            ("accessibilityActionDragCancel", 16908375),
-        ],
-        _ => unreachable!(),
-    };
-    for &(name, value) in ids {
-        if class.fields.iter().any(|f| f.name == name) {
-            continue;
-        }
-        let mut field = dex::field(name, "I", Modifier::Public);
-        field.modifiers.extend([Modifier::Static, Modifier::Final]);
-        field.initial_value = Some(value.to_string());
-        class.fields.push(field);
-    }
-}
 
 pub(super) const RESOURCES: &str = "Landroid/content/res/Resources;";
 

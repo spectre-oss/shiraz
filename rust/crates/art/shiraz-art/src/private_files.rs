@@ -440,8 +440,13 @@ fn desktop_sockets(env: &Env, paths: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn runtime_files(root: &Path, host: &Path, apk: &Path) -> Result<Vec<String>> {
-    let mut paths = vec![apk.display().to_string()];
+pub(crate) fn runtime_files(
+    root: &Path,
+    host: &Path,
+    apk: &Path,
+    resources: &Path,
+) -> Result<Vec<String>> {
+    let mut paths = vec![apk.display().to_string(), resources.display().to_string()];
     for dir in ["bin", "framework", "lib64"] {
         paths.push(host.join(dir).display().to_string());
     }
@@ -454,7 +459,6 @@ pub(crate) fn runtime_files(root: &Path, host: &Path, apk: &Path) -> Result<Vec<
         ".local/share/pipewire",
         ".local/share/shiraz",
         ".local/share/X11/xkb",
-        "build/framework-res/framework-res.apk",
     ] {
         paths.push(root.join(dir).display().to_string());
     }

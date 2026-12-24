@@ -11,6 +11,7 @@ mod bundle;
 mod ca_store;
 mod configuration;
 mod connectivity;
+mod constants;
 mod cursor;
 mod desktop;
 mod dex;
@@ -189,16 +190,17 @@ fn build(
     if sdk.level() >= 31 {
         wanted.extend([properties::BUILD, connectivity::WIFI]);
     }
-    if sdk.level() >= 32 {
-        wanted.extend([resources::ID, resources::ATTR]);
-    }
     if sdk.level() >= 33 {
         wanted.push(back::ACTIVITY);
     }
     if check_origin.is_some() {
         wanted.push(network_check::CAPS);
     }
-    let mut classes = select_classes(bytes, &wanted)?;
+    // Some packaging targets carry a reduced set of framework classes.
+    // Extend public fields only for classes present in this runtime.
+    let mut selected = wanted.clone();
+    constants::include(&mut selected, sdk);
+    let mut classes = select_classes(bytes, &selected)?;
     for name in wanted {
         let class = classes
             .iter_mut()
@@ -242,7 +244,6 @@ fn build(
                 worker::looper(class)?;
             }
             worker::WORKER => worker::extend(class)?,
-            resources::ID | resources::ATTR => resources::extend(class),
             xml::READER => xml::extend(class)?,
             services::REGISTRY => services::registry(class)?,
             services::queries::PERMISSION => services::queries::metadata(class, sdk),
@@ -301,9 +302,11 @@ fn build(
         classes.push(insets::controller());
         classes.push(bundle::stream::output());
     }
+    constants::extend(&mut classes, sdk);
     classes.push(parcel::strings::creator());
     classes.extend(display::creators());
     classes.extend(web::classes());
+    classes.extend(resources::identifiers::classes(sdk));
     classes.push(assets::factory());
     classes.extend(patterns::classes());
     classes.extend([worker::exit_type(), shutdown::task(), ca_store::store()]);

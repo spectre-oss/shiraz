@@ -119,6 +119,12 @@ chosen HTTPS origin before startup. A successful response establishes
 reachability to that site. Other services and account flows can still fail.
 Read the [network boundaries](SECURITY.md#linux-apk-isolation) before use.
 
+Each profile provides its own public `android.R` constants. To use the full
+platform resource table from an installed Android SDK, run
+`shiraz sdk-resources "$ANDROID_HOME/platforms/android-32/android.jar" --use-sdk 32`.
+See [SDK setup](docs/DEVELOPMENT.md#platform-resources) for other levels
+and the bundled fallback.
+
 For ARM64-only apps on x86-64 Linux, follow the
 [Rust and Digitalis setup](docs/DEVELOPMENT.md#rust-cli-with-digitalis)
 and pass `--digitalis-system` on a direct launch. See
