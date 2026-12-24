@@ -96,6 +96,17 @@ descriptor ownership. It decoded images from a pipe and a seekable
 file. Bounded asset streams returned the expected bytes after a mix
 of single-byte reads, bulk reads and skips, including bytes above 127.
 
+A separate WebView APK exercised local HTML, history and malformed
+snapshots, per-view settings, URL decoding and download filenames on
+SDKs 27 through 33. On 27, 32 and 33 an online test received page
+titles and HTTPS certificates from the public Instagram and TikTok
+sites. X returned HTTP 403 to the app's error callback. Returning to a
+local page cleared the certificate. The SDK 32 offline run displayed
+an app-provided page without executing its script, rejected an oversized
+response and reported connection errors for the public URLs. These
+results only cover the embedded view. The native app outcomes are in
+the table above.
+
 ## Established app targets
 
 | App | Evidence available | Limitations |

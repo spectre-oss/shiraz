@@ -43,6 +43,8 @@ fn profiles_are_separate_and_keep_the_shared_framework_immutable() {
                 resources::ID,
                 back::DIALOG,
                 graphics::BITMAP,
+                web::VIEW,
+                web::SETTINGS,
                 assets::ASSET,
                 assets::RESOLVER,
                 text::SPAN,
@@ -99,6 +101,31 @@ fn profiles_are_separate_and_keep_the_shared_framework_immutable() {
         assert!(alignment.modifiers.contains(&Modifier::Protected));
         assert!(alignment.modifiers.contains(&Modifier::Final));
         let bitmap = get(graphics::BITMAP).unwrap();
+        let browser = get(web::VIEW).unwrap();
+        for (name, since) in [
+            ("getWebViewClient", 27),
+            ("getTextClassifier", 27),
+            ("getCurrentWebViewPackage", 27),
+            ("getWebViewClassLoader", 28),
+            ("getWebViewLooper", 28),
+        ] {
+            assert_eq!(
+                browser.methods.iter().any(|m| m.name == name),
+                level >= since
+            );
+        }
+        let settings = get(web::SETTINGS).unwrap();
+        assert_eq!(
+            settings.fields.iter().any(|f| f.name == "FORCE_DARK_AUTO"),
+            level >= 29
+        );
+        assert_eq!(
+            settings
+                .methods
+                .iter()
+                .any(|m| m.name == "setAppCacheEnabled"),
+            level < 33
+        );
         for (method, since) in [
             ("extractAlpha", 27),
             ("getColor", 29),

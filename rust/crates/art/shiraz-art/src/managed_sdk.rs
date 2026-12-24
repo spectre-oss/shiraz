@@ -36,6 +36,7 @@ mod tests;
 mod text;
 mod uri;
 mod vibrator;
+mod web;
 mod worker;
 mod xml;
 
@@ -172,6 +173,7 @@ fn build(
     wanted.extend(audio::CLASSES);
     wanted.extend(egl::CLASSES);
     wanted.extend(graphics::CLASSES);
+    wanted.extend(web::CLASSES);
     wanted.extend(parcel::geometry::CLASSES);
     wanted.extend([desktop::ORIENTATION, desktop::SERVICES]);
     if sdk.level() >= 28 {
@@ -208,6 +210,7 @@ fn build(
             assets::INPUT => assets::input(class)?,
             assets::RESOLVER => assets::resolver(class),
             text::SPAN => text::span(class)?,
+            name if web::CLASSES.contains(&name) => web::extend(class, name, sdk)?,
             application::INFO | application::PACKAGES => application::extend(class, sdk)?,
             ca_store::PROVIDER => ca_store::provider(class)?,
             parcel::PARCEL => parcel::extend(class, sdk)?,
@@ -300,6 +303,7 @@ fn build(
     }
     classes.push(parcel::strings::creator());
     classes.extend(display::creators());
+    classes.extend(web::classes());
     classes.push(assets::factory());
     classes.extend(patterns::classes());
     classes.extend([worker::exit_type(), shutdown::task(), ca_store::store()]);

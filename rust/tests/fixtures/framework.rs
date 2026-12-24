@@ -13,6 +13,23 @@ pub fn write(root: &Path) {
             "static profileApi()I static <clinit>()V",
         ),
         ("android/os/BatteryManager", "isCharging()Z"),
+        (
+            "android/webkit/WebView",
+            concat!(
+                "<init>(Landroid/content/Context;Landroid/util/AttributeSet;I)V ",
+                "destroy()V stopLoading()V loadUrl(Ljava/lang/String;)V ",
+                "loadUrl(Ljava/lang/String;Ljava/util/Map;)V ",
+                "loadDocumentInternal(Ljava/lang/String;Ljava/lang/String;ZZ)V"
+            ),
+        ),
+        ("android/webkit/WebSettings", "<init>()V"),
+        ("android/webkit/URLUtil", ""),
+        ("android/webkit/WebViewClient", ""),
+        (
+            "android/webkit/WebChromeClient",
+            "onConsoleMessage(Landroid/webkit/ConsoleMessage;)Z",
+        ),
+        ("android/webkit/PermissionRequest", ""),
         ("android/os/Build", ""),
         ("android/os/Environment", ""),
         ("android/os/LocaleList", ""),
@@ -231,6 +248,8 @@ pub fn write(root: &Path) {
             }
             let body = if method == "<clinit>()V" && name == "android/os/Build$VERSION" {
                 "const-string v0, \"8.1.0\"\nsput-object v0, Landroid/os/Build$VERSION;->RELEASE:Ljava/lang/String;\nreturn-void"
+            } else if method.starts_with("loadDocumentInternal(") {
+                "const/4 v0, 0x0\niput-object v0, p0, Landroid/webkit/WebView;->title:Ljava/lang/String;\nreturn-void"
             } else if name == "android/media/AudioAttributes" && !method.ends_with('V') {
                 "iget v0, p0, Landroid/media/AudioAttributes;->flags:I\nreturn v0"
             } else if name == "shiraz/runtime/HostTrustProvider" {

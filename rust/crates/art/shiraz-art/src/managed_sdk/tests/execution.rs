@@ -9,9 +9,10 @@ use std::process::Command;
 mod graphics;
 mod parcel;
 mod platform;
+mod web;
 
 #[test]
-#[ignore = "requires a Linux standalone ART tree and build/shiraz-framework.jar"]
+#[ignore = "requires Linux standalone ART and the framework, resource and native library builds"]
 fn sdk_behavior_on_standalone_art() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../..")
@@ -26,10 +27,11 @@ fn sdk_behavior_on_standalone_art() {
     let parcel = SmaliClass::from_smali(parcel::PROBE).unwrap();
     let platform = SmaliClass::from_smali(platform::PROBE).unwrap();
     let graphics = SmaliClass::from_smali(graphics::PROBE).unwrap();
+    let web = SmaliClass::from_smali(web::PROBE).unwrap();
     let probe = work.join("test.dex");
     fs::write(
         &probe,
-        build_dex_file_bytes(&[main, worker, parcel, platform, graphics]).unwrap(),
+        build_dex_file_bytes(&[main, worker, parcel, platform, graphics, web]).unwrap(),
     )
     .unwrap();
     let libs = std::env::join_paths([
@@ -53,6 +55,14 @@ fn sdk_behavior_on_standalone_art() {
         let output = Command::new("timeout")
             .arg("45")
             .arg(host.join("bin/dalvikvm64"))
+            .arg(format!(
+                "-Djava.library.path={}",
+                root.join("build").display()
+            ))
+            .arg(format!(
+                "-Dshiraz.frameworkResources={}",
+                root.join("build/framework-res/framework-res.apk").display()
+            ))
             .arg(format!("-Xbootclasspath:{}", boot.to_string_lossy()))
             .args(["-Xnoimage-dex2oat", "-cp"])
             .arg(classpath)
@@ -92,6 +102,7 @@ if-ne v0, v1, :fail
 invoke-static {v0}, Lshiraz/test/ParcelChecks;->run(I)V
 invoke-static {v0}, Lshiraz/test/PlatformChecks;->run(I)V
 invoke-static {v0}, Lshiraz/test/GraphicsChecks;->run(I)V
+invoke-static {}, Landroid/webkit/ShirazWebChecks;->run()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->containers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->layers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->uri()V

@@ -207,6 +207,24 @@ EGL14 reports OpenGL ES as the current client API. Context queries use
 the existing EGL10 implementation for the config ID, requested client
 version and current render buffer. Other client APIs cannot be bound.
 
+The Rust WebView handles a top-level HTTP or HTTPS GET on the guest
+worker pool. It asks the app's request interceptor first. A network
+fetch requires the app's `INTERNET` permission, an online sandbox and
+WebSettings that permit network loads. It uses the guest's proxy, TLS
+and cleartext policies, with six-second connect and read timeouts.
+Redirects stop the load. Additional headers cannot override the host,
+proxy or message framing. Replacing or stopping a load discards its
+pending result.
+
+WebView reads at most 4 MiB per response, extracts text and a title,
+and limits the displayed text to 32,000 UTF-16 code units. Remote
+scripts, subresources, cookies managed by WebView, forms and interactive
+browser sessions are unsupported. Local documents still use the
+framework's existing DOM. History snapshots store up to 256 URLs and
+titles, each limited to 8,192 code units. Restoring a snapshot leaves
+page bodies out and does not issue requests. There is no separate
+Android WebView package.
+
 The Rust SDK overlay extends the in-process Parcel format. It preserves
 the distinction between a null Bundle and an empty Bundle, supports
 geometry and collection round trips and checks sizes before allocating.
@@ -217,8 +235,8 @@ They leave the caller's streams open and limit each document to 16 MiB,
 accepts the persistable XML vocabulary and rejects DTDs. Raw Parcel bytes
 remain local to Shiraz. Use the XML stream methods for persistent storage.
 
-On Linux with a built framework and standalone ART, run the SDK regression
-tests from the repository root.
+On Linux with standalone ART, the compiled framework, framework resources
+and native libraries, run the SDK regression tests from the repository root.
 
 ```sh
 (cd rust && cargo test --locked -p shiraz-art --lib managed_sdk -- --include-ignored)
@@ -230,7 +248,8 @@ Parcel tags, character and sparse arrays, content URI IDs, layered drawable
 callbacks, relative padding and HandlerThread shutdown. It checks display
 mode parcels, configuration updates, script-sensitive locale matching,
 link filters, permission metadata, software bitmap operations, packed
-colors, EGL queries and versioned device queries. The worker test
+colors, EGL queries and versioned device queries. WebView checks cover
+permission denial, URL processing, history and response decoding. The worker test
 checks a short deadline and a callback that resumes waiting after the
 first interrupt. On 32 and 33 the test also checks Parcelable creators,
 geometry, XML streams, audio spatialization flags and parcel transport.
