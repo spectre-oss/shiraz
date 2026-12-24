@@ -58,9 +58,11 @@ public class JobScheduler {
   if(!main.postDelayed(entry,delay))return RESULT_FAILURE;
   pending.put(job.getId(),entry);return RESULT_SUCCESS;
  }
+ // App executors may outlive their Activity. Once the host stops
+ // accepting work, report failure without re-entering the closed broker.
  public synchronized int schedule(JobInfo job){
   if(job==null)throw new NullPointerException("job");
-  if(closed)throw new IllegalStateException("Job session closed");
+  if(closed)return RESULT_FAILURE;
   if(host==null||(host.hasJobBroker()?!job.shirazHostExecutionSupported():!job.shirazExecutionSupported()||job.isPersisted()))return RESULT_FAILURE;
   host.validateJob(job);
   java.util.HashSet<Integer> ids=new java.util.HashSet<Integer>(pending.keySet());
@@ -75,13 +77,13 @@ public class JobScheduler {
  }
  public synchronized int enqueue(JobInfo job,JobWorkItem work){
   if(job==null||work==null)throw new NullPointerException("job work");
-  if(closed)throw new IllegalStateException("Job session closed");
+  if(closed)return RESULT_FAILURE;
   if(job.isPersisted()||job.isPeriodic())throw new IllegalArgumentException("Intent work requires a nonpersisted one-off job");
   if(host==null||!host.hasJobBroker()||!job.shirazHostExecutionSupported())return RESULT_FAILURE;
   host.validateJob(job);host.enqueueJob(job,work);return RESULT_SUCCESS;
  }
  public synchronized void cancel(int id){
-  if(closed)throw new IllegalStateException("Job session closed");
+  if(closed)return;
   if(host!=null)host.cancelPersistedJob(id);
   cancelLocal(id);
  }
@@ -94,19 +96,19 @@ public class JobScheduler {
   }
  }
  public synchronized void cancelAll(){
-  if(closed)throw new IllegalStateException("Job session closed");
+  if(closed)return;
   if(host!=null)host.cancelAllSharedJobs();
   for(Integer id:new ArrayList<Integer>(pending.keySet()))cancelLocal(id);
  }
  public synchronized List<JobInfo> getAllPendingJobs(){
-  if(closed)throw new IllegalStateException("Job session closed");
+  if(closed)return new ArrayList<JobInfo>();
   Map<Integer,JobInfo> jobs=new LinkedHashMap<Integer,JobInfo>();
   if(host!=null)for(int id:host.persistedJobIds()){JobInfo job=host.persistedJob(id);if(job!=null)jobs.put(id,job);}
   for(Entry entry:pending.values())jobs.put(entry.info.getId(),entry.info);
   return new ArrayList<JobInfo>(jobs.values());
  }
  public synchronized JobInfo getPendingJob(int id){
-  if(closed)throw new IllegalStateException("Job session closed");
+  if(closed)return null;
   Entry entry=pending.get(id);return entry==null?(host==null?null:host.persistedJob(id)):entry.info;
  }
  public synchronized boolean shirazHasWork(){return !closed&&!pending.isEmpty();}

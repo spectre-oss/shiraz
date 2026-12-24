@@ -11,6 +11,7 @@ public final class ServiceMetadataFixture {
   check(info.name.equals(name.getClassName())&&info.packageName.equals(context.getPackageName())&&info.processName.equals(context.getPackageName()),"service identity");
   check(info.isEnabled()&&!info.exported&&info.directBootAware&&info.permission.equals("org.shiraz.fixture.PERMISSION")&&(info.flags&ServiceInfo.FLAG_STOP_WITH_TASK)!=0,"service manifest fields");
   check(data!=null&&data.getBoolean("boolean")&&data.getInt("integer")==-7&&data.getFloat("float")==1.25f&&data.getInt("color")==0xff123456,"typed metadata literals");
+  check(!data.containsKey("array_value") && data.getInt("array_resource") == R.array.typed_choices, "array value versus resource metadata");
   check("true".equals(data.getString("text"))&&data.get("text") instanceof String&&data.getBoolean("resolved_bool")&&data.getInt("resolved_int")==-27&&data.getInt("resource")==R.string.service_meta_text,"metadata resource resolution/type preservation");
   data.putBoolean("boolean",false);info.applicationInfo.enabled=false;info.name="changed";
   ServiceInfo again=pm.getServiceInfo(name,PackageManager.GET_META_DATA);check(again.metaData.getBoolean("boolean")&&again.isEnabled()&&again.name.equals(name.getClassName()),"independent service query snapshots");check(pm.getServiceInfo(name,0).metaData==null,"metadata flag respected");

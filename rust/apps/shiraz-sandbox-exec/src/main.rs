@@ -21,9 +21,15 @@ fn run() -> ExitCode {
     #[cfg(target_os = "linux")]
     let mut pass_fds = Vec::new();
     #[cfg(target_os = "linux")]
+    let mut pairs_only = false;
+    #[cfg(target_os = "linux")]
     let root = if args.len() >= 6 && args[2] == "--private-root" {
         args.remove(2);
         let dir = std::path::PathBuf::from(args.remove(2));
+        if args[2] == "--socket-pairs-only" {
+            args.remove(2);
+            pairs_only = true;
+        }
         while let Some(fd) = args
             .get(2)
             .and_then(|a| a.to_str())
@@ -68,11 +74,17 @@ fn run() -> ExitCode {
     {
         use shiraz_sandbox::linux_landlock::{apply_linux_landlock, apply_no_new_privs};
         use shiraz_sandbox::linux_namespaces::{LinuxNamespaceConfig, apply_linux_namespaces};
-        use shiraz_sandbox::linux_seccomp::apply_linux_seccomp_no_network;
+        use shiraz_sandbox::linux_seccomp::{PrivateSockets, apply_linux_seccomp_no_network};
         use shiraz_sandbox::rlimits::apply_linux_rlimits;
 
         let mut plan = plan;
         let private = root.is_some();
+        if pairs_only && (!plan.seccomp_deny_network || pass_fds.len() > 1) {
+            eprintln!(
+                "shiraz sandbox: isolation requires an offline plan and at most one window descriptor"
+            );
+            return ExitCode::from(126);
+        }
         let allow_fallback = root.is_none()
             && std::env::var_os("SHIRAZ_SANDBOX_ALLOW_FALLBACK").as_deref()
                 == Some(OsStr::new("1"));
@@ -126,7 +138,14 @@ fn run() -> ExitCode {
         }
 
         let filter = if private {
-            shiraz_sandbox::linux_seccomp::apply_private_seccomp(plan.seccomp_deny_network)
+            let sockets = if pairs_only {
+                PrivateSockets::PairsOnly
+            } else if plan.seccomp_deny_network {
+                PrivateSockets::Offline
+            } else {
+                PrivateSockets::Online
+            };
+            shiraz_sandbox::linux_seccomp::apply_private_seccomp(sockets)
         } else if plan.seccomp_deny_network {
             apply_linux_seccomp_no_network()
         } else {

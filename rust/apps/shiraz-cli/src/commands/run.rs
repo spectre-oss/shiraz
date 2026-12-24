@@ -26,11 +26,14 @@ pub struct RunArgs {
         help = "Require exact enrollment and supervise activity and service processes"
     )]
     pub registry: Option<PathBuf>,
-    #[arg(
-        long,
-        help = "Matching native-only ABI split APK; code/resource splits are unsupported"
-    )]
+    #[arg(long, help = "Matching native-only ABI split APK")]
     pub native_split: Option<PathBuf>,
+    #[arg(
+        long = "resource-split",
+        value_name = "APK",
+        help = "Add a matching resource-only configuration APK (repeat for density, language, etc.)"
+    )]
+    pub resource_splits: Vec<PathBuf>,
     #[command(flatten)]
     pub options: RunOptions,
     #[arg(
@@ -72,6 +75,11 @@ pub struct RunOptions {
     pub log_level: String,
     #[arg(long, help = "Deny network access inside the app sandbox")]
     pub no_network: bool,
+    #[arg(
+        long,
+        help = "Linux private offline mode. Keep only the Wayland window, without host media, file picker or app broker. Automatic for Instagram and X."
+    )]
+    pub isolate: bool,
 }
 
 #[derive(Debug, Args)]
@@ -114,6 +122,7 @@ pub(super) fn run_store(options: RunOptions, app: &shiraz_store::Installation) -
         apk: app.apk.path.clone(),
         registry: None,
         native_split: None,
+        resource_splits: Vec::new(),
         options,
         sandbox: true,
         no_sandbox: false,
@@ -126,10 +135,17 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
         apk,
         registry,
         native_split,
+        resource_splits,
         options: args,
         sandbox,
         no_sandbox,
     } = input;
+    if args.isolate && (no_sandbox || registry.is_some()) {
+        return Err(CliError::Message(
+            "--isolate requires a direct sandboxed launch without --registry or --no-sandbox"
+                .into(),
+        ));
+    }
     if no_sandbox && (sandbox || args.no_network) {
         return Err(CliError::Message(
             "--no-sandbox cannot be combined with --sandbox or --no-network".to_owned(),
@@ -150,6 +166,13 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     let allow_network = !args.no_network;
     let log_level = LogLevel::parse(&args.log_level)?;
     let report = inspect_apk_path_with_env(&apk, true, &env)?;
+    if shiraz_art::art_runner::requires_isolation(&report.manifest.package)
+        && (no_sandbox || registry.is_some())
+    {
+        return Err(CliError::Message(
+            "This app requires an isolated launch without --registry or --no-sandbox".to_owned(),
+        ));
+    }
     if let Some(installation) = store {
         let receipt = &installation.receipt;
         if report.apk_sha256 != receipt.sha256.as_ref()
@@ -179,9 +202,9 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     }
 
     if let Some(reg_dir) = registry {
-        if native_split.is_some() {
+        if native_split.is_some() || !resource_splits.is_empty() {
             return Err(CliError::Message(
-                "Registered native split launch is not implemented".to_owned(),
+                "Registered split APK launch is not implemented".to_owned(),
             ));
         }
         let native_mode = env
@@ -264,8 +287,10 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     opts.device_profile = args.device_profile;
     opts.sandbox = use_sandbox;
     opts.allow_network = allow_network;
+    opts.isolate = args.isolate;
     opts.environ = env;
     opts.native_split = native_split;
+    opts.resource_splits = resource_splits;
     Ok(run_activity(&opts)?)
 }
 

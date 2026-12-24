@@ -1,0 +1,16 @@
+--- a/libc/libc-misc.c
++++ b/libc/libc-misc.c
+@@ -94,11 +94,11 @@
+ 	const char *release = getenv("SHIRAZ_ANDROID_RELEASE");
+ 	const char *display = getenv("SHIRAZ_ANDROID_DISPLAY_ID");
+ 
+-	bionic_prop_append("ro.build.version.sdk", "27");
++	bionic_prop_append("ro.build.version.sdk", "28");
+ 	bionic_prop_append("ro.build.version.preview_sdk", "0");
+ 	bionic_prop_append(
+ 		"ro.build.version.release",
+-		(release && release[0] && strlen(release) < PROP_VALUE_MAX) ? release : "8.1");
++		(release && release[0] && strlen(release) < PROP_VALUE_MAX) ? release : "9");
+ 	bionic_prop_append("ro.build.version.codename", "REL");
+ 	bionic_prop_append(
+ 		"ro.build.display.id",

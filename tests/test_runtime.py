@@ -415,7 +415,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn('activity.0.private', values)
         with self.assertRaises(FormatError):
             application_metadata(
-                {**manifest, 'activities': manifest['activities'] * 513},
+                {**manifest, 'activities': manifest['activities'] * 1025},
                 Path('/app.apk'),
                 Path('/data'),
             )

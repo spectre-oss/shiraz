@@ -106,13 +106,14 @@ groups:
   - name: "Execution & Sessions"
     progress: "3/3"
     commands:
-      - command: "shiraz run <apk> [--registry <dir> | --native-split <apk>] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network] | --no-sandbox] [--enable-google-services | --disable-google-services]"
+      - command: "shiraz run <apk> [--registry <dir> | [--native-split <apk>] [--resource-split <apk>]...] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network] | --no-sandbox] [--isolate] [--enable-google-services | --disable-google-services]"
         status: done
         options:
           - "--enable-google-services"
           - "--disable-google-services"
           - "--registry <dir>"
           - "--native-split <apk>"
+          - "--resource-split <apk>"
           - "--width <pixels>"
           - "--height <pixels>"
           - "--frames <count>"
@@ -123,6 +124,7 @@ groups:
           - "--sandbox"
           - "--no-sandbox"
           - "--no-network"
+          - "--isolate"
       # A session accepts 1 to 16 distinct registered packages.
       - command: "shiraz run-session --registry <dir> [--timeout <seconds>] [--enable-google-services | --disable-google-services] <package...>"
         status: done
@@ -269,7 +271,7 @@ groups:
           - "--asset <filename>"
           - "--sha256 <hex>"
           - "--json"
-      - command: "shiraz store run <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--offline] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network] [--enable-google-services | --disable-google-services]"
+      - command: "shiraz store run <repo> [--version <tag>] [--asset <filename>] [--sha256 <hex>] [--offline] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <level>] [--no-network] [--isolate] [--enable-google-services | --disable-google-services]"
         status: done
         options:
           - "--enable-google-services"
@@ -286,6 +288,7 @@ groups:
           - "--device-profile <file>"
           - "--log-level <level>"
           - "--no-network"
+          - "--isolate"
       - command: "shiraz store license"
         status: done
 

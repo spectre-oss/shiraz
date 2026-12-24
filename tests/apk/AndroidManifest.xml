@@ -10,6 +10,8 @@
             <meta-data android:name="text" android:value="@string/service_meta_text" />
             <meta-data android:name="resolved_bool" android:value="@bool/service_meta_bool" />
             <meta-data android:name="resolved_int" android:value="@integer/service_meta_integer" />
+            <meta-data android:name="array_value" android:value="@array/typed_choices" />
+            <meta-data android:name="array_resource" android:resource="@array/typed_choices" />
             <meta-data android:name="resource" android:resource="@string/service_meta_text" />
         </service>
         <service android:name=".ServiceFixture$Legacy" android:exported="false" />

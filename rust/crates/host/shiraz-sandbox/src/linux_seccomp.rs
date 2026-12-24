@@ -134,6 +134,17 @@ pub fn apply_linux_seccomp_no_network() -> Result<()> {
     }
 }
 
+/// In a private mount namespace, a normal offline app may still use the
+/// desktop's media sockets. An isolated app may only make internal pairs.
+/// The parent can pass a single already-connected window socket.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrivateSockets {
+    Online,
+    Offline,
+    PairsOnly,
+}
+
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
@@ -150,17 +161,17 @@ mod linux_impl {
     }
 
     pub(super) fn apply() -> Result<()> {
-        install(false, true)
+        install(None)
     }
 
-    pub(super) fn install(private: bool, offline: bool) -> Result<()> {
+    pub(super) fn install(private: Option<super::PrivateSockets>) -> Result<()> {
         #[cfg(target_arch = "x86_64")]
         let arch = SeccompArch::X86_64;
         #[cfg(target_arch = "aarch64")]
         let arch = SeccompArch::Aarch64;
 
-        let filters = if private {
-            super::private_filter(arch, offline)
+        let filters = if let Some(sockets) = private {
+            super::private_filter(arch, sockets)
         } else {
             build_no_network_bpf(arch)
         };
@@ -202,14 +213,14 @@ mod linux_impl {
 /// Install this even for online apps. The filesystem is already fixed at
 /// this point. Only regular process/thread creation is needed by ART.
 #[cfg(target_os = "linux")]
-pub fn apply_private_seccomp(offline: bool) -> Result<()> {
+pub fn apply_private_seccomp(sockets: PrivateSockets) -> Result<()> {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     {
-        linux_impl::install(true, offline)
+        linux_impl::install(Some(sockets))
     }
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
-        let _ = offline;
+        let _ = sockets;
         Err(crate::error::SandboxError::Seccomp {
             errno: libc::ENOSYS,
             message: "Unsupported private sandbox architecture".into(),
@@ -221,7 +232,7 @@ pub fn apply_private_seccomp(offline: bool) -> Result<()> {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn private_filter(arch: SeccompArch, offline: bool) -> Vec<SockFilter> {
+fn private_filter(arch: SeccompArch, sockets: PrivateSockets) -> Vec<SockFilter> {
     let mut rules = build_filter_prefix(arch);
     // Keep host file descriptors, mounts and other processes out of reach.
     for nr in [
@@ -287,7 +298,23 @@ fn private_filter(arch: SeccompArch, offline: bool) -> Vec<SockFilter> {
     rules.push(bpf_jump(BPF_JMP | BPF_JSET | BPF_K, ns_flags as u32, 0, 1));
     rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM_VAL));
     rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
-    if offline {
+    if sockets == PrivateSockets::PairsOnly {
+        // Leave AF_UNIX socketpair for in-process communication. Neither
+        // new connections nor a listener are needed for a pre-opened display.
+        for nr in [
+            libc::SYS_socket,
+            libc::SYS_connect,
+            libc::SYS_bind,
+            libc::SYS_listen,
+        ] {
+            rules.push(bpf_jump(BPF_JMP | BPF_JEQ | BPF_K, nr as u32, 0, 1));
+            rules.push(bpf_stmt(
+                BPF_RET | BPF_K,
+                SECCOMP_RET_ERRNO | ENETUNREACH_VAL,
+            ));
+        }
+    }
+    if sockets != PrivateSockets::Online {
         deny_network(&mut rules, arch);
     }
     rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));

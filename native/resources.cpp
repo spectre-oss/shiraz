@@ -104,6 +104,16 @@ bool loadValue(JNIEnv* env, Resources& resources, uint32_t resource_id, uint16_t
             AssetManager_getResource(resources.manager, result.current, allowBag, density,
                                      &result.value, &result.selected, &localFlags);
         if (result.cookie < 0) {
+            // TypedArray retains an unresolved resource id, e.g. when strings
+            // are stored in an application language pack. Like androidfw's
+            // ResolveReference, leave the last reference in place. Direct
+            // scalar reads, cyclic references and invalid strings still fail.
+            if (allowBag && resolve && result.current != 0) {
+                result.value.dataType = TYPE_REFERENCE;
+                result.value.data = result.current;
+                result.cookie = -1;
+                return true;
+            }
             error(env, "android/content/res/Resources$NotFoundException",
                   "Missing scalar resource or resource is a complex bag");
             return false;
@@ -278,7 +288,7 @@ static jlong openResources(JNIEnv* env, jbyteArray path, jobjectArray splits, jb
             throw std::runtime_error("Cannot install APK resources");
         ResTable_config config{};
         config.size = sizeof(config);
-        config.sdkVersion = 27;
+        config.sdkVersion = 28;
         config.density = 160;
         config.screenWidth = config.screenWidthDp = static_cast<uint16_t>(width);
         config.screenHeight = config.screenHeightDp = static_cast<uint16_t>(height);
@@ -352,7 +362,7 @@ extern "C" JNIEXPORT void JNICALL Java_android_content_res_Resources_nativeConfi
         }
         ResTable_config config{};
         config.size = sizeof(config);
-        config.sdkVersion = 27;
+        config.sdkVersion = 28;
         config.screenWidth = static_cast<uint16_t>(c[0]);
         config.screenHeight = static_cast<uint16_t>(c[1]);
         config.density = static_cast<uint16_t>(c[2]);

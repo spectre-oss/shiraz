@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::axml::{ANDROID_NS, XmlNode, parse_xml};
 use crate::error::{ApkError, Result};
 
+pub(crate) const MAX_ACTIVITIES: usize = 1024;
 const MAX_METADATA_PER_COMPONENT: usize = 128;
 const MAX_TOTAL_METADATA_ENTRIES: usize = 4096;
 const MAX_TOTAL_METADATA_BYTES: usize = 4 * 1024 * 1024;
@@ -296,6 +297,8 @@ pub struct Manifest {
     pub revision_code: i32,
     pub install_location: i32,
     pub package: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_name: Option<String>,
     pub version_code: Option<String>,
     pub version_code_major: Option<String>,
     pub version_name: Option<String>,
@@ -879,7 +882,7 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
                     "invalid, duplicate or excessive activity declarations".to_owned(),
                 ));
             };
-            if !seen_activities.insert(name.clone()) || activities.len() >= 512 {
+            if !seen_activities.insert(name.clone()) || activities.len() >= MAX_ACTIVITIES {
                 return Err(ApkError::Manifest(
                     "invalid, duplicate or excessive activity declarations".to_owned(),
                 ));
@@ -957,8 +960,10 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
                     "invalid, duplicate or excessive activity aliases".to_owned(),
                 ));
             };
+            // An alias can add intent filters to the activity of the same
+            // name. Never let it redirect an existing activity elsewhere.
             if seen_aliases.contains(&name)
-                || seen_activities.contains(&name)
+                || (seen_activities.contains(&name) && target != name)
                 || activity_aliases.len() >= 256
             {
                 return Err(ApkError::Manifest(
@@ -1413,6 +1418,7 @@ pub fn inspect_manifest(data: &[u8]) -> Result<Manifest> {
             false,
         )?,
         package,
+        split_name: root.attr(None, "split").map(|a| a.value.clone()),
         version_code: root.android_attr_str("versionCode").map(str::to_owned),
         version_code_major: root.android_attr_str("versionCodeMajor").map(str::to_owned),
         version_name: root.android_attr_str("versionName").map(str::to_owned),

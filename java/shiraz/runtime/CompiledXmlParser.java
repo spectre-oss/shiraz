@@ -10,6 +10,14 @@ public final class CompiledXmlParser implements XmlResourceParser {
     private static final class Event {final BinaryXml.Node node;final int type,depth;final String text;Event(BinaryXml.Node n,int t,int d){this(n,t,d,null);}Event(BinaryXml.Node n,int t,int d,String value){node=n;type=t;depth=d;text=value;}}
     private final ArrayList<Event> events=new ArrayList<Event>();private int at,resource;private final int encodedSize;private boolean closed;private int describedAt=-1;private String positionDescription;
     public CompiledXmlParser(byte[] bytes,int resource){this.resource=resource;encodedSize=bytes.length;BinaryXml.Node root=BinaryXml.parse(bytes);events.add(new Event(null,START_DOCUMENT,0));flatten(root,1);events.add(new Event(null,END_DOCUMENT,0));}
+    /** A subtree cursor already positioned on the root START_TAG for Drawable.inflate. */
+    CompiledXmlParser(BinaryXml.Node root) {
+        encodedSize = 0;
+        events.add(new Event(null, START_DOCUMENT, 0));
+        flatten(root, 1);
+        events.add(new Event(null, END_DOCUMENT, 0));
+        at = 1;
+    }
     private final Object sourceKey=new Object();
     private Object sharedKey;
     private CompiledXmlParser(CompiledXmlParser source){resource=source.resource;encodedSize=source.encodedSize;events.addAll(source.events);sharedKey=source.sharedKey==null?source.sourceKey:source.sharedKey;}

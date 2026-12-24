@@ -73,6 +73,17 @@ public final class PreferencesSmoke {
             try (HostPreferences manager = new HostPreferences(directory.toFile())) {
                 require(manager.get("state", 0).getBoolean("shutdown-applied", false), "Close did not flush apply");
             }
+            HostPreferences exiting = new HostPreferences(directory.toFile());
+            SharedPreferences pending = exiting.get("closing", 0);
+            pending.edit().putString("value", "saved").apply();
+            exiting.finishProcess();
+            pending.edit().putString("value", "late apply").apply();
+            require(!pending.edit().putString("value", "late commit").commit(), "Late commit reported success");
+            require(exiting.get("closing", 0).getString("value", "").equals("saved"), "Shutdown snapshot lost");
+            require(!exiting.delete("closing"), "Late delete accepted");
+            try (HostPreferences manager = new HostPreferences(directory.toFile())) {
+                require(manager.get("closing", 0).getString("value", "").equals("saved"), "Shutdown write lost");
+            }
             Path moved = root.resolve("moved");
             try (HostPreferences source = new HostPreferences(directory.toFile());
                  HostPreferences destination = new HostPreferences(moved.toFile())) {

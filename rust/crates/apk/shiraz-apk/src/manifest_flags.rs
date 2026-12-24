@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Bounded static manifest flags for the API-27, normal-UI enrollment profile (`src/shiraz/manifest_flags.py`).
+//! Bounded static manifest flags for the API-28, normal-UI enrollment profile (`src/shiraz/manifest_flags.py`).
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Seek};
@@ -9,7 +9,7 @@ use crate::error::{ApkError, Result};
 use crate::manifest::Manifest;
 use crate::zip_bounds::BoundedZip;
 
-pub const DEFAULT_FLAG_SDK: u16 = 27;
+pub const DEFAULT_FLAG_SDK: u16 = 28;
 pub const DEFAULT_FLAG_UI_TYPE: u8 = 1;
 pub const MAX_PENDING_FLAGS: usize = 4096;
 

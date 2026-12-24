@@ -112,6 +112,24 @@ PATCHES = {
                 'linker/linker.c': '7bd71f838c35bfa445971688ab2e47ebbff0d2ab607fc73d9783e0286eb544f9',
             },
         ),
+        (
+            'bionic-api28.patch',
+            {
+                'libc/libc-misc.c': '766a073b59aca8eefbd5621ccf625ba4b4cc3c7017b69da53d2e3e2dfee508b2',
+            },
+        ),
+        (
+            'bionic-packed-reloc-trace.patch',
+            {
+                'linker/linker.c': '5482eba99d58acfd06a1e87d318119b036049be1749dc4947b3d33d570998d91',
+            },
+        ),
+        (
+            'bionic-linux-thread-id.patch',
+            {
+                'pthread_wrapper/libpthread.c': 'f85a63e86271bb6ae99dc8cb9e1f80cbb0531a4a8817ee14e2f7b85cd85834bf',
+            },
+        ),
     ],
     'art_standalone': [
         (

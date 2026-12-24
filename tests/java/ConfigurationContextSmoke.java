@@ -15,6 +15,22 @@ public final class ConfigurationContextSmoke {
   Resources child=null;
   try {
    org.shiraz.fixture.ConfigurationContextFixture.check(context);
+   Configuration language = resources.getConfiguration();
+   java.util.Locale original = language.locale;
+   java.util.Locale overrideLocale = java.util.Locale.FRENCH.equals(original) ? java.util.Locale.ITALIAN : java.util.Locale.FRENCH;
+   language.setLocale(overrideLocale);
+   Resources copy = new Resources(resources.getAssets(), resources.getDisplayMetrics(), language) {
+    private final Object initialized = new Object();
+    @Override public void updateConfiguration(Configuration config, android.util.DisplayMetrics metrics) {
+     if (initialized == null) throw new AssertionError("virtual call during Resources construction");
+     super.updateConfiguration(config, metrics);
+    }
+   };
+   language.setLocale(java.util.Locale.JAPANESE);
+   if (copy.getAssets() != resources.getAssets() || !overrideLocale.equals(copy.getConfiguration().locale)
+       || !original.equals(resources.getConfiguration().locale)) throw new AssertionError("independent language configuration");
+   copy.shirazClose();
+   resources.getAssets().getLocales();
    Configuration empty=new Configuration();empty.fontScale=0;
    child=context.createConfigurationContext(empty).getResources();
    Resources nested=child;

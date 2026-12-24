@@ -365,10 +365,10 @@ fn verify_scheme_signature(
 ///
 /// Format:
 /// - `version: u32` (must equal `1`)
-/// - `levels`: length-prefixed sequence (must be non-empty), where each level contains:
+/// - one or more individually length-prefixed levels, each containing:
 ///   - `signed_data`: length-prefixed (`cert: length-prefixed DER`, `sig_alg: u32`)
 ///   - `flags: u32`
-///   - `sig_alg: u32` (must equal `signed_data.sig_alg`)
+///   - `sig_alg: u32` (algorithm used to sign the following level)
 ///   - `signature`: length-prefixed signature bytes
 ///
 /// Verifies that level `i`'s certificate public key signed level `i+1`'s `signed_data` for all
@@ -385,13 +385,9 @@ pub fn verify_proof_of_rotation(payload: &[u8], leaf_cert_der: &[u8]) -> Result<
             "Unsupported APK v3/v3.1 proof-of-rotation version {version}"
         )));
     }
-    let (levels_bytes, after_levels) = prefixed(payload, 4)?;
-    if after_levels != payload.len() {
-        return Err(VerifyError::Format(
-            "Trailing bytes in APK v3/v3.1 proof-of-rotation attribute".to_owned(),
-        ));
-    }
-    let levels = sequence(levels_bytes, MAX_ROTATION_LEVELS)?;
+    // The attribute already bounds the sequence. Android's apksig writes
+    // the first level length directly after the version.
+    let levels = sequence(&payload[4..], MAX_ROTATION_LEVELS)?;
     if levels.is_empty() {
         return Err(VerifyError::Format(
             "Empty APK v3/v3.1 proof-of-rotation lineage".to_owned(),
@@ -399,6 +395,8 @@ pub fn verify_proof_of_rotation(payload: &[u8], leaf_cert_der: &[u8]) -> Result<
     }
 
     let mut prev_cert: Option<CertInfo<'_>> = None;
+    let mut parent_algorithm = 0;
+    let mut seen = std::collections::BTreeSet::new();
     let mut last_cert_der: Option<&[u8]> = None;
     let mut lineage_digests = Vec::with_capacity(levels.len());
 
@@ -431,7 +429,12 @@ pub fn verify_proof_of_rotation(payload: &[u8], leaf_cert_der: &[u8]) -> Result<
                 "Trailing bytes in APK v3/v3.1 proof-of-rotation signed_data".to_owned(),
             ));
         }
-        if sd_sig_alg != sig_alg {
+        if !seen.insert(cert_der) {
+            return Err(VerifyError::Format(
+                "Duplicate APK proof-of-rotation certificate".to_owned(),
+            ));
+        }
+        if sd_sig_alg != parent_algorithm {
             return Err(VerifyError::Format(format!(
                 "APK v3/v3.1 proof-of-rotation level {idx} signature algorithm mismatch"
             )));
@@ -444,16 +447,21 @@ pub fn verify_proof_of_rotation(payload: &[u8], leaf_cert_der: &[u8]) -> Result<
                     "APK v3/v3.1 proof-of-rotation level {idx} missing parent signature"
                 )));
             }
-            verify_scheme_signature(&prev.pub_key, sig_alg, level_signed_data, signature).map_err(
-                |err| {
-                    VerifyError::Format(format!(
-                        "APK v3/v3.1 proof-of-rotation level {idx} signature verification failed: {err}"
-                    ))
-                },
-            )?;
+            verify_scheme_signature(
+                &prev.pub_key,
+                parent_algorithm,
+                level_signed_data,
+                signature,
+            )
+            .map_err(|err| {
+                VerifyError::Format(format!(
+                    "APK v3/v3.1 proof-of-rotation level {idx} signature verification failed: {err}"
+                ))
+            })?;
         }
 
         lineage_digests.push(format_lower_hex(&Sha256Hasher::digest(cert_der)));
+        parent_algorithm = sig_alg;
         prev_cert = Some(cert_info);
         last_cert_der = Some(cert_der);
     }

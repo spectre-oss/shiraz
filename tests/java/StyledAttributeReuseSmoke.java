@@ -8,6 +8,12 @@ public final class StyledAttributeReuseSmoke {
   Resources r=Resources.shirazOpen(new java.io.File("build/apk-fixture/fixture.apk").getAbsolutePath(),96,160);
   try{
    Resources.Theme theme=r.newTheme();int accent=id(r,"themeAccent","attr"),label=id(r,"themeLabel","attr"),flag=id(r,"themeFlag","attr"),count=id(r,"themeCount","attr");
+   TypedValue missing=new TypedValue();
+   int externalString=0x7f7ffefe;
+   r.shirazMetadataValue(externalString,missing);
+   check(missing.type==TypedValue.TYPE_REFERENCE&&missing.data==externalString&&missing.resourceId==externalString,"missing reference discarded");
+   try{r.getValue(externalString,missing,true);throw new AssertionError("scalar lookup accepted missing resource");}
+   catch(Resources.NotFoundException expected){}
    theme.applyStyle(id(r,"FixtureBase","style"),true);
    int[] attrs=new int[48];attrs[1]=accent;attrs[10]=label;attrs[20]=flag;attrs[30]=count;attrs[40]=accent;
    TypedArray retained=null;

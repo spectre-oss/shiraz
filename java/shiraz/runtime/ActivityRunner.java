@@ -251,7 +251,7 @@ public final class ActivityRunner {
                 shirazSyncAdapters().close(5000);
                 shirazContentObservers().close();
                 android.os.HandlerThread.shirazShutdown(5000);
-                try{try{preferences.close();}finally{if(deviceStorage!=null)deviceStorage.close();}}finally{if(resources!=null)resources.shirazClose();}
+                try{try{preferences.finishProcess();}finally{if(deviceStorage!=null)deviceStorage.finishProcess();}}finally{if(resources!=null)resources.shirazClose();}
             }
         }
         @Override public synchronized void setTheme(int id) { getTheme().applyStyle(id, true); }

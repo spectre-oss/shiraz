@@ -27,6 +27,9 @@ mkdir -p "$XDG_STATE_HOME" "$XDG_CACHE_HOME" || exit 1
 `;
 
 export function guestCommand({ runtimeCaps, persistData, useVirgl, audio, sessionFs, heapMiB, initHeapMiB, width, height }, mode) {
+  // The guest takes input from the browser. SDL's evdev console restoration
+  // hooks re-raise SIGSEGV and SIGBUS, losing the fault address ART needs
+  // for implicit null checks. Leave signal handling and the virtual tty alone.
   const renderer = useVirgl
     ? 'export GALLIUM_DRIVER=virpipe LIBGL_ALWAYS_SOFTWARE=1 SHIRAZ_RENDERER=auto SHIRAZ_CANVAS=auto'
     : 'export SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software SHIRAZ_RENDERER=software SHIRAZ_CANVAS=software';
@@ -39,6 +42,7 @@ export XDG_STATE_HOME=/tmp/home/.local/state
 mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" || exit 1
 ${renderer}
 export SHIRAZ_BROWSER_RUNTIME=1
+export SDL_NO_SIGNAL_HANDLERS=1 SDL_INPUT_LINUX_KEEP_KBD=1
 export SHIRAZ_ART_MODE=${mode}
 export SHIRAZ_ART_HEAP_MB=${heapMiB}
 ${runtimeCaps.hasAotLauncher ? `export SHIRAZ_ART_INIT_HEAP_MB=${initHeapMiB}` : ''}
@@ -51,17 +55,27 @@ exec ${launch}
 `;
 }
 
+const crashNames = new Map([[4, 'SIGILL'], [7, 'SIGBUS'], [11, 'SIGSEGV']]);
+
+function crashSignal(info) {
+  const number = info.type === 'signal' ? info.signal : info.type === 'exit' ? info.code - 128 : undefined;
+  return crashNames.has(number) ? number : undefined;
+}
+
 export function exitMessage(info) {
   if (info.message) return info.message;
   if (info.type === 'exit' && info.code === 0) return '';
+  const number = crashSignal(info);
+  if (number) return `Android stopped on ${crashNames.get(number)} (signal ${number}). Open Runtime console for the crash log.`;
   const reason = info.type === 'signal' ? `signal ${info.signal}` : info.type === 'exit' ? `code ${info.code}` : 'a lost connection to the guest';
   return `The app exited with ${reason}. Open Runtime console for details.`;
 }
 
 // ART 9 can log its fatal signal and then hang while unwinding in emulation.
 // Detect the diagnostic even when it straddles two pipe reads.
-export function fatalBootSignal(text) {
-  return /(?:^|\n)Fatal signal (?:4 |7 |11 )\(SIG(?:ILL|BUS|SEGV)\)/.test(text);
+function fatalSignal(text) {
+  const match = /(?:^|\n)Fatal signal (4|7|11) \((SIGILL|SIGBUS|SIGSEGV)\)/.exec(text);
+  if (match && crashNames.get(Number(match[1])) === match[2]) return Number(match[1]);
 }
 
 export async function finishWithin(promise, ms) {
@@ -88,7 +102,8 @@ export async function launchActivity(vm, settings) {
   let mode = settings.mode;
   let closed = false;
   let current;
-  let fatal = false;
+  let fatal;
+  let crashTimer;
   let watchdog;
   let feeder;
   let writer;
@@ -109,13 +124,22 @@ export async function launchActivity(vm, settings) {
       const text = decoder.decode(chunk, { stream: true }).replaceAll('\0', '');
       if (!text) continue;
       onLog(text);
-      if (fatal || hasFrame()) continue;
+      if (fatal) continue;
       const lines = tail + text;
       tail = lines.slice(-96);
-      if (fatalBootSignal(lines)) {
-        fatal = true;
+      fatal = fatalSignal(lines);
+      if (!fatal) continue;
+      if (!hasFrame()) {
         kill(proc);
+        continue;
       }
+      // A hung ART unwinder after launch used to leave a frozen canvas
+      // forever. Allow a short diagnostic dump, then release the guest.
+      crashTimer = setTimeout(() => {
+        if (closed || current !== proc) return;
+        kill(proc);
+        finish({ type: 'signal', signal: fatal });
+      }, 1000);
     }
   }
 
@@ -128,19 +152,20 @@ export async function launchActivity(vm, settings) {
       return;
     }
     current = proc;
-    fatal = false;
+    fatal = undefined;
     const pipes = Promise.all([pump(proc.stdout, proc), pump(proc.stderr, proc)]);
     Promise.all([proc.ended, pipes])
       .then(async ([info]) => {
         if (closed) return;
-        const crashed = fatal || [4, 7, 11].includes(info.signal) || [132, 135, 139].includes(info.code);
+        clearTimeout(crashTimer);
+        const crashed = fatal || crashSignal(info);
         if (!signal.aborted && !hasFrame() && settings.auto && mode === 'aot' && crashed) {
           mode = 'interpreter';
           onRetry();
           await start();
           return;
         }
-        finish(fatal ? { message: 'Android crashed before drawing. Open Runtime console for the crash log.' } : info);
+        finish(fatal ? { type: 'signal', signal: fatal } : info);
       })
       .catch(error => finish({ message: error.message || 'Lost the Android process.' }));
   }
@@ -149,6 +174,7 @@ export async function launchActivity(vm, settings) {
     if (closed) return;
     closed = true;
     clearTimeout(watchdog);
+    clearTimeout(crashTimer);
     void writer?.close().catch(() => {});
     onExit(info);
   }
@@ -190,6 +216,7 @@ export async function launchActivity(vm, settings) {
       if (closed) return;
       closed = true;
       clearTimeout(watchdog);
+      clearTimeout(crashTimer);
       const closing = writer.write('close\n').then(() => writer.close());
       if (!(await finishWithin(Promise.all([closing, current?.ended, feeder.ended]), 1100))) {
         kill(current);

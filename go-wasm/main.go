@@ -378,20 +378,31 @@ type browserLaunch struct {
 }
 
 func prepareBrowserApk(apk []byte, version string) (*browserLaunch, error) {
+	result, err := inspectBrowserApk(apk, version)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(apk)
+	result.SHA256 = hex.EncodeToString(sum[:])
+	result.LaunchProperties += fmt.Sprintf("sha256=%s\nversion=%s\n", result.SHA256, version)
+	return result, nil
+}
+
+// The browser worker can hash the same immutable bytes with Web Crypto in
+// parallel. This entry point never accepts a caller-supplied APK identity.
+func inspectBrowserApk(apk []byte, version string) (*browserLaunch, error) {
 	if !versionName.MatchString(version) {
 		return nil, errors.New("invalid Shiraz runtime version")
 	}
 	if len(apk) < 4 || string(apk[:2]) != "PK" {
 		return nil, errors.New("input is not an APK/ZIP")
 	}
-	meta, err := inspectAPK(apk, version, "aarch64")
+	var inspection apkInspection
+	meta, err := inspection.inspect(apk, version, "aarch64")
 	if err != nil {
 		return nil, err
 	}
-	apkZip, err := zip.NewReader(bytes.NewReader(apk), int64(len(apk)))
-	if err != nil {
-		return nil, err
-	}
+	apkZip := inspection.archive
 	abi, machine, err := targetABI("aarch64")
 	if err != nil {
 		return nil, err
@@ -433,11 +444,9 @@ func prepareBrowserApk(apk []byte, version string) (*browserLaunch, error) {
 	if nativeLibs == nil {
 		nativeLibs = []string{}
 	}
-	sum := sha256.Sum256(apk)
-	digest := hex.EncodeToString(sum[:])
-	launch := fmt.Sprintf("activity=%s\naot=false\napplication=%s\ndigitalis=false\nnative=%t\npackage=%s\nsha256=%s\nversion=%s\n", property(meta.Activity), property(meta.Application), len(nativeLibs) > 0, property(meta.Package), digest, property(version))
+	launch := fmt.Sprintf("activity=%s\naot=false\napplication=%s\ndigitalis=false\nnative=%t\npackage=%s\n", property(meta.Activity), property(meta.Application), len(nativeLibs) > 0, property(meta.Package))
 	var iconBase64, iconMime string
-	table, _ := readResourceTableFromZip(apkZip)
+	table, _ := inspection.table()
 	if iconBytes, mime, ok := resolveResourceIconImage(apkZip, table, meta.IconRes); ok {
 		iconBase64 = base64.StdEncoding.EncodeToString(iconBytes)
 		iconMime = mime
@@ -449,7 +458,6 @@ func prepareBrowserApk(apk []byte, version string) (*browserLaunch, error) {
 		Application:           meta.Application,
 		Activity:              meta.Activity,
 		Version:               version,
-		SHA256:                digest,
 		Native:                len(nativeLibs) > 0,
 		NativeLibs:            nativeLibs,
 		LaunchProperties:      launch,
@@ -459,11 +467,11 @@ func prepareBrowserApk(apk []byte, version string) (*browserLaunch, error) {
 	}, nil
 }
 
-func jsPrepareBrowserApk(this js.Value, args []js.Value) any {
+func jsBrowserApk(args []js.Value, prepare func([]byte, string) (*browserLaunch, error)) any {
 	if len(args) != 2 {
 		return map[string]any{"error": "expected APK bytes and Shiraz runtime version"}
 	}
-	result, err := prepareBrowserApk(bytesFromJS(args[0]), args[1].String())
+	result, err := prepare(bytesFromJS(args[0]), args[1].String())
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
@@ -555,6 +563,11 @@ func main() {
 	js.Global().Set("shirazBuildFlatpakFromApk", js.FuncOf(jsBuildFlatpakFromApk))
 	js.Global().Set("shirazBuildMacAppFromApk", js.FuncOf(jsBuildMacAppFromApk))
 	js.Global().Set("shirazInspectApk", js.FuncOf(jsInspectApk))
-	js.Global().Set("shirazPrepareBrowserApk", js.FuncOf(jsPrepareBrowserApk))
+	js.Global().Set("shirazPrepareBrowserApk", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		return jsBrowserApk(args, prepareBrowserApk)
+	}))
+	js.Global().Set("shirazInspectBrowserApk", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		return jsBrowserApk(args, inspectBrowserApk)
+	}))
 	select {}
 }

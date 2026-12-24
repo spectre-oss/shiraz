@@ -1,0 +1,23 @@
+--- a/linker/linker.c
++++ b/linker/linker.c
+@@ -83,7 +83,7 @@
+ #define SO_MAX 128
+ 
+ /* Assume average path length of 64 and max 8 paths */
+-#define LDPATH_BUFSIZE	  512
++#define LDPATH_BUFSIZE	  4096
+ #define LDPATH_MAX	  8
+ 
+ #define LDPRELOAD_BUFSIZE 512
+@@ -2277,9 +2277,9 @@
+ 			// FIXME: clean up apkenv_reloc_library so we don't need to do this
+ 			// (this function expects an array, and will probably be extra slow like this)
+ #if defined(USE_RELA)
+-			fprintf(stderr, "calling apkenv_reloc_library with packed reloc: {.offset = 0x%lx, .r_info = 0x%lx, .r_addend = 0x%lx}\n", reloc.r_offset, reloc.r_info, reloc.r_addend);
++			TRACE("calling apkenv_reloc_library with packed reloc: {.offset = 0x%lx, .r_info = 0x%lx, .r_addend = 0x%lx}\n", reloc.r_offset, reloc.r_info, reloc.r_addend);
+ #else
+-			fprintf(stderr, "calling apkenv_reloc_library with packed reloc: {.offset = 0x%lx, .r_info = 0x%lx}\n", reloc.r_offset, reloc.r_info);
++			TRACE("calling apkenv_reloc_library with packed reloc: {.offset = 0x%lx, .r_info = 0x%lx}\n", reloc.r_offset, reloc.r_info);
+ #endif
+ 			ret = apkenv_reloc_library(si, &reloc, 1);
+ 			if (unlikely(ret))

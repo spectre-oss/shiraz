@@ -3,11 +3,13 @@ package android.content.res;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
-/** Original-APK resources on an initial API-27/mdpi virtual display. */
+/** Original-APK resources on an initial API-28/mdpi virtual display. */
 public class Resources {
     static { System.loadLibrary("shiraz-resources"); }
     private volatile long handle;
     private volatile ResourcesImpl mResourcesImpl;
+    private ClassLoader mClassLoader = ClassLoader.getSystemClassLoader();
+    public ClassLoader getClassLoader() { return mClassLoader; }
     private final String apkPath;
     private final String[] splitPaths;
     private Resources parent;
@@ -37,6 +39,7 @@ public class Resources {
     private AssetManager assets;
     /** Creates an unattached resource facade; an implementation is installed by the runtime. */
     public Resources(ClassLoader classLoader) {
+        if (classLoader != null) mClassLoader = classLoader;
         this.apkPath=null;this.splitPaths=new String[0];this.processSystem=false;
         this.baseMetrics=new android.util.DisplayMetrics();
     }
@@ -101,21 +104,54 @@ public class Resources {
     public static Resources shirazOpen(String apk, int width, int height) {
         return new Resources(apk, width, height, Locale.getDefault(),false);
     }
-    public synchronized Resources shirazWithConfiguration(Configuration changes) {
-        if(changes==null)throw new NullPointerException("overrideConfiguration");
-        requireOpen();
-        for(java.util.Iterator<Resources> it=children.iterator();it.hasNext();)if(it.next().handle==0)it.remove();
-        if(depth>=32)throw new IllegalStateException("Configuration context nesting limit");
-        if(familySize.incrementAndGet()>128){familySize.decrementAndGet();throw new IllegalStateException("Configuration resource limit");}
-        Resources child=null;
+    /** Shares the package archives but owns an independent resource configuration. */
+    @Deprecated
+    public Resources(AssetManager assets, android.util.DisplayMetrics display, Configuration changes) {
+        this(assets.shirazResourceOwner(), assets, display, changes);
+    }
+    private Resources(Resources source, AssetManager shared, android.util.DisplayMetrics display,
+                      Configuration changes) {
+        this(source, source.displayState(), shared, display, changes);
+    }
+    private Resources(Resources source, DisplayState state, AssetManager shared,
+                      android.util.DisplayMetrics display, Configuration changes) {
+        this(source.apkPath, source.splitPaths, state.physical.widthPixels, state.physical.heightPixels,
+             state.configuration.locale, source.processSystem, state.physical.densityDpi);
         try {
-            child=new Resources(apkPath,splitPaths,width,height,configuration.locale,processSystem,160);
-            child.updateConfiguration(configuration,metrics);
-            child.updateConfiguration(new Configuration(changes),null);
-            child.override=new Configuration(changes);child.parentConfiguration=new Configuration(configuration);
-            child.parent=this;child.depth=depth+1;child.familySize=familySize;
-            children.add(child);return child;
-        } catch(Throwable failure) {boolean counted=child!=null&&child.parent!=null;if(child!=null)child.closeOwned();if(!counted)familySize.decrementAndGet();throw failure;}
+            applyConfiguration(state.configuration, state.physical);
+            override = changes == null ? new Configuration() : new Configuration(changes);
+            if (changes == null) override.fontScale = 0;
+            if (display != null && override.densityDpi == 0) override.densityDpi = display.densityDpi;
+            applyConfiguration(override, display);
+            mClassLoader = source.mClassLoader;
+            assets = shared;
+            parentConfiguration = state.configuration;
+            source.attachChild(this);
+        } catch (Throwable failure) {
+            closeOwned();
+            throw failure;
+        }
+    }
+    private synchronized void attachChild(Resources child) {
+        requireOpen();
+        for (java.util.Iterator<Resources> it = children.iterator(); it.hasNext();) {
+            if (it.next().handle == 0) it.remove();
+        }
+        if (depth >= 32) throw new IllegalStateException("Configuration context nesting limit");
+        if (familySize.incrementAndGet() > 128) {
+            familySize.decrementAndGet();
+            throw new IllegalStateException("Configuration resource limit");
+        }
+        child.familySize = familySize;
+        child.depth = depth + 1;
+        child.parent = this;
+        children.add(child);
+    }
+    public synchronized Resources shirazWithConfiguration(Configuration changes) {
+        if (changes == null) throw new NullPointerException("overrideConfiguration");
+        Resources owner = facadeOwner();
+        if (owner != null) return owner.shirazWithConfiguration(changes);
+        return new Resources(this, null, null, changes);
     }
     public void shirazClose() {
         if(apkPath==null&&mResourcesImpl!=null)throw new UnsupportedOperationException("A resource facade does not own its resource manager");
@@ -185,6 +221,14 @@ public class Resources {
         if (out == null) throw new NullPointerException("typed value"); requireOpen();
         if (density < 0 || density > 65535) throw new IllegalArgumentException("Resource density");
         resourceValue(id,density,resolveRefs,false,out);
+    }
+    /** Manifest android:value uses TypedArray semantics. A complex entry
+     * resolves to a reference to its bag, unlike scalar getValue(). */
+    public synchronized void shirazMetadataValue(int id, android.util.TypedValue out) {
+        Resources owner = facadeOwner();
+        if (owner != null) { owner.shirazMetadataValue(id, out); return; }
+        requireOpen();
+        resourceValue(id, 0, true, true, out);
     }
     private android.util.TypedValue scalar(int id,int type) {
         android.util.TypedValue value=new android.util.TypedValue(); getValue(id,value,true);
@@ -481,6 +525,10 @@ public class Resources {
     }
     public synchronized void updateConfiguration(Configuration changes, android.util.DisplayMetrics display) {
         Resources owner=facadeOwner();if(owner!=null){owner.updateConfiguration(changes,display);return;}
+        applyConfiguration(changes, display);
+    }
+    // Constructors must not call a subclass override before its fields exist.
+    private void applyConfiguration(Configuration changes, android.util.DisplayMetrics display) {
         requireOpen();
         Configuration next = new Configuration(configuration);
         if (changes != null) {

@@ -16,7 +16,7 @@ int __system_property_get(const char* name, char* value) {
         else if (strcmp(name, "ro.build.version.release") == 0)
             configured = getenv("SHIRAZ_ANDROID_RELEASE");
         else if (strcmp(name, "ro.build.version.sdk") == 0)
-            configured = "27";
+            configured = "28";
         if (!configured) {
             for (size_t i = 0;
                  i < sizeof(shiraz_profile_properties) / sizeof(shiraz_profile_properties[0]); ++i)

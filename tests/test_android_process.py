@@ -28,7 +28,7 @@ class AndroidProcessBridgeTests(unittest.TestCase):
             for name, expected in (
                 (b'ro.build.display.id', display),
                 (b'ro.build.version.release', b'8.1.0'),
-                (b'ro.build.version.sdk', b'27'),
+                (b'ro.build.version.sdk', b'28'),
             ):
                 output = ctypes.create_string_buffer(92)
                 self.assertEqual(property_get(name, output), len(expected))

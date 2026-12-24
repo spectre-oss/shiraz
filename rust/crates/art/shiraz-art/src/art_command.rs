@@ -217,6 +217,15 @@ pub fn app_data_path(
     package: &str,
     env: &BTreeMap<String, String>,
 ) -> Result<PathBuf> {
+    profile_data_path(root, package, env, false)
+}
+
+pub(crate) fn profile_data_path(
+    root: &Path,
+    package: &str,
+    env: &BTreeMap<String, String>,
+    isolated: bool,
+) -> Result<PathBuf> {
     if !is_valid_java_name(package) {
         return Err(ArtError::Format("Invalid package name".to_owned()));
     }
@@ -225,7 +234,12 @@ pub fn app_data_path(
         .filter(|value| !value.is_empty())
         .map(Path::new)
         .unwrap_or(root);
-    let expected = resolve_non_strict(base)?.join("data/apps").join(package);
+    let scope = if isolated {
+        "data/isolated/apps"
+    } else {
+        "data/apps"
+    };
+    let expected = resolve_non_strict(base)?.join(scope).join(package);
     if local_path(base, &expected, "data")? != expected || expected.is_symlink() {
         return Err(ArtError::Format(
             "App data must not alias another profile".into(),
@@ -1130,14 +1144,14 @@ pub(crate) fn validate_common_launch_bounds(
             "frames must be between 1 and 600".to_owned(),
         ));
     }
+    // Match the highest SDK advertised by android.os.Build.VERSION.SDK_INT.
     if let Some(ref minimum) = manifest.min_sdk
         && !minimum.is_empty()
         && (!minimum.bytes().all(|b| b.is_ascii_digit())
-            || minimum.parse::<u32>().is_err_and(|_| true)
-            || minimum.parse::<u32>().unwrap_or(u32::MAX) > 27)
+            || minimum.parse::<u32>().unwrap_or(u32::MAX) > 28)
     {
         return Err(ArtError::Format(
-            "APK requires a newer Android API profile than the current experimental API-27 subset"
+            "APK requires a newer Android API profile than the current experimental API-28 subset"
                 .to_owned(),
         ));
     }
@@ -1191,6 +1205,11 @@ pub fn prepare_direct_activity(opts: &DirectActivityOptions) -> Result<PreparedD
 pub fn prepare_direct_activity_ref(
     opts: &DirectActivityRefOptions<'_>,
 ) -> Result<PreparedDirectActivity> {
+    if crate::art_runner::requires_isolation(&opts.report.manifest.package) {
+        return Err(ArtError::Permission(
+            "Isolated apps require a direct sandboxed run without the session broker".into(),
+        ));
+    }
     let mut env_in = opts.environ.clone();
     ensure_nix_runtime_env(&mut env_in, Some(opts.root));
 

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -815,7 +816,20 @@ func featureRecord(item *xmlNode, grouped bool) (map[string]string, int, error) 
 	return rec, gles, nil
 }
 
+// Share the directory and lazily decoded resources between the manifest,
+// native library inspection and app icon for a single launch. Neither the
+// archive nor its resource table should outlive the inspection.
+type apkInspection struct {
+	archive *zip.Reader
+	table   func() (*resourceTable, error)
+}
+
 func inspectAPK(apk []byte, version string, architecture string) (metadata, error) {
+	var inspection apkInspection
+	return inspection.inspect(apk, version, architecture)
+}
+
+func (inspection *apkInspection) inspect(apk []byte, version string, architecture string) (metadata, error) {
 	var result metadata
 	abi, _, err := targetABI(architecture)
 	if err != nil {
@@ -829,6 +843,10 @@ func inspectAPK(apk []byte, version string, architecture string) (metadata, erro
 	if err != nil {
 		return result, fmt.Errorf("APK ZIP data is invalid or incomplete (%d bytes): %w", len(apk), err)
 	}
+	inspection.archive = archive
+	inspection.table = sync.OnceValues(func() (*resourceTable, error) {
+		return readResourceTableFromZip(archive)
+	})
 	var manifest *zip.File
 	hasDex := false
 	seenEntries := map[string]bool{}
@@ -844,10 +862,10 @@ func inspectAPK(apk []byte, version string, architecture string) (metadata, erro
 			return result, errors.New("unsafe APK entry")
 		}
 		seenEntries[name] = true
-		total += file.UncompressedSize64
-		if total > 768<<20 || file.Flags&1 != 0 {
+		if file.UncompressedSize64 > (768<<20)-total || file.Flags&1 != 0 {
 			return result, errors.New("APK exceeds processing limits")
 		}
+		total += file.UncompressedSize64
 		if strings.HasPrefix(name, "lib/") && strings.HasSuffix(name, ".so") {
 			hasNative = true
 			if strings.HasPrefix(name, "lib/"+abi+"/") {
@@ -894,7 +912,7 @@ func inspectAPK(apk []byte, version string, architecture string) (metadata, erro
 		min = "1"
 	}
 	n, err := strconv.Atoi(min)
-	if err != nil || n > 27 {
+	if err != nil || n < 0 || n > 28 {
 		return result, errors.New("APK minSdk is unsupported")
 	}
 	if app.androidAttr("enabled") == "false" {
@@ -1118,7 +1136,7 @@ func inspectAPK(apk []byte, version string, architecture string) (metadata, erro
 
 	// activities
 	activities := app.nodes("activity")
-	if len(activities) > 512 {
+	if len(activities) > 1024 {
 		return result, errors.New("activity declaration limit")
 	}
 	seenActivities := map[string]bool{}
@@ -1203,7 +1221,7 @@ func inspectAPK(apk []byte, version string, architecture string) (metadata, erro
 	for i, alias := range aliases {
 		name := qualify(pkg, alias.androidAttr("name"))
 		target := qualify(pkg, alias.androidAttr("targetActivity"))
-		if name == "" || target == "" || seenAliases[name] || seenActivities[name] {
+		if name == "" || target == "" || seenAliases[name] || (seenActivities[name] && name != target) {
 			return result, errors.New("invalid or duplicate activity alias")
 		}
 		seenAliases[name] = true
@@ -1476,14 +1494,14 @@ func inspectAPK(apk []byte, version string, architecture string) (metadata, erro
 	}
 
 	// Resolve resource-backed component enabled/exported/process flags via resources.arsc.
-	if err := normalizeManifestFlags(archive, facts); err != nil {
+	if err := normalizeManifestFlags(inspection.table, facts); err != nil {
 		return result, err
 	}
 
 	// Best-effort resolved label via resources.arsc (for desktop entries and Flatpak metadata).
 	labelRes := app.androidRefUint32("label")
 	if labelRes != 0 {
-		if table, err := readResourceTableFromZip(archive); err == nil {
+		if table, err := inspection.table(); err == nil {
 			result.Label = resolveResourceLabel(table, labelRes, app.androidAttr("label"))
 		}
 	} else {

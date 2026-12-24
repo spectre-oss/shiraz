@@ -38,5 +38,6 @@ final class HostProtectedStorageContext extends ContextWrapper implements java.i
   if((mode&MODE_NO_LOCALIZED_COLLATORS)!=0)flags|=SQLiteDatabase.NO_LOCALIZED_COLLATORS;
   return SQLiteDatabase.openDatabase(getDatabasePath(name).getPath(),factory,flags,handler);
  }
+ void finishProcess(){preferences.finishProcess();}
  @Override public void close(){preferences.close();}
 }

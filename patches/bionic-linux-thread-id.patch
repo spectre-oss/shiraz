@@ -1,0 +1,32 @@
+--- a/pthread_wrapper/libpthread.c
++++ b/pthread_wrapper/libpthread.c
+@@ -1,6 +1,7 @@
+ #include <stdint.h>
+ #include <stdbool.h>
+ #include <unistd.h>
++#include <sys/syscall.h>
+ #include <memory.h>
+ #include <pthread.h>
+ #include <semaphore.h>
+@@ -405,6 +406,21 @@
+ 	return ret;
+ }
+ 
++pid_t bionic_pthread_gettid_np(bionic_pthread_t thread)
++{
++	pthread_t target = (pthread_t)thread;
++	if (pthread_equal(pthread_self(), target))
++		return (pid_t)syscall(SYS_gettid);
++
++	/* Linux encodes the complemented TID above the three clock
++	 * selector bits. Use the supported pthread handle lookup on
++	 * hosts predating glibc's own pthread_gettid_np. */
++	clockid_t clock;
++	if (pthread_getcpuclockid(target, &clock) || clock >= 0 || !(clock & 4))
++		return -1;
++	return (pid_t)(~(uint32_t)clock >> 3);
++}
++
+ int bionic_pthread_getattr_np(bionic_pthread_t thread, bionic_attr_t *attr)
+ {
+ 	assert(thread && attr);

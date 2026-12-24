@@ -51,7 +51,22 @@ public final class XmlAttributes {
     }
     public int dimension(String name,int fallback,boolean layout){BinaryXml.Value v=resolve(raw(name));if(v==null||v.type==0)return fallback;if(v.type==5){float pixels=TypedValue.complexToDimension(v.data,context.getResources().getDisplayMetrics());if(!Float.isFinite(pixels)||Math.abs(pixels)>8192)throw new IllegalArgumentException("XML dimension bound");return TypedValue.complexToDimensionPixelSize(v.data,context.getResources().getDisplayMetrics());}if(v.type>=16&&v.type<=31&&(v.data==0||layout&&(v.data==-1||v.data==-2)))return v.data;throw new IllegalArgumentException("XML dimension "+name);}
     public int reference(String name,int fallback){TypedValue value=selected(name);if(value==null||value.type==0)return fallback;if(value.resourceId!=0)return value.resourceId;if(value.type==1)return value.data;throw new IllegalArgumentException("XML resource reference "+name);}
-    public String text(String name){BinaryXml.Value value=resolve(raw(name));return value==null||value.type==0?null:value.type==3?value.text:TypedValue.coerceToString(value.type,value.data);}
+    public String text(String name) {
+        BinaryXml.Value value = raw(name);
+        // An app can provide strings through its own Resources subclass even
+        // when there is no corresponding scalar in the compiled table.
+        if (value != null && value.type == TypedValue.TYPE_REFERENCE) {
+            if (value.data == 0) return null;
+            CharSequence text;
+            try { text = context.getResources().getText(value.data); }
+            catch (Resources.NotFoundException missing) { return null; }
+            return text == null ? null : text.toString();
+        }
+        value = resolve(value);
+        return value == null || value.type == TypedValue.TYPE_NULL ? null
+            : value.type == TypedValue.TYPE_STRING ? value.text
+            : TypedValue.coerceToString(value.type, value.data);
+    }
     public Drawable drawable(String name){TypedValue value=selected(name);if(value==null||value.type==0||value.type==1&&value.data==0)return null;if(value.isColorType())return new ColorDrawable(value.data);if(value.resourceId!=0)return context.getResources().getDrawable(value.resourceId,context.getTheme());BinaryXml.Value v=resolve(raw(name));if(v==null||v.type==0)return null;if(v.type>=28&&v.type<=31)return new ColorDrawable(v.data);throw new UnsupportedOperationException("XML drawable attribute "+name);}
     public void reject(String names){for(String name:names.split(" ")){TypedValue value=selected(name);if(value!=null&&value.type!=TypedValue.TYPE_NULL)throw new UnsupportedOperationException("XML attribute is not implemented: "+name);}}
 }

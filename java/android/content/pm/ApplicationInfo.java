@@ -6,6 +6,7 @@ public class ApplicationInfo extends PackageItemInfo implements Parcelable {
     public static final int FLAG_DEBUGGABLE = 2, FLAG_HAS_CODE = 4, FLAG_USES_CLEARTEXT_TRAFFIC = 1 << 27;
     public String className, processName, sourceDir, publicSourceDir, dataDir, nativeLibraryDir;
     public String[] splitSourceDirs, splitPublicSourceDirs;
+    public String primaryCpuAbi, secondaryCpuAbi;
     public String backupAgentName, manageSpaceActivityName, appComponentFactory, permission, taskAffinity;
     public String compileSdkVersionCodename, deviceProtectedDataDir;
     public String[] sharedLibraryFiles, splitNames;

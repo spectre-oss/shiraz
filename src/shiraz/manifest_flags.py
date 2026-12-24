@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Bounded static manifest flags for the API-27, normal-UI enrollment profile.
+"""Bounded static manifest flags for the API-28, normal-UI enrollment profile.
 
 Other configuration axes are rejected rather than guessed. Runtime and enrollment
 must use the same profile when consuming these security-relevant booleans.
@@ -10,7 +10,7 @@ import struct
 from .apk import FormatError
 
 
-def select(table, ident, *, sdk=27, ui_type=1):
+def select(table, ident, *, sdk=28, ui_type=1):
     candidates = []
     for _, kind, value, raw in table.values(ident, configuration=True):
         config = bytearray(raw)

@@ -10,7 +10,9 @@ public final class Message implements Parcelable {
     long when;
     Message next;
     public Messenger replyTo;
-    private boolean used, recycled, asynchronous;
+    static final int FLAG_IN_USE = 1, FLAG_ASYNCHRONOUS = 2;
+    int flags;
+    private boolean recycled;
     public Message() { }
     public static Message obtain() { return new Message(); }
     public static Message obtain(Message source) {
@@ -27,7 +29,7 @@ public final class Message implements Parcelable {
     public void copyFrom(Message source) {
         what = source.what; arg1 = source.arg1; arg2 = source.arg2; obj = source.obj;
         replyTo = source.replyTo; sendingUid = source.sendingUid;
-        data = source.data == null ? null : new Bundle(source.data); asynchronous = source.asynchronous;
+        data = source.data == null ? null : new Bundle(source.data); setAsynchronous(source.isAsynchronous());
     }
     public Handler getTarget() { return target; }
     public void setTarget(Handler target) { this.target = target; }
@@ -36,19 +38,19 @@ public final class Message implements Parcelable {
     public Bundle getData() { if (data == null) data = new Bundle(); return data; }
     public Bundle peekData() { return data; }
     public void setData(Bundle data) { this.data = data; }
-    public boolean isAsynchronous() { return asynchronous; }
-    public void setAsynchronous(boolean value) { asynchronous = value; }
+    public boolean isAsynchronous() { return (flags & FLAG_ASYNCHRONOUS) != 0; }
+    public void setAsynchronous(boolean value) { if (value) flags |= FLAG_ASYNCHRONOUS; else flags &= ~FLAG_ASYNCHRONOUS; }
     public void sendToTarget() { if (target == null) throw new IllegalStateException("Message has no target"); target.sendMessage(this); }
     synchronized void markInUse() {
-        if (used || recycled) throw new IllegalStateException("Message is already in use or recycled");
-        used = true;
+        if ((flags & FLAG_IN_USE) != 0 || recycled) throw new IllegalStateException("Message is already in use or recycled");
+        flags |= FLAG_IN_USE;
     }
     public synchronized void recycle() {
-        if (used) throw new IllegalStateException("Cannot recycle a queued/dispatching message");
+        if ((flags & FLAG_IN_USE) != 0 && !recycled) throw new IllegalStateException("Cannot recycle a queued/dispatching message");
         recycleUnchecked();
     }
     synchronized void recycleUnchecked() {
-        used = false; recycled = true; target = null; callback = null; data = null; obj = null; next = null;
+        flags = FLAG_IN_USE; recycled = true; target = null; callback = null; data = null; obj = null; next = null;
         replyTo = null; sendingUid = -1;
     }
     public int describeContents() { return 0; }

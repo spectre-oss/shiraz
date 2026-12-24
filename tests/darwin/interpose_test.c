@@ -98,7 +98,7 @@ static int run_process(const char* host_file) {
     char val[92] = {0};
     assert(prop_get("ro.build.display.id", val) > 0 && strcmp(val, "shiraz-test-display") == 0);
     assert(prop_get("ro.build.version.release", val) > 0 && strcmp(val, "15") == 0);
-    assert(prop_get("ro.build.version.sdk", val) == 2 && strcmp(val, "27") == 0);
+    assert(prop_get("ro.build.version.sdk", val) == 2 && strcmp(val, "28") == 0);
     assert(prop_get("ro.product.model", val) > 0 && strcmp(val, "ShirazMac") == 0);
 
     void* (*b_malloc)(size_t) = NULL;

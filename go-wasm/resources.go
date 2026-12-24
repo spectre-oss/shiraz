@@ -300,7 +300,7 @@ func (t *resourceTable) values(resID uint32) ([]resourceValue, error) {
 	return out, nil
 }
 
-// selectManifestFlag mirrors src/shiraz/manifest_flags.py for API 27 normal UI.
+// selectManifestFlag mirrors src/shiraz/manifest_flags.py for API 28 normal UI.
 func selectManifestFlag(table *resourceTable, ident uint32, sdk uint16, uiType byte) (byte, uint32, error) {
 	vals, err := table.values(ident)
 	if err != nil {
@@ -385,7 +385,7 @@ func resolveManifestFlagValue(table *resourceTable, ident uint32) (byte, uint32,
 			return 0, 0, errors.New("cyclic manifest flag resource")
 		}
 		seen[ident] = true
-		kind, val, err := selectManifestFlag(table, ident, 27, 1)
+		kind, val, err := selectManifestFlag(table, ident, 28, 1)
 		if err != nil {
 			return 0, 0, err
 		}
@@ -398,7 +398,7 @@ func resolveManifestFlagValue(table *resourceTable, ident uint32) (byte, uint32,
 	return 0, 0, errors.New("manifest flag reference depth exceeded")
 }
 
-func normalizeManifestFlags(archive *zip.Reader, facts map[string]string) error {
+func normalizeManifestFlags(loadTable func() (*resourceTable, error), facts map[string]string) error {
 	type pendingFlag struct {
 		key   string
 		field string
@@ -440,7 +440,7 @@ func normalizeManifestFlags(archive *zip.Reader, facts map[string]string) error 
 	if len(pending) > 4096 {
 		return errors.New("manifest resource flag count limit")
 	}
-	table, err := readResourceTableFromZip(archive)
+	table, err := loadTable()
 	if err != nil {
 		return err
 	}

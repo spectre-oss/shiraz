@@ -456,7 +456,7 @@ pub fn application_metadata(
         emit_filters(&mut values, &format!("alias.{idx}."), &alias.filters)?;
     }
 
-    if manifest.activities.len() > 512 {
+    if manifest.activities.len() > crate::manifest::MAX_ACTIVITIES {
         return Err(ApkError::Format("Activity declaration limit".to_owned()));
     }
     insert_str(

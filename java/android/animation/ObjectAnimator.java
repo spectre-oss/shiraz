@@ -56,12 +56,27 @@ public final class ObjectAnimator extends ValueAnimator {
  public static ObjectAnimator shirazOfPathData(String from,String to){
   ObjectAnimator a=new ObjectAnimator();a.setPropertyName("pathData");a.setFloatValues(0,1);a.pathMorph=new shiraz.runtime.PathData.Morph(from,to);a.morphEvaluator=a.pathMorph.newEvaluator();return a;
  }
+ // Android's primitive animator bindings can call a declared void setter
+ // even on a private view subclass. Property.of itself stays public-only.
+ private static java.lang.reflect.Method primitiveSetter(Class<?> target, String name, Class<?> type) {
+  if(type!=Float.class && type!=Integer.class)return null;
+  Class<?> argument=type==Float.class?float.class:int.class;
+  for(Class<?> owner=target;owner!=null;owner=owner.getSuperclass()){
+   try{
+    java.lang.reflect.Method candidate=owner.getDeclaredMethod(name,argument);
+    if(candidate.getReturnType()==void.class && !java.lang.reflect.Modifier.isStatic(candidate.getModifiers()))return candidate;
+   }catch(NoSuchMethodException absent){/* Try an inherited setter. */}
+  }
+  return null;
+ }
  private static Property writable(Object object,final Class type,String key,boolean needsRead){
   if(needsRead)return Property.of(object.getClass(),type,key);
   String setter="set"+Character.toUpperCase(key.charAt(0))+key.substring(1);
-  java.lang.reflect.Method found;
-  try{found=object.getClass().getMethod(setter,type==Float.class?float.class:int.class);}
-  catch(NoSuchMethodException primitive){try{found=object.getClass().getMethod(setter,type);}catch(NoSuchMethodException boxed){return Property.of(object.getClass(),type,key);}}
+  java.lang.reflect.Method found=primitiveSetter(object.getClass(),setter,type);
+  if(found==null){
+   try{found=object.getClass().getMethod(setter,type);}
+   catch(NoSuchMethodException boxed){return Property.of(object.getClass(),type,key);}
+  }
   final java.lang.reflect.Method method=found;method.setAccessible(true);
   return new Property(type,key){
    public Object get(Object target){throw new UnsupportedOperationException("Write-only animation binding");}

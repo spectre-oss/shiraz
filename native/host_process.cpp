@@ -461,6 +461,12 @@ extern "C" JNIEXPORT jint JNICALL Java_android_os_Process_getThreadPriority(JNIE
                ? entry->second.nice
                : linuxNice(current, priorityRange());
 }
+extern "C" JNIEXPORT void JNICALL Java_android_os_Process_shirazSetThreadPriority(JNIEnv* env,
+                                                                                  jclass, jint,
+                                                                                  jint) {
+    processError(env, "java/lang/SecurityException",
+                 "Changing another thread's priority is unsupported on this host");
+}
 #else
 extern "C" JNIEXPORT void JNICALL Java_android_os_Process_setThreadPriority(JNIEnv* env, jclass,
                                                                             jint priority) {
@@ -469,14 +475,13 @@ extern "C" JNIEXPORT void JNICALL Java_android_os_Process_setThreadPriority(JNIE
                      "Linux priority range is -20 through 19");
         return;
     }
-    if (setpriority(PRIO_PROCESS, id_t(syscall(SYS_gettid)), priority) && errno != EACCES &&
-        errno != EPERM)
+    if (setpriority(PRIO_PROCESS, 0, priority) && errno != EACCES && errno != EPERM)
         processError(env, "java/lang/SecurityException",
                      "Linux rejected the thread priority change");
 }
 extern "C" JNIEXPORT jint JNICALL Java_android_os_Process_getThreadPriority(JNIEnv* env, jclass,
                                                                             jint tid) {
-    if (tid < 0) {
+    if (tid < 0 || (tid && syscall(SYS_tgkill, getpid(), tid, 0) != 0)) {
         processError(env, "java/lang/IllegalArgumentException", "Invalid thread ID");
         return 0;
     }
@@ -485,6 +490,19 @@ extern "C" JNIEXPORT jint JNICALL Java_android_os_Process_getThreadPriority(JNIE
     if (value == -1 && errno)
         processError(env, "java/lang/IllegalArgumentException", "Cannot read thread priority");
     return value;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_android_os_Process_shirazSetThreadPriority(JNIEnv* env,
+                                                                                  jclass, jint tid,
+                                                                                  jint priority) {
+    // Checking a thread group with signal zero does not deliver a signal.
+    // A numeric TID alone is never permission to renice another process.
+    if (tid <= 0 || priority < -20 || priority > 19 || syscall(SYS_tgkill, getpid(), tid, 0) != 0) {
+        processError(env, "java/lang/IllegalArgumentException", "Invalid thread ID or priority");
+        return;
+    }
+    if (setpriority(PRIO_PROCESS, id_t(tid), priority) && errno != EACCES && errno != EPERM)
+        processError(env, "java/lang/IllegalArgumentException", "Cannot change thread priority");
 }
 #endif
 

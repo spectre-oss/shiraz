@@ -4,6 +4,11 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+extern pid_t bionic_pthread_gettid_np(pthread_t);
+static pthread_t process_leader;
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -63,7 +68,7 @@ static void foreach_callback(const struct prop_info* pi, void* cookie) {
     assert(len >= 0);
     assert((size_t)len == strlen(value));
     cap->count++;
-    if (strcmp(name, "ro.build.version.sdk") == 0 && strcmp(value, "27") == 0)
+    if (strcmp(name, "ro.build.version.sdk") == 0 && strcmp(value, "28") == 0)
         cap->saw_sdk = 1;
     if (strcmp(name, "ro.product.model") == 0 && strcmp(value, "Shiraz Pixel") == 0)
         cap->saw_model = 1;
@@ -72,11 +77,13 @@ static void foreach_callback(const struct prop_info* pi, void* cookie) {
 }
 
 static void* worker_thread(void* arg) {
+    assert(bionic_pthread_gettid_np(pthread_self()) == syscall(SYS_gettid));
+    assert(bionic_pthread_gettid_np(process_leader) == getpid());
     unsigned expected_count = *(unsigned*)arg;
     for (int iter = 0; iter < 100; ++iter) {
         char value[92] = {0};
         assert(__system_property_get("ro.build.version.sdk", value) == 2);
-        assert(strcmp(value, "27") == 0);
+        assert(strcmp(value, "28") == 0);
         unsigned n = 0;
         while (__system_property_find_nth(n) != NULL)
             ++n;
@@ -90,6 +97,7 @@ static void* worker_thread(void* arg) {
 }
 
 int main(int argc, char** argv) {
+    process_leader = pthread_self();
     assert(__system_properties_init() == 0);
     assert(__system_property_area_serial() == 0);
 
@@ -111,7 +119,7 @@ int main(int argc, char** argv) {
     char value[92];
     memset(value, 'Z', sizeof(value));
     assert(__system_property_get("ro.build.version.sdk", value) == 2);
-    assert(strcmp(value, "27") == 0);
+    assert(strcmp(value, "28") == 0);
     assert(errno == EBUSY);
 
     assert(__system_property_get("ro.product.cpu.abi", value) == (int)strlen(expected_abi));
@@ -169,7 +177,7 @@ int main(int argc, char** argv) {
     __system_property_read_callback(sdk, read_callback, &cap);
     assert(cap.calls == 1);
     assert(strcmp(cap.name, "ro.build.version.sdk") == 0);
-    assert(strcmp(cap.value, "27") == 0);
+    assert(strcmp(cap.value, "28") == 0);
     assert(cap.serial == (2U << 24));
     assert(errno == EBUSY);
 

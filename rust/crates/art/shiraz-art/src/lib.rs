@@ -22,6 +22,7 @@ pub mod native_payload;
 mod private_files;
 pub mod profile;
 pub mod session_locks;
+mod split_apks;
 pub mod warm_pool;
 
 pub use art_command::{

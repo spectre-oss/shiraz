@@ -20,6 +20,15 @@ public final class TapActivity extends Activity {
             }
         });
         setContentView(square);
+        // This exercises ART's implicit null checks after SDL starts. Construct
+        // a connection object only. No DNS lookup or connection is performed.
+        try {
+            if (new java.net.URL("https://example.invalid/").openConnection() == null) {
+                throw new AssertionError("Missing URL connection");
+            }
+        } catch (java.io.IOException failure) {
+            throw new AssertionError(failure);
+        }
         System.out.println("BROWSER_CREATED");
     }
 

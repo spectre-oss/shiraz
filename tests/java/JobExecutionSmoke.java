@@ -106,6 +106,10 @@ public final class JobExecutionSmoke {
    check(scheduler.schedule(new JobInfo.Builder(6,service).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())==0,"unsupported network accepted");
    check(new JobScheduler().schedule(first)==0,"unattached scheduler faked success");
    scheduler.schedule(new JobInfo.Builder(7,service).build());drain();scheduler.shirazClose();
+   check(scheduler.schedule(first)==JobScheduler.RESULT_FAILURE,"late job accepted");
+   check(scheduler.enqueue(first,new JobWorkItem(new Intent("late")))==JobScheduler.RESULT_FAILURE,"late work accepted");
+   scheduler.cancel(7);scheduler.cancelAll();
+   check(scheduler.getPendingJob(7)==null&&scheduler.getAllPendingJobs().isEmpty(),"closed jobs visible");
    check(stops==3&&destroys==4&&!host.hasWork(),"close failed to stop running job");check(lastStopReason==JobParameters.STOP_REASON_SYSTEM_PROCESSING,"session shutdown reason");
    JobScheduler cancelThenClose=new JobScheduler(host);cancelThenClose.schedule(new JobInfo.Builder(202,service).build());drain();cancelThenClose.cancel(202);cancelThenClose.shirazClose();
    check(lastStopReason==JobParameters.STOP_REASON_CANCELLED_BY_APP&&!host.hasWork(),"shutdown replaced queued cancellation reason");drain();

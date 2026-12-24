@@ -87,6 +87,7 @@ try {
   await page.locator('#runner-apk').setInputFiles(resolve(apk));
   await waitForScreen(360, [19, 100, 171], 180000);
   const cold = Date.now() - start;
+  assert.doesNotMatch(await page.locator('.runner-log-body').textContent(), /Fatal signal|Retrying once/);
   assert.ok(ranges > 0, 'The fixture never read the packaged EROFS image');
   assert.match(await page.locator('.runner-file-name').innerText(), /tap\.apk/);
   await canvas.click();

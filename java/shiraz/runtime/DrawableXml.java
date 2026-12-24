@@ -5,7 +5,7 @@ import android.graphics.drawable.*;
 import android.util.TypedValue;
 import java.util.Arrays;
 
-/** Bounded layer-list/bitmap XML inflation. Other drawable tags reject explicitly. */
+/** Bounded compiled drawable inflation, including application-provided classes. */
 public final class DrawableXml {
     private final Resources resources; private final Resources.Theme theme; private int flags;
     private DrawableXml(Resources r,Resources.Theme t){resources=r;theme=t;}
@@ -94,6 +94,31 @@ public final class DrawableXml {
             vectorTargets(child,depth+1,targets);
         }
     }
+    private Drawable customDrawable(BinaryXml.Node node) {
+        String name = node.name;
+        if ("drawable".equals(name)) {
+            name = null;
+            for (BinaryXml.Attribute attr : node.attributes) {
+                if (attr.namespace.isEmpty() && "class".equals(attr.name)) name = attr.value.text;
+            }
+        }
+        if (name == null || name.length() > 1024 || name.indexOf('.') <= 0) {
+            throw new Resources.NotFoundException("Invalid drawable class " + name);
+        }
+        try (CompiledXmlParser parser = new CompiledXmlParser(node)) {
+            Class<? extends Drawable> type = Class.forName(name, false, resources.getClassLoader())
+                .asSubclass(Drawable.class);
+            Drawable drawable = type.getConstructor().newInstance();
+            drawable.inflate(resources, parser, parser, theme);
+            return drawable;
+        } catch (ReflectiveOperationException | ClassCastException | java.io.IOException
+                 | org.xmlpull.v1.XmlPullParserException error) {
+            Resources.NotFoundException failure = new Resources.NotFoundException("Cannot inflate drawable " + name);
+            failure.initCause(error);
+            throw failure;
+        }
+    }
+
     private Drawable node(BinaryXml.Node n,int depth){
         resources.shirazClaimDrawableNode();
         if(depth>32||!n.namespace.isEmpty())throw new IllegalArgumentException("Drawable XML depth/namespace");
@@ -116,7 +141,15 @@ public final class DrawableXml {
             return new AdaptiveIconDrawable(layers[0],layers[1],layers[2]);
         }
         if(n.name.equals("shape"))return shape(n);
-        if(n.name.equals("color")){attrs(n,"color");if(!n.children.isEmpty())throw new IllegalArgumentException("Color drawable children");return new ColorDrawable(n.android("color")==null?0:colors(n.android("color")).getDefaultColor());}
+        if (n.name.equals("color")) {
+            attrs(n, "color");
+            if (!n.children.isEmpty()) throw new IllegalArgumentException("Color drawable children");
+            BinaryXml.Value value = n.android("color");
+            if (value != null && value.type == TypedValue.TYPE_ATTRIBUTE) {
+                return ColorDrawable.shirazThemedColor(value.data, theme);
+            }
+            return new ColorDrawable(value == null ? 0 : colors(value).getDefaultColor());
+        }
         if(n.name.equals("nine-patch")){
             attrs(n,"src dither autoMirrored alpha tint tintMode visible");if(!n.children.isEmpty())throw new IllegalArgumentException("Nine-patch drawable children");
             Drawable source=reference(n.android("src"));if(!(source instanceof NinePatchDrawable))throw new IllegalArgumentException("Nine-patch src must reference a compiled nine-patch");
@@ -214,6 +247,7 @@ public final class DrawableXml {
             return new ClipDrawable(child,integer(n,"gravity",3),integer(n,"clipOrientation",1));
         }
         boolean ripple=n.name.equals("ripple"),transition=n.name.equals("transition");
+        if(n.name.indexOf('.')>0||"drawable".equals(n.name))return customDrawable(n);
         if(!ripple&&!transition&&!n.name.equals("layer-list"))throw new UnsupportedOperationException("Drawable XML element "+n.name);
         attrs(n,ripple?"paddingMode color radius opacity":"paddingMode opacity");if(n.children.size()>256)throw new IllegalArgumentException("Layer count");Drawable[] children=new Drawable[n.children.size()];
         for(int i=0;i<children.length;i++){

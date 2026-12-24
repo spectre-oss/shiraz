@@ -18,8 +18,10 @@ import java.util.List;
  */
 public final class HostConnectivity {
     private HostConnectivity() {}
+    private static final boolean OFFLINE = "1".equals(System.getenv("SHIRAZ_OFFLINE"));
 
     public static NetworkInfo activeNetwork() {
+        if (OFFLINE) return null;
         if (DeviceProfile.selected()) {
             HostAppInstaller.recordAccess("connectivity:activeNetwork");
             NetworkInfo info=new NetworkInfo(ConnectivityManager.TYPE_WIFI,0,"WIFI","");
@@ -71,7 +73,7 @@ public final class HostConnectivity {
     }
 
     public static android.net.LinkProperties linkProperties(){
-        if (HostOs.windows()) return new android.net.LinkProperties();
+        if (OFFLINE || HostOs.windows()) return new android.net.LinkProperties();
         android.os.StrictMode.ThreadPolicy old=android.os.StrictMode.allowThreadDiskReads();
         try{return resolver(text(new File("/etc/resolv.conf")));}
         catch(IOException error){throw new IllegalStateException("Cannot read host resolver configuration",error);}
@@ -103,7 +105,7 @@ public final class HostConnectivity {
     }
 
     /** Whether a wireless interface is administratively up; no scan or network identifiers. */
-    public static boolean wifiEnabled(){if(DeviceProfile.selected()){HostAppInstaller.recordAccess("connectivity:wifiEnabled");return Boolean.parseBoolean(DeviceProfile.get("wifi.enabled","false"));}if(HostOs.darwin()){NetworkInfo active=darwinActiveNetwork();return active!=null&&active.getType()==ConnectivityManager.TYPE_WIFI;}if(HostOs.windows()){NetworkInfo active=windowsActiveNetwork();return active!=null&&active.getType()==ConnectivityManager.TYPE_WIFI;}android.os.StrictMode.ThreadPolicy old=android.os.StrictMode.allowThreadDiskReads();try{return wifiEnabled(new File("/sys/class/net"));}catch(IOException error){throw new IllegalStateException("Cannot read Wi-Fi interface status",error);}finally{android.os.StrictMode.setThreadPolicy(old);}}
+    public static boolean wifiEnabled(){if(OFFLINE)return false;if(DeviceProfile.selected()){HostAppInstaller.recordAccess("connectivity:wifiEnabled");return Boolean.parseBoolean(DeviceProfile.get("wifi.enabled","false"));}if(HostOs.darwin()){NetworkInfo active=darwinActiveNetwork();return active!=null&&active.getType()==ConnectivityManager.TYPE_WIFI;}if(HostOs.windows()){NetworkInfo active=windowsActiveNetwork();return active!=null&&active.getType()==ConnectivityManager.TYPE_WIFI;}android.os.StrictMode.ThreadPolicy old=android.os.StrictMode.allowThreadDiskReads();try{return wifiEnabled(new File("/sys/class/net"));}catch(IOException error){throw new IllegalStateException("Cannot read Wi-Fi interface status",error);}finally{android.os.StrictMode.setThreadPolicy(old);}}
     static boolean wifiEnabled(File sysNet)throws IOException{
         File[] links=sysNet.listFiles();if(links==null)throw new IOException("Network interfaces unavailable");
         for(File link:links){if(!new File(link,"wireless").isDirectory())continue;String flags=text(new File(link,"flags")).trim();long value=number(flags.startsWith("0x")?flags.substring(2):flags,16);if((value&1)!=0)return true;}return false;

@@ -120,8 +120,19 @@ public final class HostPackageManager extends PackageManager {
         if (value == null || value.isEmpty()) throw new IllegalArgumentException("Missing package metadata: " + key);
         return value;
     }
-    // API 27, single user 0: MATCH_ANY_USER cannot expand this registry to another user.
-    private static final int PACKAGE_QUERY_FLAGS=MATCH_ANY_USER|MATCH_DIRECT_BOOT_AUTO|GET_GIDS|GET_SIGNING_CERTIFICATES|GET_SIGNATURES|GET_META_DATA|GET_PERMISSIONS|GET_DISABLED_COMPONENTS|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|0x1|0x2|0x4|0x8|0x10|0x20|0x2000|0x4000|0x8000;
+    // Single user. There are no preinstalled apps waiting for first use,
+    // so MATCH_DISABLED_UNTIL_USED_COMPONENTS adds no packages here.
+    private static final int COMPONENT_QUERY_FLAGS = MATCH_DIRECT_BOOT_AUTO | GET_META_DATA
+        | MATCH_DISABLED_COMPONENTS | MATCH_DIRECT_BOOT_AWARE | MATCH_DIRECT_BOOT_UNAWARE
+        | MATCH_DISABLED_UNTIL_USED_COMPONENTS | MATCH_UNINSTALLED_PACKAGES;
+    private void applyComponentState(android.content.pm.ComponentInfo component) {
+        android.content.ComponentName id = new android.content.ComponentName(component.packageName, component.name);
+        switch (getComponentEnabledSetting(id)) {
+            case COMPONENT_ENABLED_STATE_ENABLED: component.enabled = true; break;
+            case COMPONENT_ENABLED_STATE_DISABLED: component.enabled = false; break;
+        }
+    }
+    private static final int PACKAGE_QUERY_FLAGS=GET_SHARED_LIBRARY_FILES|MATCH_ANY_USER|MATCH_DIRECT_BOOT_AUTO|GET_GIDS|GET_SIGNING_CERTIFICATES|GET_SIGNATURES|GET_META_DATA|GET_PERMISSIONS|GET_DISABLED_COMPONENTS|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|0x1|0x2|0x4|0x8|0x10|0x20|0x2000|0x4000|MATCH_DISABLED_UNTIL_USED_COMPONENTS;
     private void query(String packageName, int flags) throws NameNotFoundException {
         if (!name.equals(packageName)) throw new NameNotFoundException(packageName);
         if ((flags&~PACKAGE_QUERY_FLAGS)!=0) throw new UnsupportedOperationException("Package query flags are not implemented: " + flags);
@@ -160,12 +171,13 @@ public final class HostPackageManager extends PackageManager {
             if(key.isEmpty()||key.length()>4096||value==null||value.length()>65536)throw new IllegalArgumentException("Component metadata value bounds");
             if(kind.equals("resource")||kind.equals("resource_name"))result.putInt(key,metadataResource(item,kind,value));
             else if(kind.equals("reference")||kind.equals("reference_name")) {
-                android.util.TypedValue typed=new android.util.TypedValue();context.getResources().getValue(metadataResource(item,kind,value),typed,true);
+                android.util.TypedValue typed=new android.util.TypedValue();context.getResources().shirazMetadataValue(metadataResource(item,kind,value),typed);
                 if(typed.type==3)result.putString(key,typed.string==null?null:typed.string.toString());
                 else if(typed.type==4)result.putFloat(key,typed.getFloat());
                 else if(typed.type==18)result.putBoolean(key,typed.data!=0);
                 else if(typed.type>=16&&typed.type<=31)result.putInt(key,typed.data);
-                else throw new UnsupportedOperationException("Unsupported component metadata resource type "+typed.type);
+                // Only primitive android:value entries belong in the bundle.
+                // android:resource above preserves the ID even for arrays and styles.
             }
             else if(kind.equals("string"))result.putString(key,value);
             else if(kind.equals("boolean"))result.putBoolean(key,bool(item+"value",false));
@@ -181,7 +193,7 @@ public final class HostPackageManager extends PackageManager {
     private java.util.List<android.content.pm.ResolveInfo> queryActivityComponents(android.content.Intent intent,int flags,boolean receiver){
         if(intent==null)throw new NullPointerException("intent");
         int selectorDepth=0;while(intent.getComponent()==null&&intent.getSelector()!=null){if(++selectorDepth>32)throw new IllegalArgumentException("Intent selector depth");intent=intent.getSelector();}
-        int allowed=MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|MATCH_DEFAULT_ONLY|GET_RESOLVED_FILTER|MATCH_ALL|MATCH_SYSTEM_ONLY|MATCH_UNINSTALLED_PACKAGES;
+        int allowed=MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DISABLED_UNTIL_USED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|MATCH_DEFAULT_ONLY|GET_RESOLVED_FILTER|MATCH_ALL|MATCH_SYSTEM_ONLY|MATCH_UNINSTALLED_PACKAGES;
         if((flags&~allowed)!=0)throw new UnsupportedOperationException("Activity resolution flags: "+flags);
         java.util.ArrayList<android.content.pm.ResolveInfo> result=new java.util.ArrayList<android.content.pm.ResolveInfo>();
         // Packaged APKs and the in-app camera adapter are not Android system packages.
@@ -191,7 +203,7 @@ public final class HostPackageManager extends PackageManager {
         if(intent.getPackage()!=null&&!name.equals(intent.getPackage()))return result;
         String componentKind=receiver?"receiver":"activity";
         int count=integer(componentKind+".count",0),aliases=receiver?0:integer("alias.count",0);
-        if(count<0||count>(receiver?256:512)||aliases<0||aliases>256)throw new IllegalArgumentException("Activity declaration count");
+        if(count<0||count>(receiver?256:ActivityConfigurationPolicy.MAX_ACTIVITIES)||aliases<0||aliases>256)throw new IllegalArgumentException("Activity declaration count");
         for(int i=0;i<count+aliases;i++){
             String prefix=i<count?componentKind+"."+i+".":"alias."+(i-count)+".";
             android.content.ComponentName component=new android.content.ComponentName(name,required(prefix+"name"));
@@ -218,7 +230,7 @@ public final class HostPackageManager extends PackageManager {
     }
     @Override public java.util.List<android.content.pm.ResolveInfo> queryIntentContentProviders(android.content.Intent intent,int flags){
         if(intent==null)throw new NullPointerException("intent");
-        int allowed=MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|MATCH_DEFAULT_ONLY|GET_RESOLVED_FILTER;
+        int allowed=MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DISABLED_UNTIL_USED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|MATCH_DEFAULT_ONLY|GET_RESOLVED_FILTER;
         if((flags&~allowed)!=0)throw new UnsupportedOperationException("Provider resolution flags: "+flags);
         java.util.ArrayList<android.content.pm.ResolveInfo> result=new java.util.ArrayList<android.content.pm.ResolveInfo>();
         if(intent.getPackage()!=null&&!name.equals(intent.getPackage()))return result;
@@ -257,7 +269,7 @@ public final class HostPackageManager extends PackageManager {
                 return matches;
             }
         }
-        int allowed=MATCH_DEFAULT_ONLY|MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|GET_RESOLVED_FILTER;
+        int allowed=MATCH_DEFAULT_ONLY|MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DISABLED_UNTIL_USED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|GET_RESOLVED_FILTER;
         if((flags&~allowed)!=0)throw new UnsupportedOperationException("Service resolution flags: "+flags);
         java.util.ArrayList<android.content.pm.ResolveInfo> result=new java.util.ArrayList<android.content.pm.ResolveInfo>();
         String target=intent.getComponent()!=null?intent.getComponent().getPackageName():intent.getPackage();
@@ -315,7 +327,7 @@ public final class HostPackageManager extends PackageManager {
     @Override public android.content.pm.ActivityInfo getReceiverInfo(android.content.ComponentName component,int flags) throws NameNotFoundException {
         if(component==null)throw new NullPointerException("component");
         if(!name.equals(component.getPackageName()))throw new NameNotFoundException(component.flattenToString());
-        int allowed=MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|MATCH_UNINSTALLED_PACKAGES;
+        int allowed=COMPONENT_QUERY_FLAGS;
         if((flags&~allowed)!=0)throw new UnsupportedOperationException("Receiver query flags are not implemented: "+flags);
         int count=integer("receiver.count",0);
         if(count<0||count>256)throw new IllegalArgumentException("Receiver declaration count");
@@ -325,6 +337,7 @@ public final class HostPackageManager extends PackageManager {
             android.content.pm.ActivityInfo info=new android.content.pm.ActivityInfo();
             info.name=component.getClassName();info.packageName=name;info.applicationInfo=getApplicationInfo(name,0);
             info.enabled=bool(prefix+"enabled",true);info.exported=bool(prefix+"exported",false);info.directBootAware=bool(prefix+"directBootAware",false);
+            applyComponentState(info);
             if(!info.isEnabled()&&(flags&MATCH_DISABLED_COMPONENTS)==0)break;
             int boot=flags&(MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE);
             if(boot!=0&&(boot&(info.directBootAware?MATCH_DIRECT_BOOT_AWARE:MATCH_DIRECT_BOOT_UNAWARE))==0)break;
@@ -347,7 +360,7 @@ public final class HostPackageManager extends PackageManager {
     @Override public android.content.pm.ActivityInfo getActivityInfo(android.content.ComponentName component,int flags) throws NameNotFoundException {
         if(component==null)throw new NullPointerException("component");
         if(!name.equals(component.getPackageName()))throw new NameNotFoundException(component.flattenToString());
-        int allowed=MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|MATCH_UNINSTALLED_PACKAGES;
+        int allowed=COMPONENT_QUERY_FLAGS;
         if((flags&~allowed)!=0)throw new UnsupportedOperationException("Activity query flags are not implemented: "+flags);
         String target=component.getClassName(),aliasPrefix=null;
         int aliases=integer("alias.count",0);if(aliases<0||aliases>256)throw new IllegalArgumentException("Alias count");
@@ -359,7 +372,7 @@ public final class HostPackageManager extends PackageManager {
             }
         }
         int count=integer("activity.count",0);
-        if(count<0||count>512)throw new IllegalArgumentException("Activity declaration count");
+        if(count<0||count>ActivityConfigurationPolicy.MAX_ACTIVITIES)throw new IllegalArgumentException("Activity declaration count");
         for(int i=0;i<count;i++) {
             String prefix="activity."+i+".";
             if(!target.equals(values.getProperty(prefix+"name")))continue;
@@ -367,6 +380,7 @@ public final class HostPackageManager extends PackageManager {
             info.name=component.getClassName();info.packageName=name;info.applicationInfo=getApplicationInfo(name,0);
             info.enabled=bool(prefix+"enabled",true);info.exported=bool(prefix+"exported",false);info.directBootAware=bool(prefix+"directBootAware",false);
             if(aliasPrefix!=null){info.targetActivity=target;info.enabled=bool(aliasPrefix+"enabled",true);info.exported=bool(aliasPrefix+"exported",false);}
+            applyComponentState(info);
             if(!info.isEnabled()&&(flags&MATCH_DISABLED_COMPONENTS)==0)break;
             int boot=flags&(MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE);
             if(boot!=0&&(boot&(info.directBootAware?MATCH_DIRECT_BOOT_AWARE:MATCH_DIRECT_BOOT_UNAWARE))==0)break;
@@ -397,13 +411,14 @@ public final class HostPackageManager extends PackageManager {
             Properties facts=installedMetadata(component.getPackageName());if(facts==null)throw new NameNotFoundException(component.flattenToString());
             return new HostPackageManager(facts,context).getServiceInfo(component,flags);
         }
-        int allowed=MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|MATCH_UNINSTALLED_PACKAGES;
+        int allowed=COMPONENT_QUERY_FLAGS;
         if((flags&~allowed)!=0)throw new UnsupportedOperationException("Service query flags are not implemented: "+flags);
         int count=integer("service.count",0);if(count<0||count>512)throw new IllegalArgumentException("Service declaration count");
         for(int i=0;i<count;i++) {
             String prefix="service."+i+".";if(!component.getClassName().equals(values.getProperty(prefix+"name")))continue;
             android.content.pm.ServiceInfo info=new android.content.pm.ServiceInfo();info.name=component.getClassName();info.packageName=name;info.applicationInfo=getApplicationInfo(name,0);
             info.enabled=bool(prefix+"enabled",true);info.exported=bool(prefix+"exported",false);info.directBootAware=bool(prefix+"directBootAware",false);
+            applyComponentState(info);
             if(!info.isEnabled()&&(flags&MATCH_DISABLED_COMPONENTS)==0)break;
             int boot=flags&(MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE);
             if(boot!=0&&(boot&(info.directBootAware?MATCH_DIRECT_BOOT_AWARE:MATCH_DIRECT_BOOT_UNAWARE))==0)break;
@@ -430,6 +445,7 @@ public final class HostPackageManager extends PackageManager {
     private android.content.pm.ProviderInfo providerAt(String prefix,int flags) throws NameNotFoundException {
         android.content.pm.ProviderInfo info=new android.content.pm.ProviderInfo();info.name=required(prefix+"name");info.packageName=name;info.applicationInfo=getApplicationInfo(name,0);
         info.enabled=bool(prefix+"enabled",true);info.exported=bool(prefix+"exported",info.applicationInfo.targetSdkVersion<17);info.authority=values.getProperty(prefix+"authorities");
+        applyComponentState(info);
         info.grantUriPermissions=bool(prefix+"grantUriPermissions",false);info.multiprocess=bool(prefix+"multiprocess",false);
         info.readPermission=values.getProperty(prefix+"readPermission");info.writePermission=values.getProperty(prefix+"writePermission");
         info.initOrder=integer(prefix+"initOrder",0);
@@ -453,7 +469,7 @@ public final class HostPackageManager extends PackageManager {
             android.content.pm.ProviderInfo builtIn=PlayServices.providerInfo(authority,flags);
             if(builtIn!=null&&hasLocalPlayServices())return builtIn;
         }
-        int allowed=MATCH_DIRECT_BOOT_AUTO|GET_META_DATA|MATCH_DISABLED_COMPONENTS|MATCH_DIRECT_BOOT_AWARE|MATCH_DIRECT_BOOT_UNAWARE|MATCH_UNINSTALLED_PACKAGES;
+        int allowed=COMPONENT_QUERY_FLAGS;
         if((flags&~allowed)!=0)throw new UnsupportedOperationException("Provider query flags are not implemented: "+flags);
         int count=integer("provider.count",0);if(count<0||count>256)throw new IllegalArgumentException("Provider declaration count");
         for(int i=0;i<count;i++){
@@ -479,7 +495,7 @@ public final class HostPackageManager extends PackageManager {
     private android.content.pm.ActivityInfo[] packageActivities(boolean receiver,int flags)throws NameNotFoundException{
         String kind=receiver?"receiver":"activity";int count=integer(kind+".count",0);
         int aliases=receiver?0:integer("alias.count",0);
-        if(count<0||count>(receiver?256:512)||aliases<0||aliases>256)throw new IllegalArgumentException("Package component count");
+        if(count<0||count>(receiver?256:ActivityConfigurationPolicy.MAX_ACTIVITIES)||aliases<0||aliases>256)throw new IllegalArgumentException("Package component count");
         java.util.ArrayList<android.content.pm.ActivityInfo> result=new java.util.ArrayList<>();
         for(int i=0;i<count+aliases;i++)try{
             String prefix=i<count?kind+"."+i+".":"alias."+(i-count)+".";
@@ -599,6 +615,7 @@ public final class HostPackageManager extends PackageManager {
         info.compatibleWidthLimitDp=integer("applicationInfo.compatibleWidthLimitDp",0);
         info.largestWidthLimitDp=integer("applicationInfo.largestWidthLimitDp",0);
         info.sourceDir = required("sourceDir"); info.publicSourceDir = info.sourceDir; info.dataDir = required("dataDir"); info.nativeLibraryDir = values.getProperty("nativeLibraryDir");
+        info.primaryCpuAbi = values.getProperty("applicationInfo.primaryCpuAbi");
         int splitCount=integer("split.count",0);
         if(splitCount<0||splitCount>256)throw new IllegalArgumentException("Package split count");
         if(splitCount>0){

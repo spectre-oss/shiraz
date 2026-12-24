@@ -118,6 +118,15 @@ test('older launchers follow a fresh log directory, new launchers stream directl
   assert.match(fresh, /exec .*shiraz-app --no-sandbox/);
 });
 
+test('browser input leaves ART fault handlers and the Linux virtual tty intact', () => {
+  for (const useVirgl of [true, false]) {
+    for (const runtimeCaps of [{}, defaults.runtimeCaps]) {
+      const command = guestCommand({ ...defaults, runtimeCaps, useVirgl }, 'aot');
+      assert.match(command, /export SDL_NO_SIGNAL_HANDLERS=1 SDL_INPUT_LINUX_KEEP_KBD=1/);
+    }
+  }
+});
+
 function guest() {
   const launches = [];
   const input = [];
@@ -221,6 +230,42 @@ test('split fatal log kills a hung boot and retries once, before the first frame
   assert.equal((await host.done).signal, 11);
   assert.equal(host.retries.length, 1);
   assert.equal(host.exits.length, 1);
+});
+
+test('a split SIGBUS at startup retries once and preserves the fault instead of reporting SIGKILL', async () => {
+  const host = guest();
+  await host.start();
+  host.launches[0].log('***\nFatal signal 7 (SI');
+  host.launches[0].log('GBUS), code -6 (SI_TKILL)\n');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(host.launches.length, 2);
+  host.launches[1].log('Fatal signal 7 (SIGBUS), code 2 (BUS_ADRERR)\n');
+  assert.match(exitMessage(await host.done), /SIGBUS \(signal 7\)/);
+  assert.match(exitMessage({ type: 'exit', code: 135 }), /SIGBUS/);
+  assert.equal(host.retries.length, 1);
+  assert.equal(host.exits.length, 1);
+});
+
+test('a hanging native crash after a frame closes once without replaying input', async () => {
+  const host = guest();
+  const logs = [];
+  await host.start({ hasFrame: () => true, onLog: text => logs.push(text) });
+  host.launches[0].log('Fatal signal 7 (SIGBUS), code 1 (BUS_ADRALN)\n');
+  host.launches[0].log('Registers:\n');
+  const info = await host.done;
+  assert.equal(info.signal, 7);
+  assert.match(logs.join(''), /Registers/);
+  assert.deepEqual(host.retries, []);
+  assert.equal(host.exits.length, 1);
+});
+
+test('an ordinary log mentioning a signal does not cancel a launch', async () => {
+  const host = guest();
+  await host.start();
+  host.launches[0].log('I/app: Fatal signal 7 (SIGBUS)\nFatal signal 7 (SIGSEGV)\n');
+  host.launches[0].exit({ type: 'exit', code: 0 });
+  assert.equal(exitMessage(await host.done), '');
+  assert.deepEqual(host.retries, []);
 });
 
 test('never replay a running app, a manually selected mode or a clean exit', async () => {

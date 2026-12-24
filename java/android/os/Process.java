@@ -7,6 +7,11 @@ public class Process {
     public static final int THREAD_PRIORITY_DEFAULT = 0, THREAD_PRIORITY_BACKGROUND = 10;
     public static final int SIGNAL_QUIT = 3, SIGNAL_KILL = 9, SIGNAL_USR1 = 10;
     public static native void setThreadPriority(int priority);
+    public static void setThreadPriority(int tid, int priority) {
+        if (tid == 0 || tid == myTid()) setThreadPriority(priority);
+        else shirazSetThreadPriority(tid, priority);
+    }
+    private static native void shirazSetThreadPriority(int tid, int priority);
     public static native int getThreadPriority(int tid);
     public static native void setArgV0(String name);
     public static native void shirazSetDumpable(boolean enabled);

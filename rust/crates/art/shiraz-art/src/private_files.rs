@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -67,10 +69,12 @@ impl Snapshot {
 pub(crate) struct PrivateFiles {
     directory: TempDir,
     outputs: Vec<Snapshot>,
+    isolated: bool,
+    window: Option<UnixStream>,
 }
 
 impl PrivateFiles {
-    pub fn new() -> Result<Self> {
+    pub fn new(isolated: bool) -> Result<Self> {
         let directory = tempfile::Builder::new()
             .prefix("shiraz-guest-")
             .tempdir_in("/tmp")?;
@@ -79,18 +83,21 @@ impl PrivateFiles {
         Ok(Self {
             directory,
             outputs: Vec::new(),
+            isolated,
+            window: None,
         })
     }
 
     /// Stage only inspected bytes. A file in Downloads may be replaced
     /// between inspection and launch. The child sees only this read-only
     /// copy and no longer learns the source folder from its class path.
-    pub fn apk(&self, source: &Path, split: bool) -> Result<(PathBuf, String)> {
+    pub fn apk(&self, source: &Path, index: usize) -> Result<(PathBuf, String)> {
         use sha2::{Digest, Sha256};
-        let target = self
-            .directory
-            .path()
-            .join(if split { "split.apk" } else { "base.apk" });
+        let target = self.directory.path().join(if index == 0 {
+            "base.apk".to_owned()
+        } else {
+            format!("staged-{index}.apk")
+        });
         let mut input = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -120,7 +127,30 @@ impl PrivateFiles {
         if size != metadata.len() {
             return Err(ArtError::Format("Short APK read".into()));
         }
+        // Keep APK mtime stable across equivalent launches. Android libraries
+        // use it to decide whether to unpack secondary native code again.
+        output.set_modified(metadata.modified()?)?;
         Ok((target, format!("{:x}", digest.finalize())))
+    }
+
+    // Android PackageInstaller places each validated split next to base.apk.
+    // Avoid collisions with our temporary staging names (including split_1.apk).
+    pub fn name_split(
+        &self,
+        mut split: crate::split_apks::Split,
+    ) -> Result<crate::split_apks::Split> {
+        let target = self
+            .directory
+            .path()
+            .join(format!("split_{}.apk", split.name));
+        if target != split.path {
+            if target.try_exists()? {
+                return Err(ArtError::Format("Duplicate split file".into()));
+            }
+            fs::rename(&split.path, &target)?;
+            split.path = target;
+        }
+        Ok(split)
     }
 
     pub fn capture(&mut self, target: &Path) -> PathBuf {
@@ -142,6 +172,7 @@ impl PrivateFiles {
         let root = self.directory.path().join("root").display().to_string();
         let args = ["--private-root".into(), root]
             .into_iter()
+            .chain(self.isolated.then(|| "--socket-pairs-only".to_owned()))
             .chain(pass.iter().map(|fd| format!("--pass-fd={fd}")));
         command.splice(2..2, args);
     }
@@ -182,6 +213,7 @@ impl PrivateFiles {
         work: &Path,
         rw: &mut Vec<String>,
         ro: &mut Vec<String>,
+        inherited: &mut Vec<i32>,
     ) -> Result<()> {
         if let Some(target) = env.get("SHIRAZ_PRESENT_SNAPSHOT").filter(|p| !p.is_empty()) {
             let source = self.capture(Path::new(target));
@@ -207,7 +239,11 @@ impl PrivateFiles {
             env.remove("DISPLAY");
             env.remove("XAUTHORITY");
         }
-        desktop_sockets(env, ro)?;
+        if self.isolated {
+            self.window = isolated_display(env, work)?;
+        } else {
+            desktop_sockets(env, ro)?;
+        }
         for name in ["SHIRAZ_FRAME_STATS", "SHIRAZ_EMBED_FRAME"] {
             let Some(path) = env.get(name).filter(|s| !s.is_empty()).map(Path::new) else {
                 continue;
@@ -254,10 +290,93 @@ impl PrivateFiles {
             }
         }
         retain_runtime_env(env);
+        if self.isolated {
+            if !inherited.is_empty() {
+                return Err(ArtError::Permission(
+                    "Isolated apps cannot inherit service descriptors".into(),
+                ));
+            }
+            if let Some(window) = &self.window {
+                let fd = window.as_raw_fd();
+                inherited.push(fd);
+                env.insert("WAYLAND_SOCKET".into(), fd.to_string());
+            }
+        }
         env.insert("HOME".into(), work.join("home").display().to_string());
         env.insert("TMPDIR".into(), work.join("tmp").display().to_string());
         Ok(())
     }
+}
+
+// Give SDL one connected compositor client. The guest has neither a
+// display socket path nor permission to create a new connection. Rendering
+// and input use the ordinary Wayland path without forwarding frame buffers.
+fn isolated_display(env: &mut Env, work: &Path) -> Result<Option<UnixStream>> {
+    let driver = env
+        .get("SHIRAZ_HOST_SDL_VIDEODRIVER")
+        .map_or("", String::as_str);
+    let stream = match driver {
+        "dummy" | "offscreen" => None,
+        "wayland" | "" => {
+            let display = env
+                .get("WAYLAND_DISPLAY")
+                .map_or("wayland-0", String::as_str);
+            let name = Path::new(display);
+            let path = if name.is_absolute() {
+                name.to_owned()
+            } else {
+                let base = env
+                    .get("XDG_RUNTIME_DIR")
+                    .map(Path::new)
+                    .filter(|dir| dir.is_absolute() && name.file_name() == Some(name.as_os_str()))
+                    .ok_or_else(|| {
+                        ArtError::Format("Isolated windows require a Wayland display".into())
+                    })?;
+                base.join(name)
+            };
+            if !path
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_socket())
+            {
+                return Err(ArtError::Format(
+                    "No Wayland socket for the isolated window".into(),
+                ));
+            }
+            let window = UnixStream::connect(&path)?;
+            env.insert("SHIRAZ_HOST_SDL_VIDEODRIVER".into(), "wayland".into());
+            Some(window)
+        }
+        _ => {
+            return Err(ArtError::Format(
+                "Isolated windows require Wayland. For headless tests use SDL_VIDEODRIVER=dummy."
+                    .into(),
+            ));
+        }
+    };
+    env.retain(|name, _| {
+        !matches!(
+            name.as_str(),
+            "DISPLAY"
+                | "WAYLAND_DISPLAY"
+                | "WAYLAND_SOCKET"
+                | "XAUTHORITY"
+                | "SHIRAZ_PICKER_FD"
+                | "SHIRAZ_CAMERA_FD"
+                | "SHIRAZ_MICROPHONE_FD"
+                | "SHIRAZ_EMBED_FRAME"
+                | "SHIRAZ_TEST_LOCATION"
+                | "SHIRAZ_V4L2_CAMERA"
+        ) && !name.starts_with("PIPEWIRE_")
+            && !name.starts_with("PULSE_")
+    });
+    env.insert(
+        "XDG_RUNTIME_DIR".into(),
+        work.join("tmp").display().to_string(),
+    );
+    env.insert("SHIRAZ_DISABLE_HOST_LOCATION".into(), "1".into());
+    env.insert("SHIRAZ_AUDIO_DEVICE".into(), "null".into());
+    env.insert("SDL_AUDIODRIVER".into(), "dummy".into());
+    Ok(stream)
 }
 
 fn desktop_sockets(env: &Env, paths: &mut Vec<String>) -> Result<()> {
@@ -463,7 +582,7 @@ mod tests {
     fn a_replaced_live_frame_is_skipped_before_publication() {
         let home = tempfile::tempdir().unwrap();
         let target = home.path().join("live.ppm");
-        let mut files = PrivateFiles::new().unwrap();
+        let mut files = PrivateFiles::new(false).unwrap();
         let source = files.capture(&target);
         fs::write(&source, b"old").unwrap();
         let old = File::open(&source).unwrap();
@@ -527,7 +646,7 @@ mod tests {
         let other = home.path().join("unselected");
         fs::write(&other, "private").unwrap();
         let target = home.path().join("snapshot.ppm");
-        let mut files = PrivateFiles::new().unwrap();
+        let mut files = PrivateFiles::new(false).unwrap();
         let source = files.capture(&target);
         files
             .run(|| {

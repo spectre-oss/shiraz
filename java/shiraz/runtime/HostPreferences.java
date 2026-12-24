@@ -27,8 +27,25 @@ public final class HostPreferences implements AutoCloseable {
             public Thread newThread(Runnable task) {
                 Thread thread = new Thread(task, "Shiraz-preferences"); thread.setDaemon(true); return thread;
             }
+        }, new RejectedExecutionHandler() {
+            @Override public void rejectedExecution(Runnable task, ThreadPoolExecutor executor) {
+                // All producers hold the owner lock, which also serializes
+                // shutdown. The writer only needs a Store lock. Never block
+                // with a Store locked, or enqueue newer writes out of order.
+                if (executor.isShutdown()) throw new RejectedExecutionException("Preference writer stopped");
+                boolean interrupted = false;
+                try {
+                    while (true) {
+                        try { executor.getQueue().put(task); return; }
+                        catch (InterruptedException retry) { interrupted = true; }
+                    }
+                } finally {
+                    if (interrupted) Thread.currentThread().interrupt();
+                }
+            }
         });
     private boolean closed;
+    private boolean processExiting;
 
     public HostPreferences(File directory) { this.directory = directory; }
     private static final Object migrationLock = new Object();
@@ -39,6 +56,7 @@ public final class HostPreferences implements AutoCloseable {
         synchronized (migrationLock) {
             synchronized (from.owner()) {
                 synchronized (to.owner()) {
+                    if (from.owner().processExiting || to.owner().processExiting) return false;
                     if (from.owner().closed || to.owner().closed) throw new IllegalStateException("Preference session is closed");
                     try {
                         if (from.file.getCanonicalFile().equals(to.file.getCanonicalFile())) return true;
@@ -70,7 +88,7 @@ public final class HostPreferences implements AutoCloseable {
         }
     }
     public synchronized SharedPreferences get(String name, int mode) {
-        if (closed) throw new IllegalStateException("Preference session is closed");
+        if (closed && !processExiting) throw new IllegalStateException("Preference session is closed");
         if ((mode & ~android.content.Context.MODE_MULTI_PROCESS) != 0)
             throw new UnsupportedOperationException("Unsupported shared preference mode: " + mode);
         if (name == null) throw new NullPointerException("Preference name");
@@ -88,6 +106,7 @@ public final class HostPreferences implements AutoCloseable {
         return store;
     }
     public synchronized boolean delete(String name) {
+        if (processExiting) return false;
         if (closed) throw new IllegalStateException("Preference session is closed");
         if (name == null) throw new NullPointerException("Preference name");
         if (name.length() > 512) throw new IllegalArgumentException("Preference name too long");
@@ -121,8 +140,20 @@ public final class HostPreferences implements AutoCloseable {
         }
         return result.append(".spr").toString();
     }
-    @Override public void close() {
-        synchronized (this) { if (closed) return; closed = true; writer.shutdown(); }
+    @Override public void close() { shutDown(false); }
+
+    // Application executors can outlive the main Looper in a dedicated ART
+    // process. Finish accepted writes and let those threads still read their
+    // preferences. A late commit must never report success or restart the writer.
+    public void finishProcess() { shutDown(true); }
+
+    private void shutDown(boolean exiting) {
+        synchronized (this) {
+            if (closed) return;
+            closed = true;
+            processExiting = exiting;
+            writer.shutdown();
+        }
         boolean interrupted = false;
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         try {
@@ -255,6 +286,21 @@ public final class HostPreferences implements AutoCloseable {
         private Map<String, Object> values;
         private Map<String, Object> observedDisk;
         private int pendingWrites;
+        // A burst of apply() calls only needs the latest snapshot on disk.
+        // Once the writer starts, this snapshot is immutable. A commit()
+        // always queues its own snapshot and waits for all earlier writes.
+        private PendingWrite pendingApply;
+        private final class PendingWrite implements Callable<Boolean> {
+            byte[] bytes;
+            Map<String, Object> snapshot;
+            public Boolean call() {
+                synchronized (Store.this) {
+                    if (pendingApply == this) pendingApply = null;
+                }
+                try { return write(bytes, snapshot); }
+                finally { synchronized (Store.this) { pendingWrites--; } }
+            }
+        }
         // Encoded current memory state (Store lock), and last durable state
         // (single writer thread only). Failed writes never advance durability.
         private byte[] encodedValues, durableBytes;
@@ -334,8 +380,9 @@ public final class HostPreferences implements AutoCloseable {
                 if (sync) dalvik.system.BlockGuard.getThreadPolicy().onWriteToDisk();
                 final List<String> changed = new ArrayList<String>();
                 final List<OnSharedPreferenceChangeListener> notify;
-                Future<Boolean> done;
+                FutureTask<Boolean> done = null;
                 synchronized (HostPreferences.this) {
+                    if (processExiting) return false;
                     if (closed) throw new IllegalStateException("Preference session is closed");
                     synchronized (Store.this) {
                         Map<String, Object> next = new HashMap<String, Object>(values);
@@ -347,18 +394,20 @@ public final class HostPreferences implements AutoCloseable {
                                 else if (!next.containsKey(key) || !v.equals(next.get(key))) { next.put(key, v); changed.add(key); }
                             }
                             final byte[] bytes = encodedValues!=null && next.equals(values) ? encodedValues : encode(next);
-                            final Map<String, Object> snapshot = next;
-                            pendingWrites++;
-                            try {
-                                done = writer.submit(new Callable<Boolean>() { public Boolean call() {
-                                    try { return write(bytes, snapshot); }
-                                    finally { synchronized (Store.this) { pendingWrites--; } }
-                                }});
-                            } catch (RejectedExecutionException error) { pendingWrites--; throw error; }
+                            PendingWrite pending = sync ? null : pendingApply;
+                            if (pending == null) {
+                                pending = new PendingWrite();
+                                pendingWrites++;
+                                pendingApply = sync ? null : pending;
+                                done = new FutureTask<Boolean>(pending);
+                            }
+                            pending.bytes = bytes;
+                            pending.snapshot = next;
                             values = next; encodedValues=bytes; changes.clear(); clear = false;
                         }
                         notify = new ArrayList<OnSharedPreferenceChangeListener>(listeners.keySet());
                     }
+                    if (done != null) writer.execute(done);
                 }
                 boolean result = true;
                 if (sync) {

@@ -433,3 +433,96 @@ fn private_root_hides_siblings_guards_fds_and_rejects_broad_grants() {
         assert!(root.read_dir().unwrap().next().is_none());
     }
 }
+
+// The child uses the same binary as its parent, with a different environment
+// so it can test the actual helper after exec without relying on a host shell.
+#[test]
+#[cfg(target_os = "linux")]
+fn isolated_guest_denies_new_sockets_and_keeps_internal_pairs() {
+    use rustix::net::{AddressFamily, SocketType, socket};
+    use std::os::unix::net::UnixListener;
+
+    if std::env::var_os("SHIRAZ_TEST_INSIDE_ISOLATION").is_some() {
+        for (domain, kind) in [
+            (AddressFamily::INET, SocketType::STREAM),
+            (AddressFamily::INET6, SocketType::STREAM),
+            (AddressFamily::INET, SocketType::DGRAM),
+            (AddressFamily::INET6, SocketType::DGRAM),
+            (AddressFamily::UNIX, SocketType::STREAM),
+            (AddressFamily::NETLINK, SocketType::DGRAM),
+        ] {
+            assert_eq!(
+                socket(domain, kind, None).unwrap_err(),
+                rustix::io::Errno::NETUNREACH
+            );
+        }
+        // Even a visible socket in the app directory must be unusable.
+        assert_eq!(
+            UnixStream::connect("listener").unwrap_err().kind(),
+            std::io::ErrorKind::NetworkUnreachable
+        );
+        let (mut a, mut b) = UnixStream::pair().unwrap();
+        a.write_all(b"ok").unwrap();
+        let mut reply = [0; 2];
+        b.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply, b"ok");
+        std::thread::spawn(|| {
+            assert!(std::net::UdpSocket::bind("127.0.0.1:0").is_err());
+            fs::write("result", "isolated").unwrap();
+        })
+        .join()
+        .unwrap();
+        return;
+    }
+
+    let _guard = INHERITANCE.lock().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("root");
+    let own = base.join("app");
+    let policy = base.join("plan.json");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&own).unwrap();
+    let _listener = UnixListener::bind(own.join("listener")).unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let launch = |offline| {
+        let plan = serde_json::json!({
+            "read_only_paths": ["/usr/lib", "/usr/lib64", "/lib", "/lib64", "/etc/ld.so.cache",
+                "/proc/self", "/dev/null", "/dev/urandom", exe],
+            "read_write_paths": [own],
+            "no_new_privs": true,
+            "seccomp_deny_network": offline,
+        });
+        fs::write(&policy, plan.to_string()).unwrap();
+        Command::new(bin_path())
+            .current_dir(&own)
+            .env_clear()
+            .env("SHIRAZ_TEST_INSIDE_ISOLATION", "1")
+            .arg(&policy)
+            .arg("--private-root")
+            .arg(&root)
+            .args(["--socket-pairs-only", "--"])
+            .arg(&exe)
+            .args([
+                "--exact",
+                "isolated_guest_denies_new_sockets_and_keeps_internal_pairs",
+                "--nocapture",
+            ])
+            .output()
+            .unwrap()
+    };
+    assert_eq!(launch(false).status.code(), Some(126));
+    if !probe_user_namespaces() || landlock_abi_version() == 0 {
+        assert_eq!(launch(true).status.code(), Some(126));
+        return;
+    }
+    let out = launch(true);
+    assert!(
+        out.status.success(),
+        "guest failed {:?}: {} {}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(fs::read_to_string(own.join("result")).unwrap(), "isolated");
+}

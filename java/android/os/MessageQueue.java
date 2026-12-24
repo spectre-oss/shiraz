@@ -24,12 +24,15 @@ public final class MessageQueue {
     }
     private final java.util.ArrayList<IdleHandler> idleHandlers = new java.util.ArrayList<IdleHandler>();
     private boolean idleDispatched;
+    private boolean polling;
+    private synchronized boolean isPolling() { return polling && !quitting; }
+    private boolean isIdling() { return isPolling(); }
     public synchronized void addIdleHandler(IdleHandler handler) {
         if (handler == null) throw new NullPointerException("handler");
         idleHandlers.add(handler);
     }
     public synchronized void removeIdleHandler(IdleHandler handler) { idleHandlers.remove(handler); }
-    private Message head;
+    private Message mMessages;
     private int size;
     private boolean quitting;
     private final boolean quitAllowed;
@@ -40,9 +43,9 @@ public final class MessageQueue {
         message.markInUse();
         if (quitting) { message.recycleUnchecked(); return false; }
         message.target = target; message.when = when;
-        if (head == null || when == 0 || when < head.when) { message.next = head; head = message; }
+        if (mMessages == null || when == 0 || when < mMessages.when) { message.next = mMessages; mMessages = message; }
         else {
-            Message previous = head;
+            Message previous = mMessages;
             while (previous.next != null && previous.next.when <= when) previous = previous.next;
             message.next = previous.next; previous.next = message;
         }
@@ -55,8 +58,8 @@ public final class MessageQueue {
             IdleHandler[] pending = null;
             synchronized (this) {
                 long now = SystemClock.uptimeMillis();
-                if (head != null && head.when <= now) {
-                    Message result = head; head = head.next; result.next = null; --size;
+                if (mMessages != null && mMessages.when <= now) {
+                    Message result = mMessages; mMessages = mMessages.next; result.next = null; --size;
                     idleDispatched = false;
                     return result;
                 }
@@ -67,8 +70,10 @@ public final class MessageQueue {
                 }
                 if (pending == null) {
                     if (!block) return null;
-                    try { if (head == null) wait(); else wait(Math.max(1, head.when - now)); }
+                    polling = true;
+                    try { if (mMessages == null) wait(); else wait(Math.max(1, mMessages.when - now)); }
                     catch (InterruptedException ignored) { /* Shutdown uses quit(). */ }
+                    finally { polling = false; }
                     continue;
                 }
             }
@@ -83,17 +88,17 @@ public final class MessageQueue {
     }
     Message nextDueBefore(long cutoff) {
         synchronized (this) {
-            if (head != null && head.when <= cutoff) {
-                Message result = head; head = head.next; result.next = null; --size;
+            if (mMessages != null && mMessages.when <= cutoff) {
+                Message result = mMessages; mMessages = mMessages.next; result.next = null; --size;
                 idleDispatched = false;
                 return result;
             }
             return null;
         }
     }
-    public synchronized boolean isIdle() { return head == null || head.when > SystemClock.uptimeMillis(); }
+    public synchronized boolean isIdle() { return mMessages == null || mMessages.when > SystemClock.uptimeMillis(); }
     synchronized boolean has(Handler handler, Runnable callback, int what, Object token) {
-        for (Message message = head; message != null; message = message.next)
+        for (Message message = mMessages; message != null; message = message.next)
             if (matches(message, handler, callback, what, token, false)) return true;
         return false;
     }
@@ -102,11 +107,11 @@ public final class MessageQueue {
             (all || (callback != null ? message.callback == callback : message.what == what));
     }
     synchronized void remove(Handler handler, Runnable callback, int what, Object token, boolean all) {
-        Message previous = null, message = head;
+        Message previous = null, message = mMessages;
         while (message != null) {
             Message next = message.next;
             if (matches(message, handler, callback, what, token, all)) {
-                if (previous == null) head = next; else previous.next = next;
+                if (previous == null) mMessages = next; else previous.next = next;
                 --size; message.recycleUnchecked();
             } else previous = message;
             message = next;
@@ -119,11 +124,11 @@ public final class MessageQueue {
         if (quitting) return;
         quitting = true;
         long cutoff = SystemClock.uptimeMillis();
-        Message previous = null, message = head;
+        Message previous = null, message = mMessages;
         while (message != null) {
             Message next = message.next;
             if (!safely || message.when > cutoff) {
-                if (previous == null) head = next; else previous.next = next;
+                if (previous == null) mMessages = next; else previous.next = next;
                 --size; message.recycleUnchecked();
             } else previous = message;
             message = next;

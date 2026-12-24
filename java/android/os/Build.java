@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package android.os;
 
-/** Nominal API-27 compatibility profile, not a claim of complete Android API coverage. */
+/** Nominal API-28 compatibility profile with partial Android API coverage. */
 public final class Build {
     public static final String UNKNOWN = "unknown";
     public static final String MODEL = shiraz.runtime.DeviceProfile.get("build.model", "Shiraz Linux Runtime"), MANUFACTURER = shiraz.runtime.DeviceProfile.get("build.manufacturer", "Shiraz"), BRAND = shiraz.runtime.DeviceProfile.get("build.brand", "Shiraz");

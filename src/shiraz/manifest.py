@@ -309,7 +309,7 @@ def inspect_manifest(data):
     if app is not None:
         for activity in app.findall('activity'):
             name = qualify(attr(activity, 'name'))
-            if not name or name in seen_activities or len(activities) >= 512:
+            if not name or name in seen_activities or len(activities) >= 1024:
                 raise ManifestError('invalid, duplicate or excessive activity declarations')
             seen_activities.add(name)
             orientation = enum_value(activity, 'screenOrientation', orientations, -1)
@@ -486,7 +486,7 @@ def inspect_manifest(data):
                 not name
                 or not target
                 or name in seen_aliases
-                or name in seen_activities
+                or (name in seen_activities and target != name)
                 or len(aliases) >= 256
             ):
                 raise ManifestError('invalid, duplicate or excessive activity aliases')

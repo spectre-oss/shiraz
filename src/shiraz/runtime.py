@@ -598,7 +598,7 @@ def application_metadata(manifest, apk, data):
             values[f'alias.{index}.{field}'] = alias.get(field)
         emit_filters(values, f'alias.{index}.', alias.get('filters', []))
     activities = manifest.get('activities', [])
-    if len(activities) > 512:
+    if len(activities) > 1024:
         raise FormatError('Activity declaration limit')
     values['activity.count'] = len(activities)
     for index, activity in enumerate(activities):
@@ -1620,9 +1620,9 @@ def prepare_direct_activity(
     execution_options = art_execution_options(execution_mode)
     manifest = normalize(apk, report['manifest'])
     minimum = manifest.get('min_sdk')
-    if minimum and (not re.fullmatch(r'[0-9]+', str(minimum)) or int(minimum) > 27):
+    if minimum and (not re.fullmatch(r'[0-9]+', str(minimum)) or int(minimum) > 28):
         raise FormatError(
-            'APK requires a newer Android API profile than the current experimental API-27 subset'
+            'APK requires a newer Android API profile than the current experimental API-28 subset'
         )
     if manifest.get('application_enabled') == 'false':
         raise FormatError('The application is disabled in its manifest')
@@ -1958,9 +1958,9 @@ def run_activity(
 
     manifest = normalize(apk, report['manifest'])
     minimum = manifest.get('min_sdk')
-    if minimum and (not re.fullmatch(r'[0-9]+', str(minimum)) or int(minimum) > 27):
+    if minimum and (not re.fullmatch(r'[0-9]+', str(minimum)) or int(minimum) > 28):
         raise FormatError(
-            'APK requires a newer Android API profile than the current experimental API-27 subset'
+            'APK requires a newer Android API profile than the current experimental API-28 subset'
         )
     if manifest.get('application_enabled') == 'false':
         raise FormatError('The application is disabled in its manifest')

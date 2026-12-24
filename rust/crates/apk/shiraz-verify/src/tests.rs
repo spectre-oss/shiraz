@@ -1980,7 +1980,7 @@ fn ecdsa_p256_p384_and_v31_verification_and_security_rejections() {
         let mut a = Vec::new();
         a.extend_from_slice(&ATTR_PROOF_OF_ROTATION.to_le_bytes());
         a.extend_from_slice(&version.to_le_bytes());
-        a.extend_from_slice(&length_prefixed(&levels_body));
+        a.extend_from_slice(&levels_body);
         length_prefixed(&a)
     };
     let build_por_level =
@@ -2043,14 +2043,8 @@ fn ecdsa_p256_p384_and_v31_verification_and_security_rejections() {
     let valid_por = build_por_attr(
         1,
         &[
-            build_por_level(&cert_p256, 0, 0x1F, 0, &[]),
-            build_por_level(
-                &cert_p384,
-                ALG_ECDSA_SHA256,
-                0x1F,
-                ALG_ECDSA_SHA256,
-                &level1_sig,
-            ),
+            build_por_level(&cert_p256, 0, 0x1F, ALG_ECDSA_SHA256, &[]),
+            build_por_level(&cert_p384, ALG_ECDSA_SHA256, 0x1F, 0, &level1_sig),
         ],
     );
     let v31_p384 = build_v31_with_attr(&valid_por);
@@ -2069,14 +2063,8 @@ fn ecdsa_p256_p384_and_v31_verification_and_security_rejections() {
     let bad_ver_por = build_por_attr(
         2,
         &[
-            build_por_level(&cert_p256, 0, 0x1F, 0, &[]),
-            build_por_level(
-                &cert_p384,
-                ALG_ECDSA_SHA256,
-                0x1F,
-                ALG_ECDSA_SHA256,
-                &level1_sig,
-            ),
+            build_por_level(&cert_p256, 0, 0x1F, ALG_ECDSA_SHA256, &[]),
+            build_por_level(&cert_p384, ALG_ECDSA_SHA256, 0x1F, 0, &level1_sig),
         ],
     );
     assert!(verify_apk_bytes(&build_v31_with_attr(&bad_ver_por)).is_err());
@@ -2088,14 +2076,8 @@ fn ecdsa_p256_p384_and_v31_verification_and_security_rejections() {
     let bad_sig_por = build_por_attr(
         1,
         &[
-            build_por_level(&cert_p256, 0, 0x1F, 0, &[]),
-            build_por_level(
-                &cert_p384,
-                ALG_ECDSA_SHA256,
-                0x1F,
-                ALG_ECDSA_SHA256,
-                &bad_sig,
-            ),
+            build_por_level(&cert_p256, 0, 0x1F, ALG_ECDSA_SHA256, &[]),
+            build_por_level(&cert_p384, ALG_ECDSA_SHA256, 0x1F, 0, &bad_sig),
         ],
     );
     assert!(verify_apk_bytes(&build_v31_with_attr(&bad_sig_por)).is_err());
@@ -2104,18 +2086,12 @@ fn ecdsa_p256_p384_and_v31_verification_and_security_rejections() {
     let mismatched_leaf_por = build_por_attr(1, &[build_por_level(&cert_p256, 0, 0x1F, 0, &[])]);
     assert!(verify_apk_bytes(&build_v31_with_attr(&mismatched_leaf_por)).is_err());
 
-    // Mismatched sd_sig_alg != sig_alg -> rejected
+    // Signed algorithm must match the preceding certificate’s declared algorithm.
     let mismatched_alg_por = build_por_attr(
         1,
         &[
-            build_por_level(&cert_p256, 0, 0x1F, 0, &[]),
-            build_por_level(
-                &cert_p384,
-                ALG_ECDSA_SHA512,
-                0x1F,
-                ALG_ECDSA_SHA256,
-                &level1_sig,
-            ),
+            build_por_level(&cert_p256, 0, 0x1F, ALG_ECDSA_SHA256, &[]),
+            build_por_level(&cert_p384, ALG_ECDSA_SHA512, 0x1F, 0, &level1_sig),
         ],
     );
     assert!(verify_apk_bytes(&build_v31_with_attr(&mismatched_alg_por)).is_err());

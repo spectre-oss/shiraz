@@ -82,7 +82,7 @@ pub(crate) fn profile(
     data: &Path,
     apk: &Path,
     digest: &str,
-    split: Option<(&Path, &str)>,
+    splits: &[crate::split_apks::Split],
     registered: bool,
 ) -> Result<PathBuf> {
     let package = data
@@ -105,22 +105,32 @@ pub(crate) fn profile(
         .as_deref()
         .map(serde_json::from_slice)
         .transpose()?;
-    let key = if let Some((_, split_digest)) = split {
-        format!("{:x}", Sha256::digest(format!("{digest}:{split_digest}")))
-    } else {
+    let key = if splits.is_empty() {
         digest.to_owned()
+    } else {
+        // Preserve the existing single native split key. All digests are
+        // fixed-length and come from inspecting the staged bytes.
+        let mut hash = Sha256::new();
+        hash.update(digest);
+        for split in splits {
+            hash.update(b":");
+            hash.update(&split.digest);
+        }
+        format!("{:x}", hash.finalize())
     };
     if previous.as_ref().is_some_and(|p| p.digest == key) {
         return Ok(data.to_owned());
     }
 
     let verified = signers(apk, digest)?;
-    if let Some((part, part_digest)) = split
-        && signers(part, part_digest)? != verified
-    {
-        return Err(ArtError::Permission(
-            "Native split and base APK signers differ".into(),
-        ));
+    for split in splits {
+        if signers(&split.path, &split.digest)? != verified
+            || (verified.is_empty() && split.native_abis.is_empty())
+        {
+            return Err(ArtError::Permission(
+                "Configuration split requires the same verified signer as the base APK".into(),
+            ));
+        }
     }
     let next = Owner {
         digest: key,
@@ -183,7 +193,7 @@ mod tests {
         fs::write(&file, "unsigned").unwrap();
         let first = "a".repeat(64);
         let second = "b".repeat(64);
-        let open = |digest: &str| profile(&data, &file, digest, None, false).unwrap();
+        let open = |digest: &str| profile(&data, &file, digest, &[], false).unwrap();
         assert_eq!(open(&first), data);
         fs::create_dir_all(&data).unwrap();
         fs::write(data.join("notes"), "private").unwrap();
@@ -192,7 +202,7 @@ mod tests {
         assert!(!other.join("notes").exists());
         assert_eq!(open(&second), other);
         assert_eq!(open(&first), data);
-        assert!(profile(&data, &file, &second, None, true).is_err());
+        assert!(profile(&data, &file, &second, &[], true).is_err());
     }
     #[test]
     fn previous_install_must_match_before_first_claim() {
@@ -204,9 +214,9 @@ mod tests {
         let digest = "d".repeat(64);
         crate::package_timestamps(&data, &digest).unwrap();
         assert_ne!(
-            profile(&data, &file, &"a".repeat(64), None, false).unwrap(),
+            profile(&data, &file, &"a".repeat(64), &[], false).unwrap(),
             data
         );
-        assert_eq!(profile(&data, &file, &digest, None, false).unwrap(), data);
+        assert_eq!(profile(&data, &file, &digest, &[], false).unwrap(), data);
     }
 }

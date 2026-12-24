@@ -182,7 +182,7 @@ def binary_fixture(
 
 class ManifestTests(unittest.TestCase):
     def test_large_activity_and_service_sets_remain_bounded(self):
-        for tag, field in (('activity', 'activities'), ('service', 'services')):
+        for tag, field, limit in (('activity', 'activities', 1024), ('service', 'services', 512)):
 
             def manifest(count, duplicate=False):
                 children = ''.join(
@@ -195,11 +195,26 @@ class ManifestTests(unittest.TestCase):
                 ).encode()
 
             with self.subTest(tag=tag):
-                self.assertEqual(len(inspect_manifest(manifest(512))[field]), 512)
+                self.assertEqual(len(inspect_manifest(manifest(limit))[field]), limit)
                 with self.assertRaises(ManifestError):
-                    inspect_manifest(manifest(513))
+                    inspect_manifest(manifest(limit + 1))
                 with self.assertRaises(ManifestError):
                     inspect_manifest(manifest(2, duplicate=True))
+
+    def test_alias_may_extend_but_not_redirect_an_activity_of_the_same_name(self):
+        def manifest(target, count=1):
+            alias = f'<activity-alias android:name=".Main" android:targetActivity=".{target}"/>'
+            return (
+                f'<manifest xmlns:android="{ANDROID}" package="sample.app">'
+                '<application><activity android:name=".Main"/><activity android:name=".Other"/>'
+                f'{alias * count}</application></manifest>'
+            ).encode()
+
+        self.assertEqual(len(inspect_manifest(manifest('Main'))['activity_aliases']), 1)
+        with self.assertRaises(ManifestError):
+            inspect_manifest(manifest('Other'))
+        with self.assertRaises(ManifestError):
+            inspect_manifest(manifest('Main', 2))
 
     def test_foreground_service_type_transport(self):
         from shiraz.android_attributes import ANDROID_ATTRIBUTE_NAMES
