@@ -18,8 +18,9 @@ fn sdk_behavior_on_standalone_art() {
     let tmp = tempfile::tempdir().unwrap();
     let work = tmp.path();
     let main = SmaliClass::from_smali(PROBE).unwrap();
+    let worker = SmaliClass::from_smali(WORKER_PROBE).unwrap();
     let probe = work.join("test.dex");
-    fs::write(&probe, build_dex_file_bytes(&[main]).unwrap()).unwrap();
+    fs::write(&probe, build_dex_file_bytes(&[main, worker]).unwrap()).unwrap();
     let libs = std::env::join_paths([
         host.join("lib64"),
         root.join(".local/lib"),
@@ -80,6 +81,7 @@ if-ne v0, v1, :fail
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->containers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->layers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->uri()V
+invoke-static {}, Lshiraz/test/RetryingWorker;->check()V
 const/16 v2, 0x20
 if-lt v0, v2, :done
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->playback()V
@@ -224,6 +226,77 @@ invoke-virtual {v2}, Landroid/os/Parcel;->dataAvail()I
 move-result v3
 if-nez v3, :fail
 invoke-virtual {v2}, Landroid/os/Parcel;->recycle()V
+return-void
+:fail
+new-instance v0, Ljava/lang/AssertionError;
+invoke-direct {v0}, Ljava/lang/AssertionError;-><init>()V
+throw v0
+.end method
+"#;
+
+// A callback can consume the first InterruptedException and resume waiting.
+// Check both the short hard deadline and a subsequent cooperative shutdown.
+const WORKER_PROBE: &str = r#".class public Lshiraz/test/RetryingWorker;
+.super Landroid/os/HandlerThread;
+
+.field private final ready:Ljava/util/concurrent/CountDownLatch;
+.field private volatile interrupts:I
+
+.method public constructor <init>()V
+.locals 2
+const-string v0, "test-retry"
+invoke-direct {p0, v0}, Landroid/os/HandlerThread;-><init>(Ljava/lang/String;)V
+new-instance v0, Ljava/util/concurrent/CountDownLatch;
+const/4 v1, 0x1
+invoke-direct {v0, v1}, Ljava/util/concurrent/CountDownLatch;-><init>(I)V
+iput-object v0, p0, Lshiraz/test/RetryingWorker;->ready:Ljava/util/concurrent/CountDownLatch;
+return-void
+.end method
+
+.method public run()V
+.locals 3
+iget-object v0, p0, Lshiraz/test/RetryingWorker;->ready:Ljava/util/concurrent/CountDownLatch;
+invoke-virtual {v0}, Ljava/util/concurrent/CountDownLatch;->countDown()V
+:again
+const-wide/16 v0, 0x1770
+:begin
+invoke-static {v0, v1}, Ljava/lang/Thread;->sleep(J)V
+:end
+.catch Ljava/lang/InterruptedException; {:begin .. :end} :caught
+return-void
+:caught
+move-exception v2
+iget v0, p0, Lshiraz/test/RetryingWorker;->interrupts:I
+add-int/lit8 v0, v0, 0x1
+iput v0, p0, Lshiraz/test/RetryingWorker;->interrupts:I
+const/4 v1, 0x2
+if-lt v0, v1, :again
+return-void
+.end method
+
+.method public static check()V
+.locals 4
+new-instance v0, Lshiraz/test/RetryingWorker;
+invoke-direct {v0}, Lshiraz/test/RetryingWorker;-><init>()V
+invoke-virtual {v0}, Landroid/os/HandlerThread;->start()V
+iget-object v1, v0, Lshiraz/test/RetryingWorker;->ready:Ljava/util/concurrent/CountDownLatch;
+invoke-virtual {v1}, Ljava/util/concurrent/CountDownLatch;->await()V
+const-wide/16 v1, 0x32
+:begin
+invoke-static {v1, v2}, Landroid/os/HandlerThread;->shirazShutdown(J)V
+:end
+.catch Ljava/lang/IllegalStateException; {:begin .. :end} :timeout
+goto :fail
+:timeout
+move-exception v3
+const-wide/16 v1, 0xfa0
+invoke-static {v1, v2}, Landroid/os/HandlerThread;->shirazShutdown(J)V
+iget v1, v0, Lshiraz/test/RetryingWorker;->interrupts:I
+const/4 v2, 0x2
+if-ne v1, v2, :fail
+invoke-virtual {v0}, Ljava/lang/Thread;->isAlive()Z
+move-result v1
+if-nez v1, :fail
 return-void
 :fail
 new-instance v0, Ljava/lang/AssertionError;

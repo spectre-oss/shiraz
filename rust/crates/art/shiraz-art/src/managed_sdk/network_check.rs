@@ -108,6 +108,33 @@ fn probe() -> SmaliMethod {
         }),
         SmaliOp::Label(label("failed")),
         Op(MoveException { dest: v(2) }),
+        // The preflight runs before any app classes. Report only the
+        // platform exception type. Messages can include addresses, proxy
+        // details or certificate contents.
+        virtual_call(
+            "Ljava/lang/Object;",
+            "getClass",
+            "()Ljava/lang/Class;",
+            &[v(2)],
+        ),
+        Op(MoveResultObject { dest: v(2) }),
+        virtual_call(
+            "Ljava/lang/Class;",
+            "getName",
+            "()Ljava/lang/String;",
+            &[v(2)],
+        ),
+        Op(MoveResultObject { dest: v(2) }),
+        Op(SGetObject {
+            dest: v(3),
+            field: member("Ljava/lang/System;", "err", OUT),
+        }),
+        Op(ConstString {
+            dest: v(4),
+            value: "SHIRAZ_NETWORK_ERROR type=".into(),
+        }),
+        virtual_call(OUT, "print", "(Ljava/lang/String;)V", &[v(3), v(4)]),
+        virtual_call(OUT, "println", "(Ljava/lang/String;)V", &[v(3), v(2)]),
         SmaliOp::Label(label("close")),
         Op(IfEqz {
             reg: v(0),
@@ -160,7 +187,7 @@ fn probe() -> SmaliMethod {
         },
         handler: label("failed"),
     }));
-    let mut method = implementation(CHECK, "(Ljava/lang/String;)V", 3, ops);
+    let mut method = implementation(CHECK, "(Ljava/lang/String;)V", 5, ops);
     method.modifiers.push(Modifier::Static);
     method
 }

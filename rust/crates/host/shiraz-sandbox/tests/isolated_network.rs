@@ -10,6 +10,7 @@
 use shiraz_sandbox::linux_seccomp::{PrivateSockets, apply_private_seccomp};
 use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::os::unix::net::{UnixDatagram, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::process::Command;
 
 #[test]
@@ -25,6 +26,14 @@ fn isolated_socket_policy() {
             PrivateSockets::PairsOnly
         };
         apply_private_seccomp(policy).unwrap();
+        // A subprocess can run, but cannot leave the supervisor's group.
+        let mut helper = Command::new(std::env::current_exe().unwrap());
+        helper.arg("--list");
+        assert!(helper.output().unwrap().status.success());
+        assert_eq!(
+            helper.process_group(0).spawn().unwrap_err().raw_os_error(),
+            Some(libc::EPERM)
+        );
         assert_eq!(TcpStream::connect(endpoint).is_ok(), online);
         assert_eq!(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).is_ok(), online);
         // Keep internal channels, reject new local sockets and TCP listeners.

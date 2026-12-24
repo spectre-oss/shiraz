@@ -62,7 +62,11 @@ socket pairs remain available. Direct `--allow-network` on Linux implies
 private mode and explicitly enables IPv4 and IPv6 sockets for this launch.
 It conflicts with `--no-network`, `--no-sandbox` and registry launches.
 The filter still rejects new Unix sockets and TCP listeners. A preconnected
-window descriptor may remain available.
+window descriptor may remain available. Direct isolated launches run in
+their own process group. The Linux filter prevents native helpers from
+starting a new session or leaving the group. When the main process exits
+or times out, the launcher stops the remaining group members before
+reaping the main process. Session-managed launches keep their supervisor.
 
 IP access can include loopback, local networks and remote hosts. Use a
 separate network policy when an app should reach only particular services.

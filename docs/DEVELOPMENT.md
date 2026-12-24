@@ -188,18 +188,56 @@ tests from the repository root.
 
 The execution test generates its own small DEX and starts ART on SDK 27,
 32 and 33. It exercises Bundle copies, sparse array and size parceling,
-content URI IDs, layered drawable callbacks and relative padding. On 32
+content URI IDs, layered drawable callbacks, relative padding and
+HandlerThread shutdown. The worker test checks a short deadline and a
+callback that resumes waiting after the first interrupt. On 32
 and 33 it also checks audio spatialization flags and parcel transport.
 The test needs no third-party APK, display or network. The regular unit
 suite checks the generated classes even without ART.
+
+### Check online launches
+
+These commands use the [tested APK builds](tested.md#rust-cli-on-linux-x86-64).
+Set `apks` to a directory with one subdirectory per package and the original
+base and split files shown below. Close each app before running the next
+command. The examples require the Linux Digitalis setup above.
+
+```sh
+cli=rust/target/release/shiraz-cli
+apks=/path/to/apks
+x="$apks/com.twitter.android"
+ig="$apks/com.instagram.android"
+tt="$apks/com.zhiliaoapp.musically"
+
+"$cli" run "$x/com.twitter.android.apk" --use-sdk 32 \
+  --digitalis-system "$DIGITALIS_GUEST_SYSTEM" --allow-network \
+  --native-split "$x/config.arm64_v8a.apk" --resource-split "$x/config.en.apk" \
+  --resource-split "$x/config.mdpi.apk" --network-check https://x.com
+
+"$cli" run "$ig/com.instagram.android.apk" --use-sdk 32 \
+  --digitalis-system "$DIGITALIS_GUEST_SYSTEM" --allow-network \
+  --resource-split "$ig/config.mdpi.apk" --network-check https://www.instagram.com
+
+"$cli" run "$tt/com.zhiliaoapp.musically.apk" --use-sdk 32 \
+  --digitalis-system "$DIGITALIS_GUEST_SYSTEM" --allow-network \
+  --network-check https://www.tiktok.com
+```
 
 `--network-check` requires `--allow-network` and accepts an HTTPS origin
 without credentials, query, path or fragment. The guest sends one HEAD request
 with normal TLS verification, no redirects and three-second connect and read
 timeouts. `SHIRAZ_NETWORK_CHECK status=` reports the HTTP status, or `-1`
-on an I/O failure. Only a 2xx result supplies `NET_CAPABILITY_VALIDATED` to
+on an I/O failure. For a failed request, `SHIRAZ_NETWORK_ERROR type=` reports
+the exception class without its message, response body or certificate
+details. Only a 2xx result supplies `NET_CAPABILITY_VALIDATED` to
 an active route, for up to five minutes. This one-shot check schedules no
 background traffic. An unsuccessful check still allows the app to run.
+The check runs before application startup. A server may refuse HEAD or
+return an error for its root path. Apps can contact other hosts, use
+different trust stores or require certificate pins. On a network that
+inspects HTTPS, the app may reject a replacement certificate even if the
+check succeeded. For a comparison, repeat on a permitted network that
+presents the service's original certificates. Keep verification enabled.
 See [network isolation](../SECURITY.md#linux-apk-isolation) for proxy handling
 and IP access.
 

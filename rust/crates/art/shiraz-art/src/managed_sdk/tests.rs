@@ -109,11 +109,15 @@ fn only_an_explicit_check_adds_a_request_to_the_guest() {
         "setInstanceFollowRedirects",
         "setUseCaches",
         "getResponseCode",
+        "getClass",
+        "getName",
         "disconnect",
     ] {
         assert!(calls.contains(&expected), "{expected}");
     }
     assert!(!calls.contains(&"getInputStream"));
+    assert!(!calls.contains(&"getMessage"));
+    assert!(!calls.contains(&"printStackTrace"));
     assert_eq!(
         ops.filter(|op| matches!(op, Op(DexOp::ConstString { value, .. }) if value == origin))
             .count(),

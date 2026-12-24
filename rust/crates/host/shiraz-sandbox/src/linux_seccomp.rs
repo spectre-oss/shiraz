@@ -300,6 +300,14 @@ fn private_filter(arch: SeccompArch, sockets: PrivateSockets) -> Vec<SockFilter>
     rules.push(bpf_jump(BPF_JMP | BPF_JSET | BPF_K, ns_flags as u32, 0, 1));
     rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM_VAL));
     rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+    if matches!(sockets, PrivateSockets::IpOnly | PrivateSockets::PairsOnly) {
+        // Isolated helpers belong to the same lifetime as the activity.
+        // Keep native children in their supervisor's process group.
+        for nr in [libc::SYS_setsid, libc::SYS_setpgid] {
+            rules.push(bpf_jump(BPF_JMP | BPF_JEQ | BPF_K, nr as u32, 0, 1));
+            rules.push(bpf_stmt(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM_VAL));
+        }
+    }
     if sockets == PrivateSockets::PairsOnly {
         // Leave AF_UNIX socketpair for in-process communication. Neither
         // new connections nor a listener are needed for a pre-opened display.

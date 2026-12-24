@@ -267,7 +267,7 @@ pub(super) fn extend(class: &mut SmaliClass) -> Result<()> {
     let Op(InvokeVirtual { registers, .. }) = alive else {
         unreachable!()
     };
-    *alive = Op(InvokeDirect {
+    *alive = Op(InvokeVirtual {
         registers: std::mem::take(registers),
         method: call(WORKER, "shirazActive", "()Z"),
     });
@@ -298,7 +298,7 @@ pub(super) fn extend(class: &mut SmaliClass) -> Result<()> {
             Op(Return { src: v(0) }),
         ],
     );
-    active.modifiers = vec![Modifier::Private];
+    active.modifiers = vec![Modifier::Final];
     let mut parked = field("shirazParked", "Z", Modifier::Private);
     parked.modifiers.push(Modifier::Volatile);
     class

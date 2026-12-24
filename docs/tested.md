@@ -31,8 +31,18 @@ Refresh returned to the same error. These public responses do not establish
 the status of any app's private API call. Separate SDK 32 test APKs using
 OkHttp 4.12.0 and 5.2.1 negotiated TLS 1.3 and HTTP/2 for all three sites
 and received the same statuses. The root of `api.x.com` returned 404.
+Independent OkHttp tests on 27, 32 and 33 reached that root and
+`www.instagram.com` with both the default trust manager and the public
+`AndroidCAStore`, using PKIX and X509. The test network used an HTTP proxy.
+In separate diagnostic runs X encountered TLS certificate verification
+errors and Instagram failed its declared certificate pin checks. These
+results are specific to this network. See the [launch commands and HTTPS
+checks](DEVELOPMENT.md#check-online-launches).
+
 TikTok fetched remote resources. Some runs on 32 and 33 encountered a
-HandlerThread shutdown timeout after rendering the terms screen.
+HandlerThread shutdown timeout after rendering the terms screen. Four
+consecutive SDK 33 runs exited cleanly after the cancellation change.
+One earlier SDK 33 run with that change still exceeded the deadline.
 No accounts were used, terms accepted or birthday submitted. Sign-in,
 feeds, video playback and posting remain unverified.
 
@@ -51,8 +61,10 @@ tests added a separate user-mode network with host loopback disabled.
 Separately, all five sandbox integration tests passed with the standard
 helper on an isolated Debian 6.12 kernel with Landlock active. The same
 kernel ran the standard Rust CLI with an offline test APK, an online HTTPS
-test APK and the X and TikTok ARM64 builds. X displayed Retry there as well.
-TikTok displayed terms and timed out during worker shutdown.
+test APK and the X, Instagram and TikTok ARM64 builds. X displayed Retry.
+Instagram displayed the unavailable page and exited cleanly after the
+process cleanup fix.
+TikTok displayed terms and exited cleanly on the retest.
 
 A separate guest probe resolved the 40 methods and 53 fields added between
 the public SDK 31 and 32 signatures. It also checked the new resource
