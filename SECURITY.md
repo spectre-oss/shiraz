@@ -67,10 +67,12 @@ window descriptor may remain available.
 IP access can include loopback, local networks and remote hosts. Use a
 separate network policy when an app should reach only particular services.
 An HTTPS check never acts as a destination allowlist. With explicit network
-access, the launcher forwards credential-free HTTP proxy hosts and ports
-from `http_proxy` and `https_proxy` or their uppercase forms to ART. Proxy
-credentials and `NO_PROXY` entries are not forwarded. Native clients can
-choose their own networking implementation. The optional connectivity
+access, the launcher accepts HTTP proxy hosts and ports from `http_proxy`
+and `https_proxy` or their uppercase forms. Lowercase takes precedence.
+It sets the JVM properties and reconstructs both spellings of each proxy
+variable for native HTTP clients. Credentials, URL suffixes and host
+exclusion lists such as `NO_PROXY` stay outside the private environment.
+Clients may ignore proxy settings and open IP sockets directly. The optional connectivity
 check uses the guest TLS stack and does not change certificate checks.
 
 ## Play services and network access

@@ -180,3 +180,83 @@ fn boot_extension_applies_only_to_an_older_linux_icu_on_api_33() {
             .is_none()
     );
 }
+
+#[test]
+fn parcel_and_uri_overloads_follow_their_introduction_levels() {
+    let (dir, jar) = mock_framework();
+    for level in [27, 28, 29, 32, 33] {
+        let path = stage(dir.path(), SdkLevel::try_from(level).unwrap(), &jar).unwrap();
+        let data = fs::read(path).unwrap();
+        let classes = select_classes(
+            &data,
+            &[
+                parcel::PARCEL,
+                uri::CONTENT,
+                layers::DRAWABLE,
+                bundle::BUNDLE,
+                audio::ATTR,
+            ],
+        )
+        .unwrap();
+        let has = |owner: &str, name: &str, sig: &str| {
+            let class = classes
+                .iter()
+                .find(|class| class.name.as_jni_type() == owner)
+                .unwrap();
+            let n = class
+                .methods
+                .iter()
+                .filter(|m| m.name == name && m.signature.to_jni() == sig)
+                .count();
+            assert!(n <= 1, "duplicate {owner}->{name}{sig}");
+            n == 1
+        };
+        assert_eq!(
+            has(
+                uri::CONTENT,
+                "removeId",
+                "(Landroid/net/Uri;)Landroid/net/Uri;"
+            ),
+            level >= 29
+        );
+        assert!(has(
+            parcel::PARCEL,
+            "readSparseArray",
+            "(Ljava/lang/ClassLoader;)Landroid/util/SparseArray;"
+        ));
+        assert_eq!(
+            has(
+                parcel::PARCEL,
+                "readSparseArray",
+                "(Ljava/lang/ClassLoader;Ljava/lang/Class;)Landroid/util/SparseArray;"
+            ),
+            level >= 33
+        );
+        assert_eq!(
+            has(
+                parcel::PARCEL,
+                "writeTypedSparseArray",
+                "(Landroid/util/SparseArray;I)V"
+            ),
+            level >= 29
+        );
+        assert_eq!(
+            has(
+                parcel::PARCEL,
+                "createTypedSparseArray",
+                "(Landroid/os/Parcelable$Creator;)Landroid/util/SparseArray;"
+            ),
+            level >= 29
+        );
+        assert!(has(bundle::BUNDLE, "deepCopy", "()Landroid/os/Bundle;"));
+        assert!(has(
+            layers::DRAWABLE,
+            "getPadding",
+            "(Landroid/graphics/Rect;)Z"
+        ));
+        assert!(has(audio::ATTR, "writeToParcel", "(Landroid/os/Parcel;I)V"));
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod execution;

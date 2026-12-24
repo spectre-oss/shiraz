@@ -1227,9 +1227,12 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         None => BTreeMap::new(),
     };
     let version = read_version(&opts.root)?;
-    if network && opts.allow_isolated_network && !is_isolated_service {
-        execution_options.extend(crate::proxy::options(&opts.environ)?);
-    }
+    let proxy = if network && opts.allow_isolated_network && !is_isolated_service {
+        crate::proxy::options(&opts.environ)?
+    } else {
+        crate::proxy::Options::default()
+    };
+    execution_options.extend(proxy.java);
     let check_origin = match opts.network_check.as_deref() {
         Some(origin) if network && opts.allow_isolated_network && !is_isolated_service => {
             Some(crate::proxy::check_origin(origin)?)
@@ -1505,6 +1508,9 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                 ro_paths.extend(["/sys/class/net".into(), "/sys/devices/virtual/net".into()]);
             }
         }
+        // Install only reconstructed endpoints after private-root filtering
+        // has removed parent environment variables.
+        env.extend(proxy.native);
         let sandbox_data_dir = if is_isolated_service {
             let iso_data = work.join("isolated-data");
             std::fs::create_dir_all(&iso_data)?;

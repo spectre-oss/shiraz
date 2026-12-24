@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Explicitly network-enabled Linux runs can use the configured HTTP proxy.
-//! ART and android.net.Proxy consult JVM properties, not the host environment.
+//! ART and android.net.Proxy consult JVM properties. Native HTTP clients
+//! usually consult the process environment instead.
 //! Do not expose credentials, arbitrary URI suffixes, or NO_PROXY host lists.
 
 use crate::{ArtError, Result};
 use std::collections::BTreeMap;
 use url::Url;
 
-pub(crate) fn options(env: &BTreeMap<String, String>) -> Result<Vec<String>> {
-    let mut args = Vec::new();
+#[derive(Debug, Default)]
+pub(crate) struct Options {
+    pub java: Vec<String>,
+    pub native: BTreeMap<String, String>,
+}
+
+pub(crate) fn options(env: &BTreeMap<String, String>) -> Result<Options> {
+    let mut args = Options::default();
     for protocol in ["http", "https"] {
         let key = format!("{protocol}_proxy");
         let Some(value) = env
@@ -23,6 +30,9 @@ pub(crate) fn options(env: &BTreeMap<String, String>) -> Result<Vec<String>> {
                 "{key} must contain only an HTTP proxy host and port for an isolated app"
             ))
         };
+        if value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(invalid());
+        }
         let url = Url::parse(value).map_err(|_| invalid())?;
         if url.scheme() != "http"
             || !url.username().is_empty()
@@ -38,10 +48,16 @@ pub(crate) fn options(env: &BTreeMap<String, String>) -> Result<Vec<String>> {
             .port_or_known_default()
             .filter(|n| *n != 0)
             .ok_or_else(invalid)?;
-        args.extend([
+        args.java.extend([
             format!("-D{protocol}.proxyHost={host}"),
             format!("-D{protocol}.proxyPort={port}"),
         ]);
+        // Recreate both spellings from the same parsed components. Never
+        // pass the original proxy strings, credentials or exclusion lists.
+        let endpoint = format!("http://{host}:{port}");
+        args.native
+            .insert(key.to_ascii_uppercase(), endpoint.clone());
+        args.native.insert(key, endpoint);
     }
     Ok(args)
 }
@@ -108,8 +124,9 @@ mod tests {
             ("HTTPS_PROXY".into(), "http://proxy.example".into()),
             ("NO_PROXY".into(), "private.example".into()),
         ]);
+        let settings = options(&env).unwrap();
         assert_eq!(
-            options(&env).unwrap(),
+            settings.java,
             [
                 "-Dhttp.proxyHost=second.example",
                 "-Dhttp.proxyPort=3128",
@@ -117,6 +134,16 @@ mod tests {
                 "-Dhttps.proxyPort=80"
             ]
         );
+        assert_eq!(
+            settings.native,
+            BTreeMap::from([
+                ("http_proxy".into(), "http://second.example:3128".into()),
+                ("HTTP_PROXY".into(), "http://second.example:3128".into()),
+                ("https_proxy".into(), "http://proxy.example:80".into()),
+                ("HTTPS_PROXY".into(), "http://proxy.example:80".into()),
+            ])
+        );
+        assert!(options(&BTreeMap::new()).unwrap().native.is_empty());
         for value in [
             "http://user@example.com",
             "http://example.com/hidden",
@@ -124,6 +151,7 @@ mod tests {
             "http://example.com#fragment",
             "ftp://example.com",
             "http://example.com:0",
+            "http://example.com\n",
         ] {
             env.insert("http_proxy".into(), value.into());
             let message = options(&env).unwrap_err().to_string();

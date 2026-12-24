@@ -179,6 +179,20 @@ resource qualifiers, package checks, managed build values and native
 properties. Device services and inherited framework APIs have partial
 coverage. See [the app checks](tested.md#rust-cli-on-linux-x86-64).
 
+On Linux with a built framework and standalone ART, run the SDK regression
+tests from the repository root.
+
+```sh
+(cd rust && cargo test --locked -p shiraz-art --lib managed_sdk -- --include-ignored)
+```
+
+The execution test generates its own small DEX and starts ART on SDK 27,
+32 and 33. It exercises Bundle copies, sparse array and size parceling,
+content URI IDs, layered drawable callbacks and relative padding. On 32
+and 33 it also checks audio spatialization flags and parcel transport.
+The test needs no third-party APK, display or network. The regular unit
+suite checks the generated classes even without ART.
+
 `--network-check` requires `--allow-network` and accepts an HTTPS origin
 without credentials, query, path or fragment. The guest sends one HEAD request
 with normal TLS verification, no redirects and three-second connect and read

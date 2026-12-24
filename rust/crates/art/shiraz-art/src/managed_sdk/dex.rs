@@ -62,6 +62,28 @@ pub(super) fn label(name: &str) -> Label {
     Label(format!("shiraz_{name}"))
 }
 
+/// Finish an exceptional path. Uses the first two local registers, which
+/// are dead on this path because the last instruction always throws.
+pub(super) fn exception(class: &str, message: &str) -> [SmaliOp; 4] {
+    use smali::smali_ops::{DexOp::*, v};
+    use smali::types::SmaliOp::Op;
+    [
+        Op(NewInstance {
+            dest: v(0),
+            class: class.into(),
+        }),
+        Op(ConstString {
+            dest: v(1),
+            value: message.into(),
+        }),
+        Op(InvokeDirect {
+            registers: vec![v(0), v(1)],
+            method: call(class, "<init>", "(Ljava/lang/String;)V"),
+        }),
+        Op(Throw { src: v(0) }),
+    ]
+}
+
 pub(super) fn implementation(
     name: &str,
     descriptor: &str,

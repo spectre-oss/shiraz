@@ -21,14 +21,18 @@ furthest observed screen and any startup refusal across repeated tests.
 
 The ARM64 builds ran through Digitalis. X used ARM64, English and mdpi
 splits. Instagram used the mdpi split. OsmAnd used ARM64 and mdpi splits.
-Delta Chat selected its native x86-64 libraries. The older X
-10.48.0-release.0 build accepted SDK 27 and stayed on Loading.
+Delta Chat selected its native x86-64 libraries. The older X builds
+10.48.0-release.0 and 11.0.0-release.0 accepted SDK 27 and stayed on Loading.
 
 X, Instagram and TikTok had explicit Internet access. The guest HTTPS
 check returned 200 from `www.instagram.com` and `www.tiktok.com` and 403
 from `x.com`. X still showed Retry with a validated network. Instagram's
 Refresh returned to the same error. These public responses do not establish
-the status of any app's private API call. TikTok fetched remote resources.
+the status of any app's private API call. Separate SDK 32 test APKs using
+OkHttp 4.12.0 and 5.2.1 negotiated TLS 1.3 and HTTP/2 for all three sites
+and received the same statuses. The root of `api.x.com` returned 404.
+TikTok fetched remote resources. Some runs on 32 and 33 encountered a
+HandlerThread shutdown timeout after rendering the terms screen.
 No accounts were used, terms accepted or birthday submitted. Sign-in,
 feeds, video playback and posting remain unverified.
 
@@ -45,7 +49,10 @@ private-root implementation, dedicated user, PID and mount namespaces,
 capability removal, resource limits and the same seccomp filters. Online
 tests added a separate user-mode network with host loopback disabled.
 Separately, all five sandbox integration tests passed with the standard
-helper on an isolated Debian 6.12 kernel with Landlock active.
+helper on an isolated Debian 6.12 kernel with Landlock active. The same
+kernel ran the standard Rust CLI with an offline test APK, an online HTTPS
+test APK and the X and TikTok ARM64 builds. X displayed Retry there as well.
+TikTok displayed terms and timed out during worker shutdown.
 
 A separate guest probe resolved the 40 methods and 53 fields added between
 the public SDK 31 and 32 signatures. It also checked the new resource

@@ -13,6 +13,43 @@ pub fn write(root: &Path) {
             "static profileApi()I static <clinit>()V",
         ),
         ("android/os/BatteryManager", "isCharging()Z"),
+        ("android/os/Bundle", ""),
+        ("android/graphics/drawable/LayerDrawable$Layer", "<init>()V"),
+        (
+            "android/graphics/drawable/LayerDrawable",
+            concat!(
+                "findIndexByLayerId(I)I findDrawableByLayerId(I)Landroid/graphics/drawable/Drawable; ",
+                "getPadding(Landroid/graphics/Rect;)Z"
+            ),
+        ),
+        (
+            "android/content/ContentUris",
+            "static withAppendedId(Landroid/net/Uri;J)Landroid/net/Uri;",
+        ),
+        (
+            "android/media/AudioAttributes",
+            "equals(Ljava/lang/Object;)Z hashCode()I writeToParcel(Landroid/os/Parcel;I)V",
+        ),
+        (
+            "android/media/AudioAttributes$Builder",
+            concat!(
+                "setSpatializationBehavior(I)Landroid/media/AudioAttributes$Builder; ",
+                "setAllowedCapturePolicy(I)Landroid/media/AudioAttributes$Builder;"
+            ),
+        ),
+        (
+            "android/media/AudioAttributes$1",
+            "createFromParcel(Landroid/os/Parcel;)Landroid/media/AudioAttributes;",
+        ),
+        (
+            "android/media/Spatializer",
+            concat!(
+                "addOnSpatializerStateChangedListener(Ljava/util/concurrent/Executor;Landroid/media/Spatializer$OnSpatializerStateChangedListener;)V ",
+                "removeOnSpatializerStateChangedListener(Landroid/media/Spatializer$OnSpatializerStateChangedListener;)V ",
+                "addOnHeadTrackerAvailableListener(Ljava/util/concurrent/Executor;Landroid/media/Spatializer$OnHeadTrackerAvailableListener;)V ",
+                "removeOnHeadTrackerAvailableListener(Landroid/media/Spatializer$OnHeadTrackerAvailableListener;)V"
+            ),
+        ),
         (
             "android/os/ServiceManager",
             concat!(
@@ -108,6 +145,11 @@ pub fn write(root: &Path) {
         ),
     ] {
         let mut source = format!(".class public L{name};\n.super Ljava/lang/Object;\n");
+        if name == "android/graphics/drawable/LayerDrawable" {
+            source.push_str(
+                ".field private final layers:[Landroid/graphics/drawable/LayerDrawable$Layer;\n",
+            );
+        }
         if name == "android/os/Build$VERSION" {
             source.push_str(".field public static RELEASE:Ljava/lang/String;\n");
         }
@@ -122,6 +164,8 @@ pub fn write(root: &Path) {
             }
             let body = if method == "<clinit>()V" {
                 "const-string v0, \"8.1.0\"\nsput-object v0, Landroid/os/Build$VERSION;->RELEASE:Ljava/lang/String;\nreturn-void"
+            } else if name == "android/media/AudioAttributes" && !method.ends_with('V') {
+                "iget v0, p0, Landroid/media/AudioAttributes;->flags:I\nreturn v0"
             } else if name == "shiraz/runtime/HostTrustProvider" {
                 "invoke-direct {p0}, Ljava/security/Provider;-><init>()V\nreturn-void"
             } else if method.starts_with("getApplicationInfo(") {

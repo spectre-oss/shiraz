@@ -4,7 +4,9 @@
 #![forbid(unsafe_code)]
 
 mod application;
+mod audio;
 mod back;
+mod bundle;
 mod ca_store;
 mod configuration;
 mod connectivity;
@@ -14,8 +16,8 @@ mod dex;
 mod host;
 mod icons;
 mod icu;
-
 mod insets;
+mod layers;
 mod looper;
 mod network_check;
 mod parcel;
@@ -126,6 +128,9 @@ fn build(
         worker::WORKER,
         ca_store::PROVIDER,
         parcel::PARCEL,
+        bundle::BUNDLE,
+        layers::DRAWABLE,
+        layers::LAYER,
         resources::RESOURCES,
         services::REGISTRY,
         connectivity::MANAGER,
@@ -134,10 +139,12 @@ fn build(
         services::HOST,
         services::CONTEXT,
         uri::BUILDER,
+        uri::CONTENT,
         xml::READER,
         cursor::MATRIX,
         cursor::SQLITE,
     ];
+    wanted.extend(audio::CLASSES);
     wanted.extend([desktop::ORIENTATION, desktop::SERVICES]);
     if sdk.level() >= 28 {
         wanted.push(VIEW_CONFIG);
@@ -171,7 +178,9 @@ fn build(
             VERSION => build_version(class, sdk)?,
             application::INFO | application::PACKAGES => application::extend(class, sdk)?,
             ca_store::PROVIDER => ca_store::provider(class)?,
-            parcel::PARCEL => parcel::extend(class)?,
+            parcel::PARCEL => parcel::extend(class, sdk)?,
+            bundle::BUNDLE => bundle::extend(class),
+            layers::DRAWABLE | layers::LAYER => layers::extend(class, name)?,
             resources::RESOURCES => resources::text(class)?,
             DISPLAY => host::display(class),
             VIEW_CONFIG => host::gesture_thresholds(class, sdk),
@@ -190,6 +199,10 @@ fn build(
             services::REGISTRY => services::registry(class)?,
             connectivity::MANAGER => connectivity::extend(class)?,
             uri::BUILDER => uri::extend(class)?,
+            uri::CONTENT => uri::content(class, sdk)?,
+            audio::ATTR | audio::CREATOR | audio::BUILDER | audio::SPATIALIZER => {
+                audio::extend(class, name)?;
+            }
             text::TEXT => text::extend(class)?,
             services::PACKAGES => {
                 services::packages(class, gles_only)?;

@@ -14,7 +14,9 @@ use smali::types::{
 pub(super) const PARCEL: &str = "Landroid/os/Parcel;";
 const BUNDLE: &str = "Landroid/os/Bundle;";
 
-pub(super) fn extend(class: &mut SmaliClass) -> Result<()> {
+pub(super) fn extend(class: &mut SmaliClass, sdk: shiraz_types::android::SdkLevel) -> Result<()> {
+    dimensions(class);
+    sparse::extend(class, sdk);
     replace(
         class,
         implementation(
@@ -87,4 +89,60 @@ pub(super) fn extend(class: &mut SmaliClass) -> Result<()> {
             ],
         ),
     )
+}
+
+mod sparse;
+
+/// Size and SizeF are two adjacent values. No type or presence tags are
+/// present unless the caller explicitly uses Parcel.writeValue.
+fn dimensions(class: &mut SmaliClass) {
+    for (name, primitive, kind) in [("Size", "I", "Int"), ("SizeF", "F", "Float")] {
+        let ty = format!("Landroid/util/{name};");
+        let mut write = Vec::new();
+        let mut read = vec![Op(NewInstance {
+            dest: v(0),
+            class: ty.clone(),
+        })];
+        for (reg, getter) in [(v(1), "getWidth"), (v(2), "getHeight")] {
+            write.extend([
+                virtual_call(&ty, getter, &format!("(){primitive}"), &[p(1)]),
+                Op(MoveResult { dest: v(0) }),
+                virtual_call(
+                    PARCEL,
+                    &format!("write{kind}"),
+                    &format!("({primitive})V"),
+                    &[p(0), v(0)],
+                ),
+            ]);
+            read.extend([
+                virtual_call(
+                    PARCEL,
+                    &format!("read{kind}"),
+                    &format!("(){primitive}"),
+                    &[p(0)],
+                ),
+                Op(MoveResult { dest: reg }),
+            ]);
+        }
+        write.push(Op(ReturnVoid));
+        read.extend([
+            Op(InvokeDirect {
+                registers: vec![v(0), v(1), v(2)],
+                method: call(&ty, "<init>", &format!("({primitive}{primitive})V")),
+            }),
+            Op(ReturnObject { src: v(0) }),
+        ]);
+        class.methods.push(implementation(
+            &format!("write{name}"),
+            &format!("({ty})V"),
+            1,
+            write,
+        ));
+        class.methods.push(implementation(
+            &format!("read{name}"),
+            &format!("(){ty}"),
+            3,
+            read,
+        ));
+    }
 }
