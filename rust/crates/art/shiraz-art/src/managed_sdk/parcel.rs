@@ -11,12 +11,29 @@ use smali::types::{
     SmaliOp::{self, Op},
 };
 
+mod arrays;
+mod count;
+mod creators;
+pub(super) mod geometry;
+mod lists;
+mod pairs;
+pub(super) mod persistable;
+pub(super) mod strings;
+use count::{check_count, nullable_count, read_value, require_class};
+
+const LIMIT: i32 = 65_536;
+const BAD: &str = "Landroid/os/BadParcelableException;";
 pub(super) const PARCEL: &str = "Landroid/os/Parcel;";
 const BUNDLE: &str = "Landroid/os/Bundle;";
 
 pub(super) fn extend(class: &mut SmaliClass, sdk: shiraz_types::android::SdkLevel) -> Result<()> {
     dimensions(class);
-    sparse::extend(class, sdk);
+    pairs::extend(class, sdk);
+    arrays::extend(class, sdk);
+    lists::extend(class, sdk);
+    creators::extend(class, sdk);
+    persistable::extend(class);
+    strings::extend(class)?;
     replace(
         class,
         implementation(
@@ -90,8 +107,6 @@ pub(super) fn extend(class: &mut SmaliClass, sdk: shiraz_types::android::SdkLeve
         ),
     )
 }
-
-mod sparse;
 
 /// Size and SizeF are two adjacent values. No type or presence tags are
 /// present unless the caller explicitly uses Parcel.writeValue.

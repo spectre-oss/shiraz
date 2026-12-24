@@ -14,6 +14,39 @@ pub fn write(root: &Path) {
         ),
         ("android/os/BatteryManager", "isCharging()Z"),
         ("android/os/Bundle", ""),
+        ("android/os/BaseBundle", ""),
+        (
+            "android/os/PersistableBundle",
+            "writeToParcel(Landroid/os/Parcel;I)V",
+        ),
+        (
+            "android/os/PersistableBundle$1",
+            "createFromParcel(Landroid/os/Parcel;)Landroid/os/PersistableBundle;",
+        ),
+        (
+            "android/graphics/PointF",
+            "writeToParcel(Landroid/os/Parcel;I)V readFromParcel(Landroid/os/Parcel;)V",
+        ),
+        (
+            "android/graphics/PointF$1",
+            "createFromParcel(Landroid/os/Parcel;)Landroid/graphics/PointF;",
+        ),
+        (
+            "android/graphics/Rect",
+            "writeToParcel(Landroid/os/Parcel;I)V readFromParcel(Landroid/os/Parcel;)V",
+        ),
+        (
+            "android/graphics/Rect$1",
+            "createFromParcel(Landroid/os/Parcel;)Landroid/graphics/Rect;",
+        ),
+        (
+            "android/graphics/RectF",
+            "writeToParcel(Landroid/os/Parcel;I)V readFromParcel(Landroid/os/Parcel;)V",
+        ),
+        (
+            "android/graphics/RectF$1",
+            "createFromParcel(Landroid/os/Parcel;)Landroid/graphics/RectF;",
+        ),
         ("android/graphics/drawable/LayerDrawable$Layer", "<init>()V"),
         (
             "android/graphics/drawable/LayerDrawable",
@@ -99,7 +132,7 @@ pub fn write(root: &Path) {
         ),
         (
             "android/os/Parcel",
-            "writeBundle(Landroid/os/Bundle;)V readBundle(Ljava/lang/ClassLoader;)Landroid/os/Bundle;",
+            "static <clinit>()V writeBundle(Landroid/os/Bundle;)V readBundle(Ljava/lang/ClassLoader;)Landroid/os/Bundle;",
         ),
         ("shiraz/runtime/HostTrustProvider", "<init>()V"),
         ("android/content/pm/ApplicationInfo", ""),
@@ -162,7 +195,7 @@ pub fn write(root: &Path) {
                 modifiers = "public static";
                 continue;
             }
-            let body = if method == "<clinit>()V" {
+            let body = if method == "<clinit>()V" && name == "android/os/Build$VERSION" {
                 "const-string v0, \"8.1.0\"\nsput-object v0, Landroid/os/Build$VERSION;->RELEASE:Ljava/lang/String;\nreturn-void"
             } else if name == "android/media/AudioAttributes" && !method.ends_with('V') {
                 "iget v0, p0, Landroid/media/AudioAttributes;->flags:I\nreturn v0"

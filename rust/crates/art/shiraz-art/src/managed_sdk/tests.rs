@@ -188,7 +188,7 @@ fn boot_extension_applies_only_to_an_older_linux_icu_on_api_33() {
 #[test]
 fn parcel_and_uri_overloads_follow_their_introduction_levels() {
     let (dir, jar) = mock_framework();
-    for level in [27, 28, 29, 32, 33] {
+    for level in [27, 28, 29, 30, 32, 33] {
         let path = stage(dir.path(), SdkLevel::try_from(level).unwrap(), &jar).unwrap();
         let data = fs::read(path).unwrap();
         let classes = select_classes(
@@ -198,6 +198,8 @@ fn parcel_and_uri_overloads_follow_their_introduction_levels() {
                 uri::CONTENT,
                 layers::DRAWABLE,
                 bundle::BUNDLE,
+                bundle::BASE,
+                parcel::persistable::PERSISTABLE,
                 audio::ATTR,
             ],
         )
@@ -253,6 +255,111 @@ fn parcel_and_uri_overloads_follow_their_introduction_levels() {
             level >= 29
         );
         assert!(has(bundle::BUNDLE, "deepCopy", "()Landroid/os/Bundle;"));
+        assert!(has(
+            bundle::BASE,
+            "putAll",
+            "(Landroid/os/PersistableBundle;)V"
+        ));
+        assert!(has(
+            bundle::BUNDLE,
+            "<init>",
+            "(Landroid/os/PersistableBundle;)V"
+        ));
+        for (name, sig) in [
+            (
+                "readFromStream",
+                "(Ljava/io/InputStream;)Landroid/os/PersistableBundle;",
+            ),
+            ("writeToStream", "(Ljava/io/OutputStream;)V"),
+        ] {
+            assert_eq!(
+                has(parcel::persistable::PERSISTABLE, name, sig),
+                level >= 30
+            );
+        }
+        for (api, name, sig) in [
+            (27, "readStringList", "(Ljava/util/List;)V"),
+            (
+                27,
+                "writeSparseBooleanArray",
+                "(Landroid/util/SparseBooleanArray;)V",
+            ),
+            (
+                27,
+                "readSparseBooleanArray",
+                "()Landroid/util/SparseBooleanArray;",
+            ),
+            (
+                27,
+                "readPersistableBundle",
+                "(Ljava/lang/ClassLoader;)Landroid/os/PersistableBundle;",
+            ),
+            (
+                27,
+                "readArray",
+                "(Ljava/lang/ClassLoader;)[Ljava/lang/Object;",
+            ),
+            (29, "writeTypedArrayMap", "(Landroid/util/ArrayMap;I)V"),
+            (
+                29,
+                "createTypedArrayMap",
+                "(Landroid/os/Parcelable$Creator;)Landroid/util/ArrayMap;",
+            ),
+            (
+                29,
+                "readParcelableList",
+                "(Ljava/util/List;Ljava/lang/ClassLoader;)Ljava/util/List;",
+            ),
+            (30, "writeParcelableCreator", "(Landroid/os/Parcelable;)V"),
+            (
+                30,
+                "readParcelableCreator",
+                "(Ljava/lang/ClassLoader;)Landroid/os/Parcelable$Creator;",
+            ),
+            (
+                33,
+                "readParcelableCreator",
+                "(Ljava/lang/ClassLoader;Ljava/lang/Class;)Landroid/os/Parcelable$Creator;",
+            ),
+            (
+                33,
+                "readParcelableList",
+                "(Ljava/util/List;Ljava/lang/ClassLoader;Ljava/lang/Class;)Ljava/util/List;",
+            ),
+            (
+                33,
+                "readList",
+                "(Ljava/util/List;Ljava/lang/ClassLoader;Ljava/lang/Class;)V",
+            ),
+            (
+                33,
+                "readArrayList",
+                "(Ljava/lang/ClassLoader;Ljava/lang/Class;)Ljava/util/ArrayList;",
+            ),
+            (
+                33,
+                "readArray",
+                "(Ljava/lang/ClassLoader;Ljava/lang/Class;)[Ljava/lang/Object;",
+            ),
+        ] {
+            assert_eq!(
+                has(parcel::PARCEL, name, sig),
+                level >= api,
+                "SDK {level}: {name}{sig}"
+            );
+        }
+        let parcel = classes
+            .iter()
+            .find(|class| class.name.as_jni_type() == parcel::PARCEL)
+            .unwrap();
+        assert_eq!(
+            parcel
+                .fields
+                .iter()
+                .filter(|field| field.name == "STRING_CREATOR")
+                .count(),
+            1
+        );
         assert!(has(
             layers::DRAWABLE,
             "getPadding",

@@ -9,8 +9,11 @@ use smali::types::{
     SmaliOp::{self, Label, Op},
 };
 
+pub(super) mod access;
+pub(super) mod stream;
+
 pub(super) const BUNDLE: &str = "Landroid/os/Bundle;";
-const BASE: &str = "Landroid/os/BaseBundle;";
+pub(super) const BASE: &str = "Landroid/os/BaseBundle;";
 const PERSISTABLE: &str = "Landroid/os/PersistableBundle;";
 const ARRAY: &str = "Ljava/lang/reflect/Array;";
 const OBJECT: &str = "Ljava/lang/Object;";
@@ -36,6 +39,7 @@ fn remember() -> SmaliOp {
 }
 
 pub(super) fn extend(class: &mut SmaliClass) {
+    access::extend(class);
     class.methods.push(implementation(
         "deepCopy",
         "()Landroid/os/Bundle;",

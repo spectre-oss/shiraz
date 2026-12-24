@@ -129,6 +129,9 @@ fn build(
         ca_store::PROVIDER,
         parcel::PARCEL,
         bundle::BUNDLE,
+        bundle::BASE,
+        parcel::persistable::PERSISTABLE,
+        parcel::persistable::CREATOR,
         layers::DRAWABLE,
         layers::LAYER,
         resources::RESOURCES,
@@ -145,6 +148,7 @@ fn build(
         cursor::SQLITE,
     ];
     wanted.extend(audio::CLASSES);
+    wanted.extend(parcel::geometry::CLASSES);
     wanted.extend([desktop::ORIENTATION, desktop::SERVICES]);
     if sdk.level() >= 28 {
         wanted.push(VIEW_CONFIG);
@@ -180,6 +184,15 @@ fn build(
             ca_store::PROVIDER => ca_store::provider(class)?,
             parcel::PARCEL => parcel::extend(class, sdk)?,
             bundle::BUNDLE => bundle::extend(class),
+            bundle::BASE => bundle::access::base(class),
+            parcel::persistable::PERSISTABLE => {
+                parcel::persistable::bundle(class)?;
+                if sdk.level() >= 30 {
+                    bundle::stream::extend(class);
+                }
+            }
+            parcel::persistable::CREATOR => parcel::persistable::creator(class)?,
+            name if parcel::geometry::CLASSES.contains(&name) => parcel::geometry::extend(class)?,
             layers::DRAWABLE | layers::LAYER => layers::extend(class, name)?,
             resources::RESOURCES => resources::text(class)?,
             DISPLAY => host::display(class),
@@ -237,7 +250,9 @@ fn build(
     }
     if sdk.level() >= 30 {
         classes.push(insets::controller());
+        classes.push(bundle::stream::output());
     }
+    classes.push(parcel::strings::creator());
     classes.extend([worker::exit_type(), shutdown::task(), ca_store::store()]);
     build_dex_file_bytes(&classes).map_err(dex_error)
 }

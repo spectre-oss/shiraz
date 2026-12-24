@@ -69,7 +69,14 @@ TikTok displayed terms and exited cleanly on the retest.
 A separate guest probe resolved the 40 methods and 53 fields added between
 the public SDK 31 and 32 signatures. It also checked the new resource
 constants, Bundle parcel round trips, read-only CA store and SDK 33 window
-Back dispatch. Full inherited Android API behavior remains an open target.
+Back dispatch. On SDKs 32 and 33 a second probe resolved all 235 public
+and protected API 32 members checked across Parcel, BaseBundle, Bundle
+and PersistableBundle. Its 19 test groups passed on both levels. The 11
+groups applicable to SDK 27 passed there. They include collection and
+geometry round trips, malformed data and, where available, Android XML
+input, stream round trips and size limits. Resolving a signature does not
+establish complete behavior. Full inherited Android API coverage remains
+an open target.
 
 ## Established app targets
 

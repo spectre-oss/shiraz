@@ -6,6 +6,8 @@
 use super::*;
 use std::process::Command;
 
+mod parcel;
+
 #[test]
 #[ignore = "requires a Linux standalone ART tree and build/shiraz-framework.jar"]
 fn sdk_behavior_on_standalone_art() {
@@ -19,8 +21,13 @@ fn sdk_behavior_on_standalone_art() {
     let work = tmp.path();
     let main = SmaliClass::from_smali(PROBE).unwrap();
     let worker = SmaliClass::from_smali(WORKER_PROBE).unwrap();
+    let parcel = SmaliClass::from_smali(parcel::PROBE).unwrap();
     let probe = work.join("test.dex");
-    fs::write(&probe, build_dex_file_bytes(&[main, worker]).unwrap()).unwrap();
+    fs::write(
+        &probe,
+        build_dex_file_bytes(&[main, worker, parcel]).unwrap(),
+    )
+    .unwrap();
     let libs = std::env::join_paths([
         host.join("lib64"),
         root.join(".local/lib"),
@@ -78,6 +85,7 @@ invoke-static {v0}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I
 move-result v0
 sget v1, Landroid/os/Build$VERSION;->SDK_INT:I
 if-ne v0, v1, :fail
+invoke-static {v0}, Lshiraz/test/ParcelChecks;->run(I)V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->containers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->layers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->uri()V

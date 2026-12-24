@@ -179,6 +179,16 @@ resource qualifiers, package checks, managed build values and native
 properties. Device services and inherited framework APIs have partial
 coverage. See [the app checks](tested.md#rust-cli-on-linux-x86-64).
 
+The Rust SDK overlay extends the in-process Parcel format. It preserves
+the distinction between a null Bundle and an empty Bundle, supports
+geometry and collection round trips and checks sizes before allocating.
+PersistableBundle rejects non-persistable tags before reading their
+payload. Its stream methods on API 30 and later use UTF-8 Android XML.
+They leave the caller's streams open and limit each document to 16 MiB,
+64 nested bundles and 65,536 keys and array items combined. The reader
+accepts the persistable XML vocabulary and rejects DTDs. Raw Parcel bytes
+remain local to Shiraz. Use the XML stream methods for persistent storage.
+
 On Linux with a built framework and standalone ART, run the SDK regression
 tests from the repository root.
 
@@ -187,11 +197,12 @@ tests from the repository root.
 ```
 
 The execution test generates its own small DEX and starts ART on SDK 27,
-32 and 33. It exercises Bundle copies, sparse array and size parceling,
-content URI IDs, layered drawable callbacks, relative padding and
-HandlerThread shutdown. The worker test checks a short deadline and a
-callback that resumes waiting after the first interrupt. On 32
-and 33 it also checks audio spatialization flags and parcel transport.
+32 and 33. It exercises Bundle copies, nested persistable values, malformed
+Parcel tags, character and sparse arrays, content URI IDs, layered drawable
+callbacks, relative padding and HandlerThread shutdown. The worker test
+checks a short deadline and a callback that resumes waiting after the
+first interrupt. On 32 and 33 the test also checks Parcelable creators,
+geometry, XML streams, audio spatialization flags and parcel transport.
 The test needs no third-party APK, display or network. The regular unit
 suite checks the generated classes even without ART.
 
