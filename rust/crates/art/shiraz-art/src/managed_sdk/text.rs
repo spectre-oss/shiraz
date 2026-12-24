@@ -171,3 +171,28 @@ pub(super) fn extend(class: &mut SmaliClass) -> Result<()> {
     class.methods.push(m);
     Ok(())
 }
+
+pub(super) const SPAN: &str = "Landroid/text/style/DynamicDrawableSpan;";
+
+/// Framework subclasses read the protected Android field directly. Keep
+/// Shiraz's original field too for existing callers compiled against it.
+pub(super) fn span(class: &mut SmaliClass) -> Result<()> {
+    let mut alignment = field("mVerticalAlignment", "I", Modifier::Protected);
+    alignment.modifiers.push(Modifier::Final);
+    class.fields.push(alignment);
+    let init = method(class, "<init>", "(I)V")?;
+    let at = init
+        .ops
+        .iter()
+        .position(|op| matches!(op, Op(ReturnVoid)))
+        .ok_or_else(|| dex_error("missing DynamicDrawableSpan constructor return"))?;
+    init.ops.insert(
+        at,
+        Op(IPut {
+            src: p(1),
+            object: p(0),
+            field: member(SPAN, "mVerticalAlignment", "I"),
+        }),
+    );
+    Ok(())
+}

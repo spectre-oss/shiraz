@@ -6,6 +6,7 @@
 use super::*;
 use std::process::Command;
 
+mod graphics;
 mod parcel;
 mod platform;
 
@@ -24,10 +25,11 @@ fn sdk_behavior_on_standalone_art() {
     let worker = SmaliClass::from_smali(WORKER_PROBE).unwrap();
     let parcel = SmaliClass::from_smali(parcel::PROBE).unwrap();
     let platform = SmaliClass::from_smali(platform::PROBE).unwrap();
+    let graphics = SmaliClass::from_smali(graphics::PROBE).unwrap();
     let probe = work.join("test.dex");
     fs::write(
         &probe,
-        build_dex_file_bytes(&[main, worker, parcel, platform]).unwrap(),
+        build_dex_file_bytes(&[main, worker, parcel, platform, graphics]).unwrap(),
     )
     .unwrap();
     let libs = std::env::join_paths([
@@ -89,6 +91,7 @@ sget v1, Landroid/os/Build$VERSION;->SDK_INT:I
 if-ne v0, v1, :fail
 invoke-static {v0}, Lshiraz/test/ParcelChecks;->run(I)V
 invoke-static {v0}, Lshiraz/test/PlatformChecks;->run(I)V
+invoke-static {v0}, Lshiraz/test/GraphicsChecks;->run(I)V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->containers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->layers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->uri()V

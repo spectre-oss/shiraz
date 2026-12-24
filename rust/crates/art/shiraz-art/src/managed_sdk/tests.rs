@@ -42,6 +42,10 @@ fn profiles_are_separate_and_keep_the_shared_framework_immutable() {
                 VIEW,
                 resources::ID,
                 back::DIALOG,
+                graphics::BITMAP,
+                assets::ASSET,
+                assets::RESOLVER,
+                text::SPAN,
                 network_check::CAPS,
                 services::PACKAGES,
             ],
@@ -78,6 +82,45 @@ fn profiles_are_separate_and_keep_the_shared_framework_immutable() {
         );
         assert_eq!(get(VIEW).is_some(), level >= 30);
         assert_eq!(get(resources::ID).is_some(), level >= 32);
+        assert_eq!(get(assets::RESOLVER).is_some(), level >= 29);
+        assert!(
+            get(assets::ASSET)
+                .unwrap()
+                .fields
+                .iter()
+                .any(|f| f.name == "CREATOR")
+        );
+        let alignment = get(text::SPAN)
+            .unwrap()
+            .fields
+            .iter()
+            .find(|f| f.name == "mVerticalAlignment")
+            .unwrap();
+        assert!(alignment.modifiers.contains(&Modifier::Protected));
+        assert!(alignment.modifiers.contains(&Modifier::Final));
+        let bitmap = get(graphics::BITMAP).unwrap();
+        for (method, since) in [
+            ("extractAlpha", 27),
+            ("getColor", 29),
+            ("getHardwareBuffer", 31),
+            ("asShared", 31),
+        ] {
+            assert_eq!(
+                bitmap.methods.iter().any(|m| m.name == method),
+                level >= since
+            );
+        }
+        assert_eq!(
+            bitmap
+                .methods
+                .iter()
+                .filter(|m| m.name == "createBitmap"
+                    && m.signature
+                        .to_jni()
+                        .starts_with("(Landroid/graphics/Picture;"))
+                .count(),
+            if level >= 28 { 2 } else { 0 },
+        );
         let dialog = get(back::DIALOG).unwrap();
         for (method, since) in [
             ("addContentView", 27),

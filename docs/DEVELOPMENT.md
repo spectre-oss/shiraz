@@ -194,6 +194,19 @@ views, key shortcuts and menu callbacks. Popup presentation still depends
 on the window backend. Link detection uses domain syntax and phone number
 patterns and does not replicate a historical top-level domain list.
 
+Graphics use software bitmaps and the framework's sRGB color space.
+The Picture convenience overload renders an immutable ARGB_8888 snapshot.
+Explicit hardware allocations and mask-filter alpha extraction are
+unsupported. On API 31 and later, `Bitmap.asShared()` freezes an in-process
+copy. It does not allocate cross-process shared memory. File descriptor
+decoding leaves the descriptor open, restores seekable offsets and uses
+the same bounded decoder as stream input. Asset parcels preserve the
+offset, declared length and extras and duplicate the file handle.
+
+EGL14 reports OpenGL ES as the current client API. Context queries use
+the existing EGL10 implementation for the config ID, requested client
+version and current render buffer. Other client APIs cannot be bound.
+
 The Rust SDK overlay extends the in-process Parcel format. It preserves
 the distinction between a null Bundle and an empty Bundle, supports
 geometry and collection round trips and checks sizes before allocating.
@@ -216,7 +229,8 @@ The execution test generates its own small DEX and starts ART on SDK 27,
 Parcel tags, character and sparse arrays, content URI IDs, layered drawable
 callbacks, relative padding and HandlerThread shutdown. It checks display
 mode parcels, configuration updates, script-sensitive locale matching,
-link filters, permission metadata and versioned device queries. The worker test
+link filters, permission metadata, software bitmap operations, packed
+colors, EGL queries and versioned device queries. The worker test
 checks a short deadline and a callback that resumes waiting after the
 first interrupt. On 32 and 33 the test also checks Parcelable creators,
 geometry, XML streams, audio spatialization flags and parcel transport.

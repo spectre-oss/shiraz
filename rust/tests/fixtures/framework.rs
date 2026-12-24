@@ -171,6 +171,27 @@ pub fn write(root: &Path) {
         ("android/view/ViewConfiguration", ""),
         ("android/view/Display", ""),
         ("android/os/Vibrator", ""),
+        (
+            "android/content/res/AssetFileDescriptor",
+            "writeToParcel(Landroid/os/Parcel;I)V",
+        ),
+        ("android/content/ContentResolver", ""),
+        (
+            "android/content/res/AssetFileDescriptor$AutoCloseInputStream",
+            "read()I",
+        ),
+        ("android/text/style/DynamicDrawableSpan", "<init>(I)V"),
+        ("android/graphics/Bitmap", ""),
+        ("android/graphics/Color", ""),
+        ("android/graphics/BitmapFactory", ""),
+        ("android/graphics/BitmapFactory$Options", ""),
+        ("android/opengl/EGL14", ""),
+        ("javax/microedition/khronos/egl/EGLContext", ""),
+        ("javax/microedition/khronos/egl/HostEgl10$HostContext", ""),
+        (
+            "javax/microedition/khronos/egl/HostEgl10",
+            "eglCreateContext(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLConfig;Ljavax/microedition/khronos/egl/EGLContext;[I)Ljavax/microedition/khronos/egl/EGLContext; eglDestroyContext(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLContext;)Z eglQueryContext(Ljavax/microedition/khronos/egl/EGLDisplay;Ljavax/microedition/khronos/egl/EGLContext;I[I)Z",
+        ),
         ("android/view/Display$Mode", ""),
         ("android/view/Display$HdrCapabilities", ""),
         (

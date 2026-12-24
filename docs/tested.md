@@ -89,6 +89,13 @@ It looked up all 184 public permission names on SDK 32, verified the
 metadata for an app-defined permission and confirmed that camera access
 did not change.
 
+A graphics test APK ran on all seven SDK levels. It exercised pixel
+and alpha reads, immutable Picture snapshots where available, sRGB
+conversions, resource density, EGL10 and EGL14 context queries and
+descriptor ownership. It decoded images from a pipe and a seekable
+file. Bounded asset streams returned the expected bytes after a mix
+of single-byte reads, bulk reads and skips, including bytes above 127.
+
 ## Established app targets
 
 | App | Evidence available | Limitations |

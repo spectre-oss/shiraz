@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod application;
+mod assets;
 mod audio;
 mod back;
 mod bundle;
@@ -15,6 +16,8 @@ mod desktop;
 mod dex;
 mod dialog;
 mod display;
+mod egl;
+mod graphics;
 mod host;
 mod icons;
 mod icu;
@@ -126,6 +129,9 @@ fn build(
 ) -> Result<Vec<u8>> {
     let mut wanted = vec![
         VERSION,
+        assets::ASSET,
+        assets::INPUT,
+        text::SPAN,
         CONFIG,
         configuration::locales::LIST,
         properties::ENVIRONMENT,
@@ -164,6 +170,8 @@ fn build(
         cursor::SQLITE,
     ];
     wanted.extend(audio::CLASSES);
+    wanted.extend(egl::CLASSES);
+    wanted.extend(graphics::CLASSES);
     wanted.extend(parcel::geometry::CLASSES);
     wanted.extend([desktop::ORIENTATION, desktop::SERVICES]);
     if sdk.level() >= 28 {
@@ -171,7 +179,7 @@ fn build(
         wanted.push(text::TEXT);
     }
     if sdk.level() >= 29 {
-        wanted.extend([application::INFO, application::PACKAGES]);
+        wanted.extend([application::INFO, application::PACKAGES, assets::RESOLVER]);
     }
     if sdk.level() >= 30 {
         wanted.push(VIEW);
@@ -196,6 +204,10 @@ fn build(
             .ok_or_else(|| dex_error(format!("missing {name} in the framework")))?;
         match name {
             VERSION => build_version(class, sdk)?,
+            assets::ASSET => assets::extend(class)?,
+            assets::INPUT => assets::input(class)?,
+            assets::RESOLVER => assets::resolver(class),
+            text::SPAN => text::span(class)?,
             application::INFO | application::PACKAGES => application::extend(class, sdk)?,
             ca_store::PROVIDER => ca_store::provider(class)?,
             parcel::PARCEL => parcel::extend(class, sdk)?,
@@ -213,6 +225,8 @@ fn build(
             resources::RESOURCES => resources::text(class)?,
             DISPLAY => display::surface(class, sdk),
             display::MODE | display::HDR => display::value(class, name, sdk)?,
+            name if egl::CLASSES.contains(&name) => egl::extend(class, name)?,
+            name if graphics::CLASSES.contains(&name) => graphics::extend(class, name, sdk),
             VIEW_CONFIG => host::gesture_thresholds(class, sdk),
             BATTERY => host::battery(class)?,
             vibrator::VIBRATOR => vibrator::extend(class, sdk),
@@ -286,6 +300,7 @@ fn build(
     }
     classes.push(parcel::strings::creator());
     classes.extend(display::creators());
+    classes.push(assets::factory());
     classes.extend(patterns::classes());
     classes.extend([worker::exit_type(), shutdown::task(), ca_store::store()]);
     build_dex_file_bytes(&classes).map_err(dex_error)
