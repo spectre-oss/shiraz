@@ -45,8 +45,7 @@ public final class RenderNode {
     private boolean forceDarkAllowed = true;
 
     private RecordingCanvas activeCanvas;
-    private Bitmap displayBitmap;
-    private boolean hasDisplayList;
+    private RecordingCanvas.DisplayList displayList;
 
     public RenderNode(String name) {
         this.name = name;
@@ -61,8 +60,7 @@ public final class RenderNode {
         }
         int bw = Math.max(1, Math.min(4096, width));
         int bh = Math.max(1, Math.min(4096, height));
-        Bitmap target = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
-        activeCanvas = new RecordingCanvas(this, target, width, height);
+        activeCanvas = new RecordingCanvas(this, bw, bh, width, height);
         return activeCanvas;
     }
 
@@ -74,29 +72,27 @@ public final class RenderNode {
         if (activeCanvas == null) {
             throw new IllegalStateException("No recording in progress — missing beginRecording()?");
         }
-        displayBitmap = activeCanvas.shirazFinish();
+        RecordingCanvas.DisplayList next = activeCanvas.shirazFinish();
         activeCanvas = null;
-        hasDisplayList = true;
+        if (displayList != null) displayList.release();
+        displayList = next;
     }
 
     public void discardDisplayList() {
         if (activeCanvas != null) {
-            activeCanvas.shirazFinish();
+            activeCanvas.shirazDiscard();
             activeCanvas = null;
         }
-        if (displayBitmap != null) {
-            displayBitmap.recycle();
-            displayBitmap = null;
-        }
-        hasDisplayList = false;
+        if (displayList != null) displayList.release();
+        displayList = null;
     }
 
     public boolean hasDisplayList() {
-        return hasDisplayList && displayBitmap != null && !displayBitmap.isRecycled();
+        return displayList != null;
     }
 
-    Bitmap shirazDisplayBitmap() {
-        return displayBitmap;
+    RecordingCanvas.DisplayList shirazDisplayList() {
+        return displayList;
     }
 
     RenderEffect shirazRenderEffect() {
@@ -474,9 +470,7 @@ public final class RenderNode {
     }
 
     public long computeApproximateMemoryUsage() {
-        return displayBitmap != null && !displayBitmap.isRecycled()
-                ? displayBitmap.getAllocationByteCount() + 256L
-                : 256L;
+        return displayList == null ? 256L : 256L + displayList.bytes();
     }
 
     public boolean setForceDarkAllowed(boolean allow) {

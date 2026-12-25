@@ -108,10 +108,94 @@ public class Paint {
     public float getTextSize() { return textSize; }
     public void setTextAlign(Align value) { if (value == null) throw new NullPointerException("align"); align = value; }
     public Align getTextAlign() { return align; }
+    // Layout and drawing often ask for the same short label many times. Keep
+    // immutable shaping inputs, never a Paint, Rect, view, or caller's buffer.
+    private static final class LabelKey {
+        final String text, family, features;
+        final int style, hinting;
+        final float size, spacing, scale, skew;
+        final boolean bold, subpixel;
+        final int[] tags;
+        final float[] values;
+        final byte[] levels;
+
+        LabelKey(Paint p, String text, String family, byte[] levels) {
+            this.text=text;
+            this.family=family;
+            style=p.shirazTypeface().getStyle();
+            features=p.featureSettings;
+            size=p.textSize;
+            spacing=p.letterSpacing;
+            scale=p.textScaleX;
+            skew=p.shirazGlyphSkew();
+            hinting=p.shirazTextHinting();
+            bold=p.shirazGlyphBold();
+            subpixel=p.subpixelText;
+            // Paint owns these arrays and replaces them on mutation.
+            tags=p.variationTags;
+            values=p.variationValues;
+            this.levels=levels;
+        }
+
+        @Override public int hashCode() {
+            int hash=31*text.hashCode()+family.hashCode();
+            hash=31*hash+style;
+            hash=31*hash+Float.floatToIntBits(size);
+            return 31*hash+java.util.Arrays.hashCode(levels);
+        }
+
+        @Override public boolean equals(Object other) {
+            if (!(other instanceof LabelKey)) return false;
+            LabelKey k=(LabelKey) other;
+            return style==k.style && Float.compare(size,k.size)==0
+                && Float.compare(spacing,k.spacing)==0 && Float.compare(scale,k.scale)==0
+                && Float.compare(skew,k.skew)==0 && hinting==k.hinting
+                && bold==k.bold && subpixel==k.subpixel
+                && text.equals(k.text) && family.equals(k.family)
+                && java.util.Objects.equals(features,k.features)
+                && java.util.Arrays.equals(tags,k.tags) && java.util.Arrays.equals(values,k.values)
+                && java.util.Arrays.equals(levels,k.levels);
+        }
+    }
+
+    private static final class LabelMetrics {
+        volatile float width=Float.NaN;
+        volatile int[] bounds;
+    }
+
+    private static final java.util.LinkedHashMap<LabelKey,LabelMetrics> LABELS =
+        new java.util.LinkedHashMap<LabelKey,LabelMetrics>(64,.75f,true) {
+            @Override protected boolean removeEldestEntry(java.util.Map.Entry<LabelKey,LabelMetrics> entry) {
+                return size()>256;
+            }
+        };
+
+    private LabelMetrics labelMetrics(String text, String family, byte[] levels) {
+        if (text.length()>128 || family.length()>128 || (levels!=null && levels.length>128)
+            || (featureSettings!=null && featureSettings.length()>128)
+            || (variationTags!=null && variationTags.length>8)) return null;
+        LabelKey key=new LabelKey(this,text,family,levels);
+        synchronized (LABELS) {
+            LabelMetrics result=LABELS.get(key);
+            if (result==null) LABELS.put(key,result=new LabelMetrics());
+            return result;
+        }
+    }
+
     public void getTextBounds(String text,int start,int end,Rect bounds){
         if(text==null||bounds==null)throw new NullPointerException();
         if(start<0||end<start||end>text.length())throw new IndexOutOfBoundsException();
-        int[] box=shiraz.runtime.NativeText.boundsSubpixelResolved(text.substring(start,end),textSize,shirazTypeface().shirazFamily(),shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,featureSettings,shirazGlyphBold(),shirazGlyphSkew(),shirazTextHinting(),textScaleX,bidiLevels==null?null:java.util.Arrays.copyOfRange(bidiLevels,start,end),subpixelText);
+        String label=text.substring(start,end);
+        String family=shirazTypeface().shirazFamily();
+        byte[] levels=bidiLevels==null?null:java.util.Arrays.copyOfRange(bidiLevels,start,end);
+        LabelMetrics metrics=labelMetrics(label,family,levels);
+        int[] box=metrics==null?null:metrics.bounds;
+        if (box==null) {
+            box=shiraz.runtime.NativeText.boundsSubpixelResolved(label,textSize,family,
+                shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,featureSettings,
+                shirazGlyphBold(),shirazGlyphSkew(),shirazTextHinting(),textScaleX,levels,subpixelText);
+            if (metrics!=null) metrics.bounds=box;
+        }
         bounds.set(box[0],box[1],box[2],box[3]);
     }
     public void getTextBounds(char[] text,int index,int count,Rect bounds){
@@ -124,7 +208,17 @@ public class Paint {
     public byte[] shirazBidiLevels(){return bidiLevels==null?null:bidiLevels.clone();}
     public float[] shirazTextClusters(String text){float[] result=shiraz.runtime.NativeText.clustersResolved(text,textSize,shirazTypeface().shirazFamily(),shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,featureSettings,bidiLevels);for(int i=0;i<result.length;i+=5){result[i+2]*=textScaleX;result[i+3]*=textScaleX;}return result;}
     public float measureText(CharSequence text,int start,int end){if(text==null)throw new IllegalArgumentException("text");if(start<0||end<start||end>text.length())throw new IndexOutOfBoundsException();return measureText(text.toString(),start,end);}
-    public float measureText(String text) { if (text == null) throw new IllegalArgumentException("text"); return shiraz.runtime.NativeText.measureResolved(text, textSize, shirazTypeface().shirazFamily(), shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,featureSettings,bidiLevels)*textScaleX; }
+    public float measureText(String text) {
+        if (text==null) throw new IllegalArgumentException("text");
+        String family=shirazTypeface().shirazFamily();
+        LabelMetrics metrics=labelMetrics(text,family,bidiLevels);
+        if (metrics!=null && !Float.isNaN(metrics.width)) return metrics.width;
+        float width=shiraz.runtime.NativeText.measureResolved(text,textSize,family,
+            shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,
+            featureSettings,bidiLevels)*textScaleX;
+        if (metrics!=null) metrics.width=width;
+        return width;
+    }
     public float measureText(String text, int start, int end) { if(bidiLevels==null)return measureText(text.substring(start,end));Paint copy=new Paint(this);copy.bidiLevels=java.util.Arrays.copyOfRange(bidiLevels,start,end);return copy.measureText(text.substring(start,end)); }
     public int breakText(String text,boolean forwards,float maxWidth,float[] measuredWidth) {
         if(text==null)throw new IllegalArgumentException("text");

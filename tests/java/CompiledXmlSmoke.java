@@ -108,12 +108,32 @@ public final class CompiledXmlSmoke {
   android.util.TypedValue changingValue=new android.util.TypedValue();
   if(!changingTheme.resolveAttribute(accent,changingValue,true)||changingValue.data!=0xff112233)throw new AssertionError("Initial theme configuration");
   Configuration originalConfig=new Configuration(r.getConfiguration());
+  int[] wide=new int[192];
+  wide[191]=accent;
+  for(int n=0;n<3;n++) {
+   TypedArray values=changingTheme.obtainStyledAttributes(wide);
+   if(values.getColor(191,0)!=0xff112233||!"<theme>".equals(values.getPositionDescription()))throw new AssertionError("Style snapshot");
+   android.util.TypedValue snapshot=values.peekValue(191);
+   snapshot.data=0;
+   values.recycle();
+  }
+  wide[191]=0;
+  TypedArray absent=changingTheme.obtainStyledAttributes(wide);
+  if(absent.hasValue(191))throw new AssertionError("Mutable attribute key");
+  absent.recycle();
+  wide[191]=accent;
   Configuration nightConfig=new Configuration(originalConfig);nightConfig.uiMode=(nightConfig.uiMode&~Configuration.UI_MODE_NIGHT_MASK)|Configuration.UI_MODE_NIGHT_YES;
   r.updateConfiguration(nightConfig,null);
+  TypedArray nightValues=changingTheme.obtainStyledAttributes(wide);
+  if(nightValues.getColor(191,0)!=0xffabcdef)throw new AssertionError("Night style snapshot");
+  nightValues.recycle();
   if(!changingTheme.resolveAttribute(accent,changingValue,true)||changingValue.data!=0xffabcdef)throw new AssertionError("Resolved theme cache ignored night configuration");
   r.updateConfiguration(originalConfig,null);
   if(!changingTheme.resolveAttribute(accent,changingValue,true)||changingValue.data!=0xff112233)throw new AssertionError("Resolved theme cache ignored restored configuration");
   byte[] xml=r.shirazReadResourceFile(r.getIdentifier("xml_attributes","layout","org.shiraz.fixture"),new android.util.TypedValue());
+  byte[] again=r.shirazReadResourceFile(layout,new android.util.TypedValue());
+  again[0]^=1;
+  if(!java.util.Arrays.equals(xml,r.shirazReadResourceFile(layout,new android.util.TypedValue())))throw new AssertionError("Mutable resource bytes escaped");
   byte[] stripped=strippedAttributeNames(xml,false);
   shiraz.runtime.BinaryXml.Node strippedRoot=shiraz.runtime.BinaryXml.parse(stripped);
   if(!"FrameLayout".equals(strippedRoot.name)||strippedRoot.android("layout_width")==null)throw new AssertionError("ID-mapped attribute names/namespace not restored");

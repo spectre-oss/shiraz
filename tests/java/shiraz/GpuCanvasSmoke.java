@@ -4,6 +4,124 @@ import android.graphics.*;
 import shiraz.runtime.*;
 public final class GpuCanvasSmoke {
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+ static void retainedArguments() {
+  Bitmap source=Bitmap.createBitmap(4,4,Bitmap.Config.ARGB_8888);
+  Bitmap surface=Bitmap.createBitmap(48,24,Bitmap.Config.ARGB_8888);
+  RenderNode root=new RenderNode("Arguments");
+  root.setPosition(0,0,48,24);
+  try {
+   RecordingCanvas recording=root.beginRecording();
+   recording.drawColor(Color.WHITE);
+   Paint paint=new Paint();
+   paint.setColor(Color.RED);
+   Path path=new Path();
+   path.addRect(1,1,7,7,Path.Direction.CW);
+   recording.drawPath(path,paint);
+   path.reset();
+   paint.setColor(Color.BLUE);
+   recording.drawRect(10,1,16,7,paint);
+   source.eraseColor(Color.GREEN);
+   RectF destination=new RectF(20,1,26,7);
+   recording.drawBitmap(source,null,destination,null);
+   source.eraseColor(Color.BLACK);
+   source.recycle();
+   destination.setEmpty();
+   int saved=recording.saveLayerAlpha(new RectF(0,10,48,24),128);
+   paint.setColor(Color.BLACK);
+   recording.drawRect(2,12,16,23,paint);
+   recording.drawRect(8,12,22,23,paint);
+   recording.restoreToCount(saved);
+   paint.setColor(Color.WHITE);
+   root.endRecording();
+   Canvas.shirazScreen(surface).drawRenderNode(root);
+   check(surface.getPixel(3,3)==Color.RED,"changed path or paint affected recorded draw");
+   check(surface.getPixel(12,3)==Color.BLUE,"paint was not copied");
+   check(surface.getPixel(23,3)==Color.GREEN,"bitmap was not retained");
+   int gray=surface.getPixel(10,15)&255;
+   check(gray>=126&&gray<=128&&gray==(surface.getPixel(5,15)&255),"layer alpha applied per item");
+  } finally {root.discardDisplayList();if(!source.isRecycled())source.recycle();surface.recycle();}
+ }
+ static void interleavedLayers() {
+  RenderNode root=new RenderNode("Catalog"), child=new RenderNode("Badge");
+  root.setPosition(0,0,512,512);
+  child.setPosition(0,0,16,16);
+  Bitmap surface=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);
+  try {
+   // Keeping a full 512x512 copy per label exceeds the display list limit.
+   RecordingCanvas recording=root.beginRecording();
+   Paint paint=new Paint();
+   for(int i=0;i<68;i++){
+    recording.drawRenderNode(child);
+    paint.setColor((i&1)==0?Color.RED:Color.BLUE);
+    recording.drawRect(20,i*7,24,i*7+4,paint);
+   }
+   root.endRecording();
+   check(root.computeApproximateMemoryUsage()<512*512,"retained full-screen fragments");
+   child.beginRecording().drawColor(Color.GREEN);
+   child.endRecording();
+   Outline outline=new Outline();
+   outline.setRoundRect(0,0,16,16,8f);
+   child.setOutline(outline);
+   child.setClipToOutline(true);
+   surface.eraseColor(Color.WHITE);
+   Canvas.shirazScreen(surface).drawRenderNode(root);
+   check(surface.getPixel(8,8)==Color.GREEN&&surface.getPixel(0,0)==Color.WHITE,"child outline");
+   check(surface.getPixel(21,1)==Color.RED&&surface.getPixel(21,470)==Color.BLUE,"fragment offset");
+   check(surface.getPixel(21,6)==Color.WHITE,"fragment overdraw");
+  } finally {root.discardDisplayList();child.discardDisplayList();surface.recycle();}
+ }
+ static void retainedChildren() {
+  Bitmap surface=Bitmap.createBitmap(32,24,Bitmap.Config.ARGB_8888);
+  RenderNode root=new RenderNode("Root"), child=new RenderNode("Child"), cycle=new RenderNode("Cycle");
+  root.setPosition(0,0,32,24);
+  child.setPosition(2,2,14,14);
+  cycle.setPosition(0,0,32,24);
+  Paint paint=new Paint();
+  try {
+   // Record the parent once, before the child has any content.
+   RecordingCanvas record=root.beginRecording();
+   record.drawColor(Color.WHITE);
+   int saved=record.save();
+   record.translate(4,4);
+   record.clipRect(0,0,10,12);
+   record.drawRenderNode(child);
+   record.restoreToCount(saved);
+   paint.setColor(Color.BLACK);
+   record.drawRect(7,7,9,9,paint);
+   root.endRecording();
+   for(int color:new int[]{Color.RED,Color.BLUE,Color.GREEN}){
+    child.beginRecording().drawColor(color);
+    child.endRecording();
+    Canvas canvas=Canvas.shirazScreen(surface);
+    canvas.drawRenderNode(root);
+    check(surface.getPixel(10,10)==color,"child recording was flattened");
+    check(surface.getPixel(7,7)==Color.BLACK,"foreground ran before child");
+    check(surface.getPixel(15,10)==Color.WHITE,"child escaped recorded clip");
+   }
+   child.setTranslationX(5);
+   Canvas.shirazScreen(surface).drawRenderNode(root);
+   check(surface.getPixel(10,10)==Color.WHITE&&surface.getPixel(12,10)==Color.GREEN,"stale child transform");
+   child.discardDisplayList();
+   Canvas.shirazScreen(surface).drawRenderNode(root);
+   check(surface.getPixel(12,10)==Color.WHITE,"discarded child still visible");
+   record=child.beginRecording();
+   record.drawRenderNode(cycle);
+   child.endRecording();
+   cycle.beginRecording().drawRenderNode(root);
+   cycle.endRecording();
+   Canvas canvas=Canvas.shirazScreen(surface);
+   int depth=canvas.getSaveCount();
+   try {canvas.drawRenderNode(root);throw new AssertionError("cycle accepted");}
+   catch(IllegalStateException expected){check(expected.getMessage().contains("RenderNode"),"wrong cycle error");}
+   check(canvas.getSaveCount()==depth,"failed replay corrupted canvas state");
+   child.beginRecording().drawColor(Color.RED);
+   child.endRecording();
+   canvas.drawRenderNode(root);
+   check(surface.getPixel(12,10)==Color.RED,"replay did not recover");
+  } finally {
+   root.discardDisplayList();child.discardDisplayList();cycle.discardDisplayList();surface.recycle();
+  }
+ }
  static void textOrigin() {
   Bitmap screen=Bitmap.createBitmap(200,58,Bitmap.Config.ARGB_8888);
   Bitmap reference=Bitmap.createBitmap(200,58,Bitmap.Config.ARGB_8888);
@@ -40,6 +158,7 @@ public final class GpuCanvasSmoke {
     int frame;Bitmap bitmap;
     public void onResize(int w,int h){surface.resize(w,h);if(bitmap!=null){bitmap.recycle();bitmap=null;}}
     public boolean onFrame(){
+     if(frame==0){retainedChildren();interleavedLayers();retainedArguments();}
      if(bitmap==null)bitmap=Bitmap.createBitmap(surface.getWidth(),surface.getHeight(),Bitmap.Config.ARGB_8888);
      bitmap.eraseColor(Color.WHITE);Canvas canvas=Canvas.shirazScreen(bitmap);
      check(canvas.isHardwareAccelerated()=="gpu".equals(System.getenv("EXPECT_CANVAS")),"backend selection");

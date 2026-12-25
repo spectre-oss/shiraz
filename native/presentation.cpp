@@ -905,6 +905,18 @@ void present(const Surface& initial, const std::string& title, int frames,
     // An accelerated SDL texture alone does not imply hardware Canvas support.
     std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(nullptr,
                                                                            SDL_DestroyRenderer);
+    // SDL_HINT_RENDER_DRIVER takes precedence over the requested flags when
+    // the index is -1. In particular, offscreen GLES can reopen llvmpipe
+    // after we have already rejected it as a hardware device.
+    const auto softwareRenderer = [&]() -> SDL_Renderer* {
+        SDL_RendererInfo info{};
+        for (int i = 0; i < SDL_GetNumRenderDrivers(); ++i) {
+            if (SDL_GetRenderDriverInfo(i, &info) == 0 && (info.flags & SDL_RENDERER_SOFTWARE))
+                return SDL_CreateRenderer(window.get(), i, SDL_RENDERER_SOFTWARE);
+        }
+        SDL_SetError("No SDL software renderer is available");
+        return nullptr;
+    };
     if (rendererMode != "software") {
         renderer.reset(SDL_CreateRenderer(window.get(), -1,
                                           SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC));
@@ -918,7 +930,7 @@ void present(const Surface& initial, const std::string& title, int frames,
         }
     }
     if (!renderer)
-        renderer.reset(SDL_CreateRenderer(window.get(), -1, SDL_RENDERER_SOFTWARE));
+        renderer.reset(softwareRenderer());
     if (!renderer)
         throw std::runtime_error(SDL_GetError());
     SDL_RendererInfo rendererInfo{};
@@ -955,7 +967,7 @@ void present(const Surface& initial, const std::string& title, int frames,
             std::cerr << "SHIRAZ_RENDERER_FALLBACK requested=auto reason=software-opengl device="
                       << deviceName << "\n";
             renderer.reset();
-            renderer.reset(SDL_CreateRenderer(window.get(), -1, SDL_RENDERER_SOFTWARE));
+            renderer.reset(softwareRenderer());
             if (!renderer)
                 throw std::runtime_error(SDL_GetError());
             checked(SDL_GetRendererInfo(renderer.get(), &rendererInfo));

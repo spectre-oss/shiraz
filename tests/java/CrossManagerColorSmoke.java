@@ -22,6 +22,14 @@ public final class CrossManagerColorSmoke {
    }finally{other.shirazClose();}
 
    check(night.getColor(color,a)==0xffabcdef,"target night configuration ignored");
+   check(night.getColorStateList(color,a).getDefaultColor()==0xffabcdef,"night selector");
+   Configuration before=new Configuration(config);
+   Configuration changed=new Configuration(config);
+   changed.uiMode=Configuration.UI_MODE_TYPE_NORMAL|Configuration.UI_MODE_NIGHT_NO;
+   night.updateConfiguration(changed,null);
+   check(night.getColorStateList(color,a).getDefaultColor()==0xff112233,"stale selector after display change");
+   night.updateConfiguration(before,null);
+   check(night.getColor(color,a)==0xffabcdef,"stale color after display restore");
    check(day.getColorStateList(color,b).getDefaultColor()==0xff112233,"target day configuration ignored");
    TypedValue value=new TypedValue();a.resolveAttribute(id(day,"themeAccent","attr"),value,true);check(value.data==0xff112233,"source theme mutated");
    a.applyStyle(id(day,"FixtureOverlay","style"),true);check(night.getColor(color,a)==0xff445566,"source style changes not copied");

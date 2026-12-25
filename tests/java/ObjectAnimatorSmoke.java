@@ -64,6 +64,14 @@ public final class ObjectAnimatorSmoke {
  }
  private static void paths(){
   Point point=new Point();android.graphics.Path path=new android.graphics.Path();path.moveTo(0,0);path.cubicTo(0,100,100,100,100,0);
+  double[] samples=path.shirazAnimationPoints(.5);
+  check(samples.length>96&&samples.length%3==0&&samples[0]==0&&samples[1]==0&&samples[2]==0,"Path sample buffer growth");
+  for(int i=3;i<samples.length;i+=3)check(samples[i]>samples[i-3]&&samples[i]-samples[i-3]<=.5,"Cubic path distance");
+  check(samples[samples.length-2]==100&&samples[samples.length-1]==0,"Cubic path coordinates");
+  samples[1]=7;
+  check(path.shirazAnimationPoints(.5)[1]==0,"Sample cache isolation");
+  try{path.shirazAnimationPoints(.001);throw new AssertionError("Oversized point buffer");}
+  catch(IllegalArgumentException expected){check(expected.getMessage().contains("sampling limit"),"Sampling bound");}
   ObjectAnimator a=ObjectAnimator.ofFloat(point,"x","y",path);a.setInterpolator(null);path.reset();a.setCurrentFraction(.5f);check(Math.abs(point.x-50)<.01&&Math.abs(point.y-75)<.01,"Curve midpoint and defensive snapshot");
   a.setCurrentFraction(1);check(point.x==100&&point.y==0,"Curve endpoint");ObjectAnimator clone=a.clone();clone.setCurrentFraction(0);check(point.x==0&&point.y==0,"Cloned path binding");
   path.moveTo(0,0);path.lineTo(10,0);path.lineTo(10,30);ObjectAnimator b=ObjectAnimator.ofFloat(point,"x","y",path);b.setInterpolator(null);b.setCurrentFraction(.5f);check(point.x==10&&point.y==10,"Arc length rather than segment index");

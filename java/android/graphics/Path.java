@@ -129,13 +129,29 @@ public class Path {
         if(!Double.isFinite(maxSegment)||maxSegment<=0)throw new IllegalArgumentException("Sampling precision");
         float[] source=commands();SampleKey key=source.length<=256?new SampleKey(source,maxSegment):null;
         double[] cached=key==null?null:cachedSamples(key);if(cached!=null)return cached;
-        final java.util.ArrayList<Double> points=new java.util.ArrayList<Double>();
         class Sampler {
+            // Keep each length/x/y triple contiguous. Interpolators can sample
+            // thousands of points before the first frame of an activity.
+            static final int LIMIT = 196608;
+            double[] points = new double[48];
+            java.util.ArrayList<double[]> blocks;
+            int count, used;
             double length,px,py;
             void add(double ax,double ay,boolean move) {
-                if(points.size()>=196608)throw new IllegalArgumentException("Animation path sampling limit");
+                if (count >= LIMIT) throw new IllegalArgumentException("Animation path sampling limit");
+                if (used == points.length) {
+                    if (blocks == null) blocks = new java.util.ArrayList<double[]>();
+                    blocks.add(points);
+                    int next = Math.min(points.length * 2, 768);
+                    points = new double[Math.min(LIMIT - count, next)];
+                    used = 0;
+                }
                 if(!move)length+=Math.hypot(ax-px,ay-py);
-                points.add(length);points.add(ax);points.add(ay);px=ax;py=ay;
+                points[used++] = length;
+                points[used++] = ax;
+                points[used++] = ay;
+                count += 3;
+                px=ax;py=ay;
             }
             void cubic(double ax,double ay,double bx,double by,double cx,double cy,double dx,double dy,int depth) {
                 double polygon=Math.hypot(bx-ax,by-ay)+Math.hypot(cx-bx,cy-by)+Math.hypot(dx-cx,dy-cy);
@@ -155,8 +171,18 @@ public class Path {
             else if(op==3){sampler.cubic(sampler.px,sampler.py,source[i],source[i+1],source[i+2],source[i+3],source[i+4],source[i+5],0);i+=6;}
             else sampler.add(sx,sy,false);
         }
-        if(points.isEmpty())throw new IllegalArgumentException("Empty animation path");
-        double[] result=new double[points.size()];for(int i=0;i<result.length;i++)result[i]=points.get(i);cacheSamples(key,result);return result;
+        if (sampler.count == 0) throw new IllegalArgumentException("Empty animation path");
+        double[] result = new double[sampler.count];
+        int offset = 0;
+        if (sampler.blocks != null) {
+            for (double[] block : sampler.blocks) {
+                System.arraycopy(block, 0, result, offset, block.length);
+                offset += block.length;
+            }
+        }
+        System.arraycopy(sampler.points, 0, result, offset, sampler.used);
+        cacheSamples(key, result);
+        return result;
     }
     public void set(Path other) { if (other == null) { reset(); return; } if (other == this) return; float[] copy=other.commands().clone(),semantic=Arrays.copyOf(other.semanticData,other.semanticSize);data=copy;size=data.length;semanticData=semantic;semanticSize=semantic.length;conicWeights=other.conicWeights==null?null:new java.util.HashMap<Integer,Float>(other.conicWeights);x=other.x;y=other.y;startX=other.startX;startY=other.startY;fill=other.fill;snapshot=null;changed(); }
     public void reset() { size=semanticSize=0; conicWeights=null; x=y=startX=startY=0; snapshot=null; changed(); }

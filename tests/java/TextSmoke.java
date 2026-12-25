@@ -2,6 +2,55 @@
 import android.graphics.*;
 import java.util.concurrent.atomic.AtomicReference;
 public final class TextSmoke {
+    static void verifyLabelMetrics(Paint paint, String label) {
+        Typeface face=paint.getTypeface()==null?Typeface.DEFAULT:paint.getTypeface();
+        float width=shiraz.runtime.NativeText.measureResolved(label,paint.getTextSize(),
+            face.shirazFamily(),face.getStyle(),paint.shirazVariationTags(),paint.shirazVariationValues(),
+            paint.getLetterSpacing(),paint.getFontFeatureSettings(),paint.shirazBidiLevels())*paint.getTextScaleX();
+        int[] box=shiraz.runtime.NativeText.boundsSubpixelResolved(label,paint.getTextSize(),
+            face.shirazFamily(),face.getStyle(),paint.shirazVariationTags(),paint.shirazVariationValues(),
+            paint.getLetterSpacing(),paint.getFontFeatureSettings(),paint.isFakeBoldText(),
+            paint.getTextSkewX(),paint.shirazTextHinting(),paint.getTextScaleX(),
+            paint.shirazBidiLevels(),paint.isSubpixelText());
+        Rect bounds=new Rect();
+        for (int i=0;i<2;++i) {
+            bounds.set(-1,-1,-1,-1);
+            paint.getTextBounds(label,0,label.length(),bounds);
+            if (paint.measureText(label)!=width || bounds.left!=box[0] || bounds.top!=box[1]
+                || bounds.right!=box[2] || bounds.bottom!=box[3]) throw new AssertionError("Stale text metrics");
+        }
+    }
+
+    static void labelMetrics() {
+        String label="office";
+        Paint paint=new Paint();
+        verifyLabelMetrics(paint,label);
+        paint.setTextSize(27.5f);
+        verifyLabelMetrics(paint,label);
+        paint.setLetterSpacing(.15f);
+        verifyLabelMetrics(paint,label);
+        paint.setTextScaleX(1.25f);
+        verifyLabelMetrics(paint,label);
+        paint.setFontFeatureSettings("'liga' 0");
+        verifyLabelMetrics(paint,label);
+        paint.setFakeBoldText(true);
+        verifyLabelMetrics(paint,label);
+        paint.setSubpixelText(true);
+        paint.setTextSkewX(.3f);
+        paint.setHinting(Paint.HINTING_OFF);
+        verifyLabelMetrics(paint,label);
+        paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        verifyLabelMetrics(paint,label);
+        byte[] levels=new byte[label.length()];
+        java.util.Arrays.fill(levels,(byte)1);
+        paint.shirazSetBidiLevels(levels);
+        verifyLabelMetrics(paint,label);
+        java.util.Arrays.fill(levels,(byte)0);
+        paint.shirazSetBidiLevels(levels);
+        verifyLabelMetrics(paint,label);
+        verifyLabelMetrics(new Paint(),label);
+        verifyLabelMetrics(new Paint(),new String(new char[256]).replace('\0','w'));
+    }
     static long descriptors() throws Exception {
         try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(java.nio.file.Paths.get("/proc/self/fd"))) { return files.count(); }
     }
@@ -26,6 +75,7 @@ public final class TextSmoke {
         bitmap.recycle();
     }
     public static void main(String[] args) throws Exception {
+        labelMetrics();
         java.nio.file.Path fontFile = java.nio.file.Paths.get(System.getProperty("user.dir"), ".local/share/shiraz/fonts/NotoSans-Regular.ttf");
         if (!java.nio.file.Files.isRegularFile(fontFile)) throw new AssertionError("Missing Noto Sans fixture font");
         byte[] fontBytes = java.nio.file.Files.readAllBytes(fontFile);

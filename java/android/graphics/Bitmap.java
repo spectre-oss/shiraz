@@ -93,6 +93,7 @@ public final class Bitmap implements android.os.Parcelable {
     private void normalizeOpacity(){if(!hasAlpha&&config!=Config.ALPHA_8&&opacityDirty){shiraz.runtime.NativeBitmap.opaque(pixels,false);opacityDirty=false;}}
     private Config config=Config.ARGB_8888;
     private static volatile int defaultDensity=160;
+    static int shirazDefaultDensity() { return defaultDensity; }
     /** Host display density for newly allocated bitmaps; existing bitmaps retain theirs. */
     public static void shirazSetDefaultDensity(int density) {
         if(density<1||density>1280)throw new IllegalArgumentException("Default bitmap density");

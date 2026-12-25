@@ -308,8 +308,9 @@ public class Canvas {
     private int viewWidth, viewHeight;
     public int shirazPushViewSize(int w,int h){int prev=(viewWidth<<16)|(viewHeight&0xffff);viewWidth=w;viewHeight=h;return prev;}
     public void shirazPopViewSize(int prev){viewWidth=prev>>>16;viewHeight=prev&0xffff;}
-    private int bitmapWidth(){return bitmap == null ? 0 : bitmap.width;}
-    private int bitmapHeight(){return bitmap == null ? 0 : bitmap.height;}
+    private int recordingWidth, recordingHeight;
+    private int bitmapWidth(){return bitmap == null ? recordingWidth : bitmap.width;}
+    private int bitmapHeight(){return bitmap == null ? recordingHeight : bitmap.height;}
     public boolean isHardwareAccelerated(){return false;}
     public final boolean shirazIsGpuCanvas(){return this instanceof GpuCanvas;}
     /** A local software layer is only interchangeable with drawing at integral 1:1 scale. */
@@ -339,17 +340,26 @@ public class Canvas {
     public boolean shirazPatternRipple(float[] geometry,int color,int sparkle,Paint paint){return false;}
     public Canvas() { }
     public Canvas(Bitmap bitmap) { setBitmap(bitmap); }
+    // Recording a hierarchy, text or geometry needs clip coordinates but no pixels.
+    Canvas(int width, int height) {
+        state.right = recordingWidth = width;
+        state.bottom = recordingHeight = height;
+        customDensity = Bitmap.shirazDefaultDensity();
+    }
     public void setBitmap(Bitmap bitmap) {
         if(layerPixels!=0)throw new IllegalStateException("Cannot replace bitmap inside an alpha layer");
         if (bitmap != null) bitmap.requireMutable();
         this.bitmap = bitmap; saves.clear(); state = new State(); state.right=bitmapWidth(); state.bottom=bitmapHeight();
     }
+    Bitmap shirazAllocateTarget() {
+        throw new IllegalStateException("Canvas has no bitmap");
+    }
     private Bitmap target() {
-        if (bitmap == null) throw new IllegalStateException("Canvas has no bitmap");
+        if (bitmap == null) bitmap = shirazAllocateTarget();
         bitmap.requireMutable(); return bitmap;
     }
     private Bitmap targetPreserveOpacity() {
-        if (bitmap == null) throw new IllegalStateException("Canvas has no bitmap");
+        if (bitmap == null) bitmap = shirazAllocateTarget();
         bitmap.requireMutablePreserveOpacity(); return bitmap;
     }
     public float shirazScaleX() { return (float)Math.hypot(state.sx,state.ky); }
@@ -936,13 +946,41 @@ public class Canvas {
         tri.close();
         drawPath(tri, fillPaint);
     }
+    final Rect shirazRecordingBounds() {
+        return new Rect(state.left, state.top, state.right, state.bottom);
+    }
+
+    private static final class Replay {
+        final java.util.IdentityHashMap<RenderNode,Boolean> active =
+                new java.util.IdentityHashMap<RenderNode,Boolean>();
+        int visits;
+    }
+    private static final ThreadLocal<Replay> REPLAY = new ThreadLocal<Replay>();
+
     public void drawRenderNode(RenderNode renderNode) {
         if (renderNode == null) throw new NullPointerException("renderNode");
-        if (!renderNode.hasDisplayList()) return;
+        if (!renderNode.hasDisplayList() || renderNode.getAlpha() <= 0f) return;
+        Replay replay = REPLAY.get();
+        if (replay == null) {
+            replay = new Replay();
+            REPLAY.set(replay);
+        }
+        if (replay.active.containsKey(renderNode) || replay.active.size() >= 64
+                || ++replay.visits > 16384) {
+            throw new IllegalStateException("Cyclic or excessive RenderNode graph");
+        }
+        replay.active.put(renderNode, Boolean.TRUE);
+        try {
+            replayRenderNode(renderNode);
+        } finally {
+            replay.active.remove(renderNode);
+            if (replay.active.isEmpty()) replay.visits = 0;
+        }
+    }
+
+    private void replayRenderNode(RenderNode renderNode) {
         float nodeAlpha = renderNode.getAlpha();
-        if (nodeAlpha <= 0f) return;
-        Bitmap content = renderNode.shirazDisplayBitmap();
-        if (content == null || content.isRecycled()) return;
+        RecordingCanvas.DisplayList list = renderNode.shirazDisplayList();
         int saved = save();
         try {
             translate(renderNode.getLeft(), renderNode.getTop());
@@ -966,23 +1004,49 @@ public class Canvas {
             }
             if (renderNode.getClipToOutline() && renderNode.shirazOutline() != null) {
                 Outline out = renderNode.shirazOutline();
-                Rect outRect = new Rect();
-                if (out.getRect(outRect)) clipRect(outRect);
+                if (!out.isEmpty()) {
+                    if (out.shirazIsOval() && !isHardwareAccelerated()) {
+                        Path mask = new Path();
+                        mask.addOval(new RectF(out.shirazBounds()), Path.Direction.CW);
+                        clipPath(mask);
+                    } else {
+                        shirazSaveOutlineClip(out);
+                    }
+                }
             }
+            Paint paint = renderNode.shirazLayerPaint() != null
+                    ? new Paint(renderNode.shirazLayerPaint())
+                    : new Paint(Paint.FILTER_BITMAP_FLAG);
+            paint.setAlpha(Math.max(0, Math.min(255, Math.round(paint.getAlpha() * Math.min(1f, nodeAlpha)))));
             RenderEffect effect = renderNode.shirazRenderEffect();
-            Bitmap toDraw = effect != null ? effect.shirazApply(content) : content;
-            try {
-                Paint p = renderNode.shirazLayerPaint() != null
-                        ? new Paint(renderNode.shirazLayerPaint())
-                        : new Paint(Paint.FILTER_BITMAP_FLAG);
-                int combinedAlpha = Math.max(0, Math.min(255, Math.round(p.getAlpha() * Math.min(1f, nodeAlpha))));
-                p.setAlpha(combinedAlpha);
-                drawBitmap(toDraw, 0f, 0f, p);
-            } finally {
-                if (toDraw != content) toDraw.recycle();
+            Bitmap image = list.singleImage();
+            if (image != null) {
+                drawRecordedImage(image, paint, effect);
+            } else if (effect == null) {
+                if (paint.getAlpha() < 255 || renderNode.shirazLayerPaint() != null) {
+                    saveLayer(0, 0, list.width, list.height, paint);
+                }
+                list.replay(this);
+            } else {
+                Bitmap raster = Bitmap.createBitmap(list.width, list.height, Bitmap.Config.ARGB_8888);
+                try {
+                    list.replay(new Canvas(raster));
+                    drawRecordedImage(raster, paint, effect);
+                } finally {
+                    raster.recycle();
+                }
             }
         } finally {
             restoreToCount(saved);
+        }
+    }
+
+    private void drawRecordedImage(Bitmap content, Paint paint, RenderEffect effect) {
+        Bitmap toDraw = effect != null ? effect.shirazApply(content) : content;
+        try {
+            drawBitmap(toDraw, 0f, 0f, paint);
+        } finally {
+            if (toDraw != content) toDraw.recycle();
         }
     }
     public void drawMesh(Mesh mesh, BlendMode blendMode, Paint paint) {

@@ -300,19 +300,44 @@ public class Resources {
         if (value.type >= 16 && value.type <= 31) return value.data;
         throw new NotFoundException("Resource is not numeric");
     }
+    // A cookie identifies an APK within this resource owner. Splits may
+    // contain different files with the same path. Never expose the retained
+    // byte array to a caller, or keep more than 1 MiB of file contents.
+    private static final class ResourceCache<K,V> extends java.util.LinkedHashMap<K,V> {
+        private final int limit;
+        ResourceCache(int limit) { super(16, .75f, true); this.limit = limit; }
+        protected boolean removeEldestEntry(java.util.Map.Entry<K,V> entry) { return size() > limit; }
+    }
+    private final ResourceCache<String, byte[]> smallFiles = new ResourceCache<>(128);
+    private final ResourceCache<Integer, String> stringValues = new ResourceCache<>(512);
+    private final ResourceCache<ColorQuery, ColorStateList> colorValues = new ResourceCache<>(64);
     synchronized byte[] shirazReadNonAsset(int cookie,String path) {
-        requireOpen();return nativeResourceFile(handle,cookie,path.getBytes(StandardCharsets.UTF_8));
+        requireOpen();
+        String key = path.length() <= 256 ? cookie + ":" + path : null;
+        if (key != null) {
+            byte[] cached = smallFiles.get(key);
+            if (cached != null) return cached.clone();
+        }
+        byte[] bytes = nativeResourceFile(handle,cookie,path.getBytes(StandardCharsets.UTF_8));
+        if (key != null && bytes.length <= 8192) smallFiles.put(key, bytes.clone());
+        return bytes;
     }
     private byte[] fileBytes(android.util.TypedValue value) {
         requireOpen(); if (value.type != 3 || value.string == null) throw new NotFoundException("Resource is not a packaged file");
-        return nativeResourceFile(handle,value.assetCookie,value.string.toString().getBytes(StandardCharsets.UTF_8));
+        return shirazReadNonAsset(value.assetCookie,value.string.toString());
     }
     public synchronized byte[] shirazReadResourceFile(int id,android.util.TypedValue out) {
         Resources owner=facadeOwner();if(owner!=null)return owner.shirazReadResourceFile(id,out);
         if (out == null) throw new NullPointerException("typed value"); android.util.TypedValue value=new android.util.TypedValue(); getValue(id,value,true);
         byte[] bytes=fileBytes(value); out.setTo(value); return bytes;
     }
-    private void clearXmlCache(){mResourcesImpl.flushLayoutCache();fontCache.clear();}
+    private void clearXmlCache(){
+        mResourcesImpl.flushLayoutCache();
+        fontCache.clear();
+        smallFiles.clear();
+        stringValues.clear();
+        colorValues.clear();
+    }
     public ResourcesImpl getImpl(){return mResourcesImpl;}
     public synchronized void setImpl(ResourcesImpl impl){
         if(impl==null)throw new NullPointerException("resource implementation");
@@ -448,7 +473,11 @@ public class Resources {
     public synchronized String getString(int id) {
         Resources owner=facadeOwner();if(owner!=null)return owner.getString(id);
         requireOpen();
-        return nativeString(handle, id);
+        String value = stringValues.get(id);
+        if (value != null) return value;
+        value = nativeString(handle, id);
+        if (value != null && value.length() <= 256) stringValues.put(id, value);
+        return value;
     }
     public synchronized String getString(int id, Object... formatArgs) { Resources owner=facadeOwner();if(owner!=null)return owner.getString(id,formatArgs);requireOpen(); return String.format(configuration.locale, getString(id), formatArgs); }
     public synchronized Configuration getConfiguration() {
@@ -574,6 +603,26 @@ public class Resources {
     public int getColor(int id, Theme theme) { return loadColors(id, theme, true).getDefaultColor(); }
     public ColorStateList getColorStateList(int id) { return getColorStateList(id, null); }
     public ColorStateList getColorStateList(int id, Theme theme) { return loadColors(id, theme, false); }
+    // Theme.sequence() returns an immutable snapshot. The lookup is owned by
+    // the target configuration, even for a theme from another resource owner.
+    private static final class ColorQuery {
+        final int id;
+        final int[] styles;
+        final boolean integers;
+        ColorQuery(int id, int[] styles, boolean integers) {
+            this.id = id;
+            this.styles = styles;
+            this.integers = integers;
+        }
+        public int hashCode() {
+            return (id * 31 + java.util.Arrays.hashCode(styles)) * 31 + (integers ? 1 : 0);
+        }
+        public boolean equals(Object other) {
+            if (!(other instanceof ColorQuery)) return false;
+            ColorQuery q = (ColorQuery) other;
+            return id == q.id && integers == q.integers && java.util.Arrays.equals(styles, q.styles);
+        }
+    }
     private ColorStateList loadColors(int id, Theme theme, boolean integers) {
         Resources owner=facadeOwner();if(owner!=null)return owner.loadColors(id,theme,integers);
         int[] styles=null;
@@ -587,6 +636,11 @@ public class Resources {
         }
         synchronized(this){
         requireOpen();
+        ColorQuery key = styles == null || styles.length <= 64 ? new ColorQuery(id, styles, integers) : null;
+        if (key != null) {
+            ColorStateList cached = colorValues.get(key);
+            if (cached != null) return cached;
+        }
         int[] packed = nativeColorList(handle, id, styles, integers);
         int count = packed[0], offset = 1; int[] colors = new int[count]; int[][] states = new int[count][];
         int[][] deferred = new int[count][]; boolean hasDeferred = false;
@@ -597,7 +651,9 @@ public class Resources {
             int size = packed[offset++]; states[i] = new int[size];
             System.arraycopy(packed, offset, states[i], 0, size); offset += size;
         }
-        return new ColorStateList(states, colors, hasDeferred ? deferred : null);
+        ColorStateList result = new ColorStateList(states, colors, hasDeferred ? deferred : null);
+        if (key != null && packed.length <= 512) colorValues.put(key, result);
+        return result;
         }
     }
     public TypedArray obtainAttributes(android.util.AttributeSet set,int[] attrs){return styledAttributes(null,set,attrs,0,0);}
@@ -611,7 +667,11 @@ public class Resources {
     private static native boolean nativeStyleValue(long handle,int style,int attr,int[] out,String[] text);
     private static final class StyleQuery {
         final Object source;final int position,defAttr,defRes;final int[] attrs;
-        StyleQuery(shiraz.runtime.CompiledXmlParser parser,int[] attrs,int defAttr,int defRes){source=parser.shirazSourceKey();position=parser.shirazPosition();this.defAttr=defAttr;this.defRes=defRes;this.attrs=attrs.clone();}
+        StyleQuery(shiraz.runtime.CompiledXmlParser parser,int[] attrs,int defAttr,int defRes){
+            source=parser==null?null:parser.shirazSourceKey();
+            position=parser==null?-1:parser.shirazPosition();
+            this.defAttr=defAttr;this.defRes=defRes;this.attrs=attrs.clone();
+        }
         public int hashCode(){return System.identityHashCode(source)*31+position*17+defAttr+defRes+java.util.Arrays.hashCode(attrs);}
         public boolean equals(Object other){if(!(other instanceof StyleQuery))return false;StyleQuery q=(StyleQuery)other;return source==q.source&&position==q.position&&defAttr==q.defAttr&&defRes==q.defRes&&java.util.Arrays.equals(attrs,q.attrs);}
     }
@@ -626,9 +686,10 @@ public class Resources {
         synchronized(this) {
             requireOpen();
             StyleQuery query=null;
-            if(base!=null&&set instanceof shiraz.runtime.CompiledXmlParser&&attrs.length>=16&&attrs.length<=128){
+            if(base!=null&&attrs.length>=16&&attrs.length<=256){
                 if(base.generation!=themeGeneration)base.invalidate();query=new StyleQuery((shiraz.runtime.CompiledXmlParser)set,attrs,defAttr,defRes);
-                android.util.TypedValue[] cached=base.styled.get(query);if(cached!=null)return new TypedArray(view,base,cached,set.getPositionDescription());
+                android.util.TypedValue[] cached=base.styled.get(query);
+                if(cached!=null)return new TypedArray(view,base,cached,set==null?"<theme>":set.getPositionDescription());
             }
             android.util.TypedValue selected=new android.util.TypedValue();
             if(base!=null&&defAttr!=0&&base.resolveAttribute(defAttr,selected,false)&&selected.type==1)defRes=selected.data;
@@ -677,7 +738,11 @@ public class Resources {
                 }
                 value.changingConfigurations|=flags;values[i]=value;value=null;
             }
-            if(query!=null){int chars=0;for(android.util.TypedValue item:values)if(item!=null&&item.string!=null)chars+=item.string.length();if(chars<=2048){if(base.styled.size()>=128)base.styled.clear();base.styled.put(query,values);}}
+            if(query!=null){
+                long chars=0;
+                for(android.util.TypedValue item:values)if(item!=null&&item.string!=null)chars+=item.string.length();
+                if(chars<=2048)base.styled.put(query,values);
+            }
             return new TypedArray(view,base,values,set==null?"<theme>":set.getPositionDescription());
         }
     }
@@ -686,7 +751,7 @@ public class Resources {
         private final java.util.ArrayList<Integer> styles = new java.util.ArrayList<Integer>();
         private int[] cachedSequence;
         private long generation=-1;
-        private final java.util.HashMap<StyleQuery,android.util.TypedValue[]> styled=new java.util.HashMap<StyleQuery,android.util.TypedValue[]>();
+        private final ResourceCache<StyleQuery,android.util.TypedValue[]> styled=new ResourceCache<>(128);
         // Keep frequently reused attributes when a new query reaches the bound.
         // Theme/configuration changes still invalidate every cached resolution.
         private final java.util.LinkedHashMap<Long,Resolved> resolved=new java.util.LinkedHashMap<Long,Resolved>(32,0.75f,true){
