@@ -27,12 +27,25 @@ use crate::status::DaemonRuntimeError;
 pub struct OptimizationCoordinator {
     running: AtomicBool,
     pending: AtomicBool,
+    when_idle: AtomicBool,
     active_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl OptimizationCoordinator {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Coalesce launch misses until the last guest exits. Do not start a
+    /// compiler competing for CPU and memory with the first interactive frame.
+    pub(crate) fn request_idle_pass(&self) {
+        self.when_idle.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn take_idle_pass(&self, idle: impl FnOnce() -> bool) -> bool {
+        self.when_idle.load(Ordering::Acquire)
+            && idle()
+            && self.when_idle.swap(false, Ordering::AcqRel)
     }
 
     /// Attempts to start an optimization pass; returns `true` if caller acquired the slot.
@@ -131,6 +144,7 @@ pub fn run_optimization_pass(ctx: &OptimizePassContext<'_>) {
         }
 
         if ctx.aot_enabled && !ctx.stop_flag.load(Ordering::Acquire) {
+            shiraz_art::prepare_aot_sdk(ctx.aot_root, ctx.root)?;
             let boot_res = ensure_boot_and_framework_aot(
                 Some(ctx.aot_root),
                 ctx.root,
@@ -335,4 +349,20 @@ pub fn trigger_optimize_async(
         }
     });
     *task_guard = Some(jh);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OptimizationCoordinator;
+
+    #[test]
+    fn idle_passes_coalesce_and_wait_for_all_guests() {
+        let coordinator = OptimizationCoordinator::new();
+        assert!(!coordinator.take_idle_pass(|| panic!("unnecessary guest lookup")));
+        coordinator.request_idle_pass();
+        coordinator.request_idle_pass();
+        assert!(!coordinator.take_idle_pass(|| false));
+        assert!(coordinator.take_idle_pass(|| true));
+        assert!(!coordinator.take_idle_pass(|| true));
+    }
 }

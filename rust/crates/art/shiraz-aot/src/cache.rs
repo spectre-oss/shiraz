@@ -16,9 +16,8 @@ use crate::dex2oat::{
 };
 use crate::error::{AotError, Result};
 use crate::fingerprint::{
-    AppFingerprint, WarmPoolFingerprint, art_isa, build_boot_fingerprint,
-    build_framework_fingerprint, expected_boot_files, python_json_sha256, sha256_file_cached,
-    verify_elf,
+    AppFingerprint, WarmPoolFingerprint, art_isa, build_boot_fingerprint, expected_boot_files,
+    python_json_sha256, sha256_file_cached, staged_framework_fingerprint, verify_elf,
 };
 use crate::readiness::{read_json_value, resolve_cache_root};
 
@@ -184,8 +183,8 @@ pub fn ensure_boot_and_framework_aot_with_runner<R: Dex2OatRunner>(
             return Err(AotError::InvalidElf(odex_path));
         }
         let boot_fp = build_boot_fingerprint(host, isa)?;
-        let fw_fp = build_framework_fingerprint(root, &boot_fp)?;
-        write_json_atomic(&stage.join("framework.fingerprint.json"), &fw_fp.to_value())?;
+        let fw_fp = staged_framework_fingerprint(root, &boot_fp, &stage)?;
+        write_json_atomic(&stage.join("framework.fingerprint.json"), &fw_fp)?;
         framework_compiled = true;
     }
 

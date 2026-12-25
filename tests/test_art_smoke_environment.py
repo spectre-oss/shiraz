@@ -37,6 +37,27 @@ class ArtSmokeEnvironmentTests(unittest.TestCase):
                 ],
             )
 
+    def test_linux_retains_compiler_unwinder_alongside_libunwind(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gcc = root / 'compiler' / 'libgcc_s.so.1'
+            unwind = root / 'pinned' / 'libunwind.so.8'
+            for library in (gcc, unwind):
+                library.parent.mkdir()
+                library.touch()
+            with (
+                patch.dict(
+                    os.environ,
+                    {'SHIRAZ_LIBUNWIND_SO8': str(unwind), 'SHIRAZ_LIBGCC_S': str(gcc)},
+                    clear=True,
+                ),
+                patch.object(art_smoke, 'DARWIN', False),
+            ):
+                env = art_smoke.environment(root / 'work')
+            self.assertEqual(
+                env['LD_LIBRARY_PATH'].split(':')[:2], [str(gcc.parent), str(unwind.parent)]
+            )
+
     def test_linux_rejects_missing_selected_library(self):
         with (
             tempfile.TemporaryDirectory() as directory,

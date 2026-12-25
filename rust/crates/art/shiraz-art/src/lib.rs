@@ -15,6 +15,7 @@ pub mod error;
 #[cfg(target_os = "linux")]
 mod file_picker;
 mod managed_sdk;
+pub use managed_sdk::prepare_aot_sdk;
 #[cfg(target_os = "linux")]
 mod media_channel;
 #[cfg(target_os = "linux")]

@@ -605,7 +605,15 @@ class PlatformParityTests(unittest.TestCase):
             self.assertEqual(rs_hom["cpus"], py_hom)
 
             # Live boost_process_big_cores parity on current host
+            # Compare from the same initial CPU mask. On big.LITTLE the
+            # second call otherwise sees the first call's temporary affinity.
+            initial = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else None
             py_boost = warm_pool.boost_process_big_cores(os.getpid(), duration=0.05)
+            if initial is not None:
+                deadline = time.monotonic() + 2.0
+                while os.sched_getaffinity(0) != initial and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertEqual(os.sched_getaffinity(0), initial)
             rs_boost = self.call(
                 {"op": "perf_boost_big_cores", "pid": os.getpid(), "duration_ms": 50}
             )

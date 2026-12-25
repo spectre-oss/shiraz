@@ -19,6 +19,18 @@ fn bin_path() -> &'static str {
     env!("CARGO_BIN_EXE_shiraz-sandbox-exec")
 }
 
+#[cfg(target_os = "linux")]
+fn add_nix_test_libraries(plan: &mut serde_json::Value) {
+    // Both the test executable and bash use a store-resident ELF loader
+    // on NixOS. Mirror the read-only library grant in the other fixtures.
+    if std::path::Path::new("/nix/store").is_dir() {
+        plan["read_only_paths"]
+            .as_array_mut()
+            .unwrap()
+            .push("/nix/store".into());
+    }
+}
+
 #[test]
 fn exit_codes_2_126_127() {
     let usage = Command::new(bin_path()).arg("only_one").output().unwrap();
@@ -202,6 +214,7 @@ fn linux_namespaces_env_isolation_and_net_isolation() {
         printf 'net=%s\\n' \"$(readlink /proc/self/ns/net)\"; \
         printf 'host=%s\\n' \"$(cat /proc/sys/kernel/hostname)\"; \
         printf 'ifaces=%s\\n' \"$(awk -F: 'NR>2 {gsub(/ /,\"\",$1); printf \"%s,\",$1}' /proc/net/dev)\"; \
+        printf 'sit_bytes=%s\\n' \"$(awk '$1 ~ /^sit0:$/ {print $2+$10}' /proc/net/dev)\"; \
         printf 'if6=%s\\n' \"$(wc -l < /proc/net/if_inet6)\"; \
         printf 'routes=%s\\n' \"$(wc -l < /proc/net/route)\"";
 
@@ -234,17 +247,22 @@ fn linux_namespaces_env_isolation_and_net_isolation() {
     assert_ne!(get("ipc"), parent_ipc.to_string_lossy());
     assert_ne!(get("net"), parent_net.to_string_lossy());
     assert_eq!(get("host"), "shiraz-app");
-    assert_eq!(get("ifaces"), "lo,");
-    assert_eq!(
-        get("if6"),
-        "0",
-        "expected no IPv6 addresses (lo down) in isolated netns"
-    );
-    let route_lines: usize = get("routes").parse().unwrap();
-    assert!(
-        route_lines <= 1,
-        "expected no routes in /proc/net/route (got {route_lines} lines)"
-    );
+    let assert_isolated = |field: &dyn Fn(&str) -> String| {
+        // Kernels with built-in IPv6-in-IPv4 tunnelling also create a
+        // dormant sit0 in every new network namespace.
+        match field("ifaces").as_str() {
+            "lo," => (),
+            "lo,sit0," => assert_eq!(field("sit_bytes"), "0"),
+            other => panic!("unexpected interfaces in private network: {other}"),
+        }
+        assert_eq!(field("if6"), "0", "unexpected private IPv6 address");
+        let route_lines: usize = field("routes").parse().unwrap();
+        assert!(
+            route_lines <= 1,
+            "expected no routes in /proc/net/route (got {route_lines} lines)"
+        );
+    };
+    assert_isolated(&get);
 
     // 2. allow_network = true (seccomp_deny_network = false) via SHIRAZ_SANDBOX_NAMESPACES=1
     let online_plan = root.join("online_plan.json");
@@ -331,7 +349,7 @@ fn linux_namespaces_env_isolation_and_net_isolation() {
     };
     assert_ne!(get_explicit("user"), parent_user.to_string_lossy());
     assert_ne!(get_explicit("net"), parent_net.to_string_lossy());
-    assert_eq!(get_explicit("ifaces"), "lo,");
+    assert_isolated(&get_explicit);
 }
 
 #[test]
@@ -361,6 +379,7 @@ fn private_root_hides_siblings_guards_fds_and_rejects_broad_grants() {
         "no_new_privs": true,
         "seccomp_deny_network": true,
     });
+    add_nix_test_libraries(&mut plan);
     let shell = r#"
         set -eu
         test ! -e "$1" && test ! -e "$2" && test ! -e link || exit 23
@@ -494,13 +513,14 @@ fn isolated_guest_denies_new_sockets_and_keeps_internal_pairs() {
     let _listener = UnixListener::bind(own.join("listener")).unwrap();
     let exe = std::env::current_exe().unwrap();
     let launch = |offline| {
-        let plan = serde_json::json!({
+        let mut plan = serde_json::json!({
             "read_only_paths": ["/usr/lib", "/usr/lib64", "/lib", "/lib64", "/etc/ld.so.cache",
                 "/proc/self", "/dev/null", "/dev/urandom", exe],
             "read_write_paths": [own],
             "no_new_privs": true,
             "seccomp_deny_network": offline,
         });
+        add_nix_test_libraries(&mut plan);
         fs::write(&policy, plan.to_string()).unwrap();
         Command::new(bin_path())
             .current_dir(&own)

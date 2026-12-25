@@ -68,6 +68,20 @@ nix --extra-experimental-features 'nix-command flakes' develop .#rust \
   --no-update-lock-file --command make rust-build CARGO='cargo --locked'
 ```
 
+On Linux, run parity checks in the Rust shell with `shiraz-test-env`.
+This supplies the standard shell paths expected by process tests in a
+private Bubblewrap namespace. Cargo uses the local registry offline. The
+source is read-only, `build/` is temporary and the Cargo target directory
+persists. Fetch the locked dependencies before entering the test namespace.
+
+```sh
+nix --extra-experimental-features 'nix-command flakes' develop .#rust \
+  --no-update-lock-file --command bash -ec '
+    cargo fetch --locked --manifest-path rust/Cargo.toml --target "$(rustc -vV | sed -n "s/^host: //p")"
+    shiraz-test-env make rust-parity
+  '
+```
+
 For an optimized build on a space-constrained device, run the following command.
 Cargo keeps the binaries and libraries in `rust/target/release/`. Make removes
 the temporary compilation directory on success or failure. Each such build

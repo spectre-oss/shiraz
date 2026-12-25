@@ -25,7 +25,8 @@ pub use fingerprint::{
     AppFingerprint, BOOT_JARS, BUNDLED_TTF_FONTS, BootFingerprint, DEFAULT_WARM_MAX_BYTES, FileSig,
     FrameworkFingerprint, WarmPoolFingerprint, aot_cache_root, art_isa, art_isa_for_machine,
     build_boot_fingerprint, build_framework_fingerprint, expected_boot_files, file_sig,
-    python_json_dumps_sorted, python_json_sha256, sha256_file_cached, stat_sig, verify_elf,
+    python_json_dumps_sorted, python_json_sha256, sdk_overlay_name, sha256_file_cached, stat_sig,
+    verify_elf,
 };
 pub use memory_warmer::MemoryWarmer;
 pub use readiness::{

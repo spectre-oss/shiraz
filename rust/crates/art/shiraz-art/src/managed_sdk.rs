@@ -45,7 +45,9 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
+use sha2::{Digest, Sha256};
 use shiraz_platform::lock::atomic_write_file;
 use shiraz_types::android::SdkLevel;
 use smali::dex::{DexFile, builder::build_dex_file_bytes};
@@ -78,6 +80,50 @@ pub(crate) fn stage(work: &Path, sdk: SdkLevel, framework: &Path) -> Result<Path
     stage_for_launch(work, sdk, framework, None, None)
 }
 
+// The daemon builds the same default overlay for the compiler, the standby
+// VM and subsequent cold launches. Keep one verified result per daemon, keyed
+// by the actual framework DEX. Never cache per-launch network probes.
+struct DefaultOverlay {
+    framework_hash: [u8; 32],
+    dex: Arc<[u8]>,
+}
+
+fn default_overlay(framework: &[u8]) -> Result<Arc<[u8]>> {
+    static CACHE: Mutex<Option<DefaultOverlay>> = Mutex::new(None);
+    let framework_hash = Sha256::digest(framework).into();
+    let mut cached = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = cached.as_ref()
+        && entry.framework_hash == framework_hash
+    {
+        return Ok(Arc::clone(&entry.dex));
+    }
+    let dex: Arc<[u8]> = build(framework, SdkLevel::default(), false, None)?.into();
+    *cached = Some(DefaultOverlay {
+        framework_hash,
+        dex: Arc::clone(&dex),
+    });
+    Ok(dex)
+}
+
+/// Stage the launcher's default SDK before dex2oat fingerprints the framework.
+/// The compiler resolves relative class path entries inside its stage directory.
+pub fn prepare_aot_sdk(cache: &Path, root: &Path) -> Result<()> {
+    let framework = root.join("build/shiraz-framework.jar");
+    let overlay = default_overlay(&read_jar(&framework)?)?;
+    let _lock = shiraz_aot::acquire_aot_lock(cache)?;
+    let stage = cache.join("stage");
+    std::fs::create_dir_all(&stage)?;
+    let path = stage.join(shiraz_aot::sdk_overlay_name());
+    if std::fs::symlink_metadata(&path)
+        .is_ok_and(|meta| meta.is_file() && meta.len() == overlay.len() as u64)
+        && std::fs::read(&path).is_ok_and(|b| b.as_slice() == &*overlay)
+    {
+        return Ok(());
+    }
+    atomic_write_file(&path, &overlay, 0o400, false)?;
+    Ok(())
+}
+
 pub(crate) fn stage_for_launch(
     work: &Path,
     sdk: SdkLevel,
@@ -87,7 +133,11 @@ pub(crate) fn stage_for_launch(
 ) -> Result<PathBuf> {
     let bytes = read_jar(framework)?;
     let gles_only = bridge.is_some_and(|bridge| !bridge.vulkan);
-    let overlay = build(&bytes, sdk, gles_only, check_origin)?;
+    let overlay = if sdk == SdkLevel::default() && !gles_only && check_origin.is_none() {
+        default_overlay(&bytes)?
+    } else {
+        build(&bytes, sdk, gles_only, check_origin)?.into()
+    };
     let suffix = if gles_only { "-gles" } else { "" };
     let probe = if check_origin.is_some() { "-check" } else { "" };
     let path = work.join(format!("sdk-{sdk}{suffix}{probe}.dex"));

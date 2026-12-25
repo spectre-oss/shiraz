@@ -284,7 +284,7 @@ notification-recovery-smoke:
 ifeq ($(shell uname -s),Darwin)
 notification-shared-policy-smoke: macos-framework macos-jvm-native
 else
-notification-shared-policy-smoke: framework
+notification-shared-policy-smoke: framework build/libshiraz-sqlite.so
 endif
 notification-shared-policy-smoke:
 	uv run --no-project python scripts/java_framework_smoke.py NotificationSharedPolicySmoke --marker NOTIFICATION_SHARED_POLICY_OK
@@ -626,7 +626,7 @@ sync-dispatch-apk-smoke: apksig-deps sync-dispatch-apk-fixture
 ifeq ($(shell uname -s),Darwin)
 notification-group-smoke: macos-framework macos-jvm-native
 else
-notification-group-smoke: framework
+notification-group-smoke: framework build/libshiraz-sqlite.so
 endif
 notification-group-smoke:
 	uv run --no-project python scripts/java_framework_smoke.py NotificationGroupSmoke --marker NOTIFICATION_GROUP_OK

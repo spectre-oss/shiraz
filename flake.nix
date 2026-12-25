@@ -63,9 +63,12 @@
               (rustToolchain system)
               pkgs.gnumake
               pkgs.python3
+            ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+              (import ./packaging/nix-rust-test-env.nix { inherit pkgs; })
             ];
+            buildInputs = [ pkgs.libogg pkgs.libopus ];
             shellHook = ''
-              export LD_LIBRARY_PATH="${pkgs.libglvnd}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+              export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [ pkgs.libglvnd pkgs.libogg pkgs.libopus ]}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
             '' + pkgs.lib.optionalString (system == "aarch64-linux") ''
               # Override rust/.cargo's cross compiler when building on ARM64.
               export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$CC"

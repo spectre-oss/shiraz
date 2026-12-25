@@ -14,4 +14,7 @@ in pkgs.mkShell ({
   SHIRAZ_SYSTEM_DATA_PATH = pkgs.lib.makeSearchPath "share" [ pkgs.alsa-lib pkgs.pipewire pkgs.xkeyboard_config ];
 } // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "aarch64-linux") {
   SHIRAZ_AAPT2 = "${import ./nix-aapt2-arm64.nix { inherit pkgs; }}/bin/aapt2";
+  # Keep JNI exception handling on the native compiler's unwinder, even
+  # when ART was provisioned by a different ARM64 cross toolchain.
+  SHIRAZ_LIBGCC_S = "${pkgs.stdenv.cc.cc.libgcc}/lib/libgcc_s.so.1";
 })

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! JSON stdin/stdout differential parity harness for `shiraz-art`.
 
+#[path = "../../../../tests/fixtures/framework.rs"]
+mod framework;
+
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
@@ -68,6 +71,15 @@ fn handle_request(req: &Value) -> Value {
 fn dispatch_op(op: &str, req: &Value) -> Result<Value, (&'static str, String)> {
     match op {
         "ping" => Ok(json!({"ok": true})),
+        "framework_fixture" => {
+            let root = tempfile::tempdir().map_err(|e| ("os", e.to_string()))?;
+            let build = root.path().join("build");
+            std::fs::create_dir(&build).map_err(|e| ("os", e.to_string()))?;
+            framework::write(root.path());
+            let bytes = std::fs::read(build.join("shiraz-framework.jar"))
+                .map_err(|e| ("os", e.to_string()))?;
+            Ok(json!({"ok": true, "jar": bytes}))
+        }
         "art_execution_options" => {
             let mode = str_field(req, "mode").map_err(|e| ("format", e))?;
             let opts = art_execution_options(mode).map_err(|e| (e.error_kind(), e.to_string()))?;

@@ -3201,6 +3201,7 @@ dependencies = [
  "shiraz-session",
  "shiraz-types",
  "shiraz-wire",
+ "smali",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

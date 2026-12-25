@@ -14,15 +14,8 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-TESTS_DIR = Path(__file__).resolve().parent
-RUST_ROOT = TESTS_DIR.parent.parent
-REPO_ROOT = RUST_ROOT.parent
-SRC_DIR = REPO_ROOT / "src"
-PY_TESTS_DIR = REPO_ROOT / "tests"
-
-for p in (str(SRC_DIR), str(PY_TESTS_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests"))
 
 from shiraz.apk import FormatError
 from shiraz.manifest import ANDROID
@@ -31,8 +24,10 @@ from shiraz.runtime import ROOT as PY_RUNTIME_ROOT
 
 SIGNER_A = "a" * 64
 SIGNER_B = "b" * 64
-DELTACHAT_APK = Path("/home/spectre/shiraz/tmp-shiraz-check/deltachat-gplay-release-2.62.0.apk")
-OSMAND_APK = Path("/home/spectre/net.osmand-5.5.1.apk")
+RUST_ROOT = Path(__file__).resolve().parents[2]
+SRC_DIR = RUST_ROOT.parent / "src"
+DELTACHAT_APK = Path(os.environ.get("SHIRAZ_TEST_DELTACHAT_APK", ""))
+OSMAND_APK = Path(os.environ.get("SHIRAZ_TEST_OSMAND_APK", ""))
 
 
 def _minimal_dex() -> bytes:
@@ -44,7 +39,9 @@ def _minimal_dex() -> bytes:
     return bytes(dex)
 
 
-def _build_apk(path: Path, package: str, version_code: int, body: str, extra: dict | None = None) -> tuple[Path, str]:
+def _build_apk(
+    path: Path, package: str, version_code: int, body: str, extra: dict | None = None
+) -> tuple[Path, str]:
     manifest_xml = (
         f'<manifest xmlns:android="{ANDROID}" package="{package}" '
         f'android:versionCode="{version_code}">{body}</manifest>'
@@ -93,7 +90,12 @@ class RegistryParityTests(unittest.TestCase):
         if build.returncode != 0:
             raise RuntimeError(f"Failed to build registry_parity:\n{build.stderr}")
         target_dir = Path(os.environ.get("CARGO_TARGET_DIR", str(RUST_ROOT / "target")))
-        exe = target_dir / "debug" / "examples" / ("registry_parity.exe" if os.name == "nt" else "registry_parity")
+        exe = (
+            target_dir
+            / "debug"
+            / "examples"
+            / ("registry_parity.exe" if os.name == "nt" else "registry_parity")
+        )
         if not exe.is_file():
             raise RuntimeError(f"Missing registry_parity binary at {exe}")
         env = os.environ.copy()
@@ -183,8 +185,14 @@ class RegistryParityTests(unittest.TestCase):
             self.assertEqual(rs_snap["user_version"], py_snap["user_version"])
             self.assertEqual(rs_snap["pragmas"], py_snap["pragmas"])
 
-            py_objs = [(o["type"], o["name"], o["tbl_name"], _norm_sql(o["sql"])) for o in py_snap["objects"]]
-            rs_objs = [(o["type"], o["name"], o["tbl_name"], _norm_sql(o["sql"])) for o in rs_snap["objects"]]
+            py_objs = [
+                (o["type"], o["name"], o["tbl_name"], _norm_sql(o["sql"]))
+                for o in py_snap["objects"]
+            ]
+            rs_objs = [
+                (o["type"], o["name"], o["tbl_name"], _norm_sql(o["sql"]))
+                for o in rs_snap["objects"]
+            ]
             self.assertEqual(len(rs_objs), 25)
             self.assertEqual(rs_objs, py_objs)
             self.assertEqual(rs_snap["table_info"], py_snap["table_info"])
@@ -201,45 +209,57 @@ class RegistryParityTests(unittest.TestCase):
 
             # Enroll in Python -> inspect & upgrade in Rust
             py_r1 = _enroll_py(py_reg, apk1)
-            rs_id = self.call({"op": "identity", "root": str(shared_reg_dir), "package": "test.interop.one"})
+            rs_id = self.call(
+                {"op": "identity", "root": str(shared_reg_dir), "package": "test.interop.one"}
+            )
             self.assertTrue(rs_id["ok"], rs_id)
             self.assertEqual(rs_id["identity"]["uid"], py_r1["uid"])
             self.assertEqual(rs_id["identity"]["sha256"], py_r1["apk_sha256"])
 
-            rs_r2 = self.call({
-                "op": "enroll",
-                "root": str(shared_reg_dir),
-                "apk": str(apk2),
-                "signers": [SIGNER_A],
-                "expected_current": py_r1["apk_sha256"],
-            })
+            rs_r2 = self.call(
+                {
+                    "op": "enroll",
+                    "root": str(shared_reg_dir),
+                    "apk": str(apk2),
+                    "signers": [SIGNER_A],
+                    "expected_current": py_r1["apk_sha256"],
+                }
+            )
             self.assertTrue(rs_r2["ok"], rs_r2)
             self.assertEqual(rs_r2["enrolled"]["uid"], py_r1["uid"])
 
             # Verify Python sees Rust's upgrade and launch_apk works
-            self.assertEqual(py_reg.identity("test.interop.one")["sha256"], rs_r2["enrolled"]["apk_sha256"])
-            self.assertTrue(py_reg.launch_apk("test.interop.one", rs_r2["enrolled"]["apk_sha256"]).is_file())
+            self.assertEqual(
+                py_reg.identity("test.interop.one")["sha256"], rs_r2["enrolled"]["apk_sha256"]
+            )
+            self.assertTrue(
+                py_reg.launch_apk("test.interop.one", rs_r2["enrolled"]["apk_sha256"]).is_file()
+            )
 
             # Retire in Rust -> re-enroll in Python gets UID + 1
-            rs_ret = self.call({
-                "op": "retire",
-                "root": str(shared_reg_dir),
-                "package": "test.interop.one",
-                "expected_sha256": rs_r2["enrolled"]["apk_sha256"],
-                "expected_uid": py_r1["uid"],
-            })
+            rs_ret = self.call(
+                {
+                    "op": "retire",
+                    "root": str(shared_reg_dir),
+                    "package": "test.interop.one",
+                    "expected_sha256": rs_r2["enrolled"]["apk_sha256"],
+                    "expected_uid": py_r1["uid"],
+                }
+            )
             self.assertTrue(rs_ret["ok"] and rs_ret["retired"])
             py_r3 = _enroll_py(py_reg, apk3)
             self.assertEqual(py_r3["uid"], py_r1["uid"] + 1)
 
             # Enroll in Rust -> retire in Python
             apk4, _ = _build_apk(root / "c1.apk", "test.interop.three", 1, "<application/>")
-            rs_r4 = self.call({
-                "op": "enroll",
-                "root": str(shared_reg_dir),
-                "apk": str(apk4),
-                "signers": [SIGNER_B],
-            })
+            rs_r4 = self.call(
+                {
+                    "op": "enroll",
+                    "root": str(shared_reg_dir),
+                    "apk": str(apk4),
+                    "signers": [SIGNER_B],
+                }
+            )
             self.assertTrue(rs_r4["ok"], rs_r4)
             self.assertTrue(
                 py_reg.retire(
@@ -248,7 +268,9 @@ class RegistryParityTests(unittest.TestCase):
                     expected_uid=rs_r4["enrolled"]["uid"],
                 )
             )
-            rs_missing = self.call({"op": "identity", "root": str(shared_reg_dir), "package": "test.interop.three"})
+            rs_missing = self.call(
+                {"op": "identity", "root": str(shared_reg_dir), "package": "test.interop.three"}
+            )
             self.assertFalse(rs_missing["ok"])
             self.assertEqual(rs_missing["error_kind"], "permission")
 
@@ -262,12 +284,14 @@ class RegistryParityTests(unittest.TestCase):
             r1 = _enroll_py(py_reg, apk1)
 
             # 1) Rust holds lease -> Python upgrade fails, Python identical enroll succeeds, release -> Python upgrade succeeds
-            held = self.call({
-                "op": "hold_lease",
-                "root": str(reg_dir),
-                "package": "test.lease.pkg",
-                "expected_sha256": d1,
-            })
+            held = self.call(
+                {
+                    "op": "hold_lease",
+                    "root": str(reg_dir),
+                    "package": "test.lease.pkg",
+                    "expected_sha256": d1,
+                }
+            )
             self.assertTrue(held["ok"], held)
             with self.assertRaisesRegex(FormatError, "generation is in use"):
                 _enroll_py(py_reg, apk2)
@@ -293,22 +317,26 @@ class RegistryParityTests(unittest.TestCase):
             )
             try:
                 self.assertEqual(child.stdout.readline(), b"READY\n")
-                blocked = self.call({
-                    "op": "enroll",
-                    "root": str(reg_dir),
-                    "apk": str(apk2),
-                    "signers": [SIGNER_A],
-                })
+                blocked = self.call(
+                    {
+                        "op": "enroll",
+                        "root": str(reg_dir),
+                        "apk": str(apk2),
+                        "signers": [SIGNER_A],
+                    }
+                )
                 self.assertFalse(blocked["ok"])
                 self.assertEqual(blocked["error_kind"], "lock_busy")
                 child.kill()
                 child.wait(timeout=5)
-                unblocked = self.call({
-                    "op": "enroll",
-                    "root": str(reg_dir),
-                    "apk": str(apk2),
-                    "signers": [SIGNER_A],
-                })
+                unblocked = self.call(
+                    {
+                        "op": "enroll",
+                        "root": str(reg_dir),
+                        "apk": str(apk2),
+                        "signers": [SIGNER_A],
+                    }
+                )
                 self.assertTrue(unblocked["ok"], unblocked)
                 self.assertEqual(unblocked["enrolled"]["uid"], r1["uid"])
             finally:
@@ -349,11 +377,11 @@ class RegistryParityTests(unittest.TestCase):
                 '    <intent-filter android:priority="7"><action android:name="test.ACT"/></intent-filter>'
                 '  </service>'
                 '  <service android:name=".JobSvc" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>'
-                '  <service android:name=".AuthSvc">'
+                '  <service android:name=".AuthSvc" android:exported="true">'
                 '    <intent-filter><action android:name="android.accounts.AccountAuthenticator"/></intent-filter>'
                 '    <meta-data android:name="android.accounts.AccountAuthenticator" android:resource="@xml/auth"/>'
                 '  </service>'
-                '  <service android:name=".SyncSvc">'
+                '  <service android:name=".SyncSvc" android:exported="true">'
                 '    <intent-filter><action android:name="android.content.SyncAdapter"/></intent-filter>'
                 '    <meta-data android:name="android.content.SyncAdapter" android:resource="@xml/sync"/>'
                 '  </service>'
@@ -388,95 +416,127 @@ class RegistryParityTests(unittest.TestCase):
             py_c = _enroll_py(py_reg, caller_apk, SIGNER_A)
             py_o = _enroll_py(py_reg, other_apk, SIGNER_B)
 
-            rs_t = self.call({"op": "enroll", "root": rs_root, "apk": str(target_apk), "signers": [SIGNER_A]})["enrolled"]
-            rs_c = self.call({"op": "enroll", "root": rs_root, "apk": str(caller_apk), "signers": [SIGNER_A]})["enrolled"]
-            rs_o = self.call({"op": "enroll", "root": rs_root, "apk": str(other_apk), "signers": [SIGNER_B]})["enrolled"]
+            target_result = self.call(
+                {"op": "enroll", "root": rs_root, "apk": str(target_apk), "signers": [SIGNER_A]}
+            )
+            self.assertTrue(target_result["ok"], target_result)
+            rs_t = target_result["enrolled"]
+            rs_c = self.call(
+                {"op": "enroll", "root": rs_root, "apk": str(caller_apk), "signers": [SIGNER_A]}
+            )["enrolled"]
+            rs_o = self.call(
+                {"op": "enroll", "root": rs_root, "apk": str(other_apk), "signers": [SIGNER_B]}
+            )["enrolled"]
             self.assertEqual((rs_t, rs_c, rs_o), (py_t, py_c, py_o))
 
             # Permissions & signatures
             for perm in ("test.NORMAL", "test.SIG", "test.DANG", "android.permission.INTERNET"):
                 for subj in (py_c, py_o):
-                    py_g = py_reg.check_permission(py_c["uid"], caller_sha, perm, "uid", subj["uid"])
-                    rs_g = self.call({
-                        "op": "check_permission",
-                        "root": rs_root,
-                        "caller_uid": rs_c["uid"],
-                        "caller_sha256": caller_sha,
-                        "permission": perm,
-                        "kind": "uid",
-                        "subject": subj["uid"],
-                    })["grant"]
+                    py_g = py_reg.check_permission(
+                        py_c["uid"], caller_sha, perm, "uid", subj["uid"]
+                    )
+                    rs_g = self.call(
+                        {
+                            "op": "check_permission",
+                            "root": rs_root,
+                            "caller_uid": rs_c["uid"],
+                            "caller_sha256": caller_sha,
+                            "permission": perm,
+                            "kind": "uid",
+                            "subject": subj["uid"],
+                        }
+                    )["grant"]
                     self.assertEqual(rs_g, py_g)
 
             for second in ("test.caller", "test.other", "test.missing"):
-                py_cmp = py_reg.compare_signatures(py_c["uid"], caller_sha, "package", "test.target", second)
-                rs_cmp = self.call({
-                    "op": "compare_signatures",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "caller_sha256": caller_sha,
-                    "kind": "package",
-                    "first": "test.target",
-                    "second": second,
-                })["verdict"]
+                py_cmp = py_reg.compare_signatures(
+                    py_c["uid"], caller_sha, "package", "test.target", second
+                )
+                rs_cmp = self.call(
+                    {
+                        "op": "compare_signatures",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "caller_sha256": caller_sha,
+                        "kind": "package",
+                        "first": "test.target",
+                        "second": second,
+                    }
+                )["verdict"]
                 self.assertEqual(rs_cmp, py_cmp)
 
             # Activity, Launcher, Service, Job, Receiver, Provider
             self.assertEqual(
-                self.call({
-                    "op": "resolve_activity",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "caller_sha256": caller_sha,
-                    "target_package": "test.target",
-                    "component": "test.target.Alias",
-                })["result"],
-                py_reg.resolve_activity(py_c["uid"], "test.target", "test.target.Alias", caller_sha256=caller_sha),
+                self.call(
+                    {
+                        "op": "resolve_activity",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "caller_sha256": caller_sha,
+                        "target_package": "test.target",
+                        "component": "test.target.Alias",
+                    }
+                )["result"],
+                py_reg.resolve_activity(
+                    py_c["uid"], "test.target", "test.target.Alias", caller_sha256=caller_sha
+                ),
             )
             self.assertEqual(
-                self.call({
-                    "op": "authorize_launcher",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "target_package": "test.target",
-                    "caller_sha256": caller_sha,
-                    "target_sha256": target_sha,
-                })["result"],
-                py_reg.authorize_launcher(py_c["uid"], "test.target", caller_sha256=caller_sha, target_sha256=target_sha),
+                self.call(
+                    {
+                        "op": "authorize_launcher",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "target_package": "test.target",
+                        "caller_sha256": caller_sha,
+                        "target_sha256": target_sha,
+                    }
+                )["result"],
+                py_reg.authorize_launcher(
+                    py_c["uid"], "test.target", caller_sha256=caller_sha, target_sha256=target_sha
+                ),
             )
             self.assertEqual(
-                self.call({
-                    "op": "resolve_service_action",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "target_package": "test.target",
-                    "action": "test.ACT",
-                    "caller_sha256": caller_sha,
-                })["result"],
-                py_reg.resolve_service_action(py_c["uid"], "test.target", "test.ACT", caller_sha256=caller_sha),
+                self.call(
+                    {
+                        "op": "resolve_service_action",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "target_package": "test.target",
+                        "action": "test.ACT",
+                        "caller_sha256": caller_sha,
+                    }
+                )["result"],
+                py_reg.resolve_service_action(
+                    py_c["uid"], "test.target", "test.ACT", caller_sha256=caller_sha
+                ),
             )
             self.assertEqual(
-                self.call({
-                    "op": "authorize_job",
-                    "root": rs_root,
-                    "caller_uid": rs_t["uid"],
-                    "caller_sha256": target_sha,
-                    "component": "test.target.JobSvc",
-                })["result"],
+                self.call(
+                    {
+                        "op": "authorize_job",
+                        "root": rs_root,
+                        "caller_uid": rs_t["uid"],
+                        "caller_sha256": target_sha,
+                        "component": "test.target.JobSvc",
+                    }
+                )["result"],
                 py_reg.authorize_job(py_t["uid"], target_sha, "test.target.JobSvc"),
             )
             self.assertEqual(
-                self.call({
-                    "op": "query_receivers",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "target_package": "test.target",
-                    "action": "test.EV",
-                    "caller_sha256": caller_sha,
-                    "mime": "text/plain",
-                    "scheme": "content",
-                    "has_data": True,
-                })["receivers"],
+                self.call(
+                    {
+                        "op": "query_receivers",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "target_package": "test.target",
+                        "action": "test.EV",
+                        "caller_sha256": caller_sha,
+                        "mime": "text/plain",
+                        "scheme": "content",
+                        "has_data": True,
+                    }
+                )["receivers"],
                 py_reg.query_receivers(
                     py_c["uid"],
                     "test.target",
@@ -488,15 +548,17 @@ class RegistryParityTests(unittest.TestCase):
                 ),
             )
             self.assertEqual(
-                self.call({
-                    "op": "authorize_receiver",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "target_package": "test.target",
-                    "component": "test.target.Rcv1",
-                    "caller_sha256": caller_sha,
-                    "target_sha256": target_sha,
-                })["result"],
+                self.call(
+                    {
+                        "op": "authorize_receiver",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "target_package": "test.target",
+                        "component": "test.target.Rcv1",
+                        "caller_sha256": caller_sha,
+                        "target_sha256": target_sha,
+                    }
+                )["result"],
                 py_reg.authorize_receiver(
                     py_c["uid"],
                     "test.target",
@@ -506,14 +568,16 @@ class RegistryParityTests(unittest.TestCase):
                 ),
             )
             self.assertEqual(
-                self.call({
-                    "op": "resolve_provider",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "caller_sha256": caller_sha,
-                    "authority": "test.target.prov",
-                    "access": "read",
-                })["result"],
+                self.call(
+                    {
+                        "op": "resolve_provider",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "caller_sha256": caller_sha,
+                        "authority": "test.target.prov",
+                        "access": "read",
+                    }
+                )["result"],
                 py_reg.resolve_provider(py_c["uid"], caller_sha, "test.target.prov", "read"),
             )
 
@@ -535,68 +599,80 @@ class RegistryParityTests(unittest.TestCase):
                 },
             ]
             self.assertEqual(
-                self.call({
-                    "op": "filter_dynamic_receivers",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "caller_sha256": caller_sha,
-                    "candidates": candidates,
-                })["receivers"],
+                self.call(
+                    {
+                        "op": "filter_dynamic_receivers",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "caller_sha256": caller_sha,
+                        "candidates": candidates,
+                    }
+                )["receivers"],
                 py_reg.filter_dynamic_receivers(py_c["uid"], caller_sha, candidates),
             )
 
             # Authenticators & sync adapters
             self.assertEqual(
-                self.call({
-                    "op": "list_authenticators",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "caller_sha256": caller_sha,
-                })["authenticators"],
+                self.call(
+                    {
+                        "op": "list_authenticators",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "caller_sha256": caller_sha,
+                    }
+                )["authenticators"],
                 py_reg.list_authenticators(py_c["uid"], caller_sha),
             )
             self.assertEqual(
-                self.call({
-                    "op": "resolve_authenticator",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "caller_sha256": caller_sha,
-                    "account_type": "test.acct",
-                })["result"],
+                self.call(
+                    {
+                        "op": "resolve_authenticator",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "caller_sha256": caller_sha,
+                        "account_type": "test.acct",
+                    }
+                )["result"],
                 py_reg.resolve_authenticator(py_c["uid"], caller_sha, "test.acct"),
             )
             self.assertEqual(
-                self.call({
-                    "op": "resolve_add_account",
-                    "root": rs_root,
-                    "caller_uid": rs_o["uid"],
-                    "caller_sha256": other_sha,
-                    "account_type": "test.acct",
-                })["result"],
+                self.call(
+                    {
+                        "op": "resolve_add_account",
+                        "root": rs_root,
+                        "caller_uid": rs_o["uid"],
+                        "caller_sha256": other_sha,
+                        "account_type": "test.acct",
+                    }
+                )["result"],
                 py_reg.resolve_add_account(py_o["uid"], other_sha, "test.acct"),
             )
             self.assertEqual(
-                self.call({
-                    "op": "list_sync_adapters",
-                    "root": rs_root,
-                    "caller_uid": rs_c["uid"],
-                    "caller_sha256": caller_sha,
-                    "selected_only": True,
-                })["sync_adapters"],
+                self.call(
+                    {
+                        "op": "list_sync_adapters",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "caller_sha256": caller_sha,
+                        "selected_only": True,
+                    }
+                )["sync_adapters"],
                 py_reg.list_sync_adapters(py_c["uid"], caller_sha, selected_only=True),
             )
 
             # package_metadata parity (compare everything except sourceDir root prefix which differs per reg dir)
             py_meta = py_reg.package_metadata(py_c["uid"], caller_sha, "test.target", stream=False)
-            rs_meta = self.call({
-                "op": "package_metadata",
-                "root": rs_root,
-                "caller_uid": rs_c["uid"],
-                "caller_sha256": caller_sha,
-                "package": "test.target",
-                "data_apps_root": str(PY_RUNTIME_ROOT / "data/apps"),
-                "stream": False,
-            })["metadata"]
+            rs_meta = self.call(
+                {
+                    "op": "package_metadata",
+                    "root": rs_root,
+                    "caller_uid": rs_c["uid"],
+                    "caller_sha256": caller_sha,
+                    "package": "test.target",
+                    "data_apps_root": str(PY_RUNTIME_ROOT / "data/apps"),
+                    "stream": False,
+                }
+            )["metadata"]
             self.assertIsNotNone(py_meta)
             self.assertIsNotNone(rs_meta)
             py_source = py_meta.pop("sourceDir")
@@ -608,28 +684,34 @@ class RegistryParityTests(unittest.TestCase):
             # Error parity: wrong signer on resolve_provider
             with self.assertRaises(PermissionError):
                 py_reg.resolve_provider(py_o["uid"], other_sha, "test.target.prov", "read")
-            rs_prov_err = self.call({
-                "op": "resolve_provider",
-                "root": rs_root,
-                "caller_uid": rs_o["uid"],
-                "caller_sha256": other_sha,
-                "authority": "test.target.prov",
-                "access": "read",
-            })
+            rs_prov_err = self.call(
+                {
+                    "op": "resolve_provider",
+                    "root": rs_root,
+                    "caller_uid": rs_o["uid"],
+                    "caller_sha256": other_sha,
+                    "authority": "test.target.prov",
+                    "access": "read",
+                }
+            )
             self.assertFalse(rs_prov_err["ok"])
             self.assertEqual(rs_prov_err["error_kind"], "permission")
 
             # Error parity: ServiceUnavailableError & ReceiverFilteredError
             with self.assertRaises(ServiceUnavailableError):
-                py_reg.authorize_service(py_c["uid"], "test.target", "test.target.Missing", caller_sha256=caller_sha)
-            rs_svc_err = self.call({
-                "op": "authorize_service",
-                "root": rs_root,
-                "caller_uid": rs_c["uid"],
-                "target_package": "test.target",
-                "component": "test.target.Missing",
-                "caller_sha256": caller_sha,
-            })
+                py_reg.authorize_service(
+                    py_c["uid"], "test.target", "test.target.Missing", caller_sha256=caller_sha
+                )
+            rs_svc_err = self.call(
+                {
+                    "op": "authorize_service",
+                    "root": rs_root,
+                    "caller_uid": rs_c["uid"],
+                    "target_package": "test.target",
+                    "component": "test.target.Missing",
+                    "caller_sha256": caller_sha,
+                }
+            )
             self.assertEqual(rs_svc_err["error_kind"], "service_unavailable")
 
             with self.assertRaises(ReceiverFilteredError):
@@ -640,15 +722,17 @@ class RegistryParityTests(unittest.TestCase):
                     caller_sha256=caller_sha,
                     target_sha256=target_sha,
                 )
-            rs_rcv_err = self.call({
-                "op": "authorize_receiver",
-                "root": rs_root,
-                "caller_uid": rs_c["uid"],
-                "target_package": "test.target",
-                "component": "test.target.Missing",
-                "caller_sha256": caller_sha,
-                "target_sha256": target_sha,
-            })
+            rs_rcv_err = self.call(
+                {
+                    "op": "authorize_receiver",
+                    "root": rs_root,
+                    "caller_uid": rs_c["uid"],
+                    "target_package": "test.target",
+                    "component": "test.target.Missing",
+                    "caller_sha256": caller_sha,
+                    "target_sha256": target_sha,
+                }
+            )
             self.assertEqual(rs_rcv_err["error_kind"], "receiver_filtered")
 
     def test_fast_inspect_env_cache_and_tamper_parity(self):
@@ -709,12 +793,15 @@ class RegistryParityTests(unittest.TestCase):
 
             apk, _ = _build_apk(root / "mig.apk", "test.mig.pkg", 1, "<application/>")
             py_en = _enroll_py(py_reg, apk)
-            rs_en = self.call({"op": "enroll", "root": str(rs_dir), "apk": str(apk), "signers": [SIGNER_A]})["enrolled"]
+            rs_en = self.call(
+                {"op": "enroll", "root": str(rs_dir), "apk": str(apk), "signers": [SIGNER_A]}
+            )["enrolled"]
             self.assertEqual(rs_en, py_en)
 
             # Simulate v1 schema on both
             from contextlib import closing
             import sqlite3
+
             for db_path in (py_dir / "registry.sqlite", rs_dir / "registry.sqlite"):
                 with closing(sqlite3.connect(db_path)) as db:
                     with db:
@@ -726,7 +813,9 @@ class RegistryParityTests(unittest.TestCase):
             self.assertTrue(rs_snap2["ok"], rs_snap2)
             self.assertEqual(rs_snap2["user_version"], 20)
             self.assertEqual(
-                self.call({"op": "identity", "root": str(rs_dir), "package": "test.mig.pkg"})["identity"]["uid"],
+                self.call({"op": "identity", "root": str(rs_dir), "package": "test.mig.pkg"})[
+                    "identity"
+                ]["uid"],
                 py_reg2.identity("test.mig.pkg")["uid"],
             )
 
@@ -767,16 +856,25 @@ class RegistryParityTests(unittest.TestCase):
                 '</application>'
             )
             target_apk, _ = _build_apk(root / "target.apk", "test.reg.target", 1, target_body)
-            caller_apk, caller_sha = _build_apk(root / "caller.apk", "test.reg.caller", 1, "<application/>")
+            caller_apk, caller_sha = _build_apk(
+                root / "caller.apk", "test.reg.caller", 1, "<application/>"
+            )
 
             py_t = _enroll_py(py_reg, target_apk, SIGNER_A)
             py_c = _enroll_py(py_reg, caller_apk, SIGNER_B)
-            rs_t = self.call({"op": "enroll", "root": rs_root, "apk": str(target_apk), "signers": [SIGNER_A]})["enrolled"]
-            rs_c = self.call({"op": "enroll", "root": rs_root, "apk": str(caller_apk), "signers": [SIGNER_B]})["enrolled"]
+            rs_t = self.call(
+                {"op": "enroll", "root": rs_root, "apk": str(target_apk), "signers": [SIGNER_A]}
+            )["enrolled"]
+            rs_c = self.call(
+                {"op": "enroll", "root": rs_root, "apk": str(caller_apk), "signers": [SIGNER_B]}
+            )["enrolled"]
             self.assertEqual((rs_t, rs_c), (py_t, py_c))
 
             def update_both_manifests(mutator):
-                for db_path in (root / "py_reg" / "registry.sqlite", Path(rs_root) / "registry.sqlite"):
+                for db_path in (
+                    root / "py_reg" / "registry.sqlite",
+                    Path(rs_root) / "registry.sqlite",
+                ):
                     with closing(sqlite3.connect(db_path)) as db:
                         with db:
                             raw = db.execute(
@@ -791,32 +889,40 @@ class RegistryParityTests(unittest.TestCase):
 
             # 1) Non-string target_sdk: 33 & min_sdk: 17 fail closed with FormatError
             for tsdk, msdk in ((33, "15"), (None, 17), (True, "15")):
-                update_both_manifests(lambda m, ts=tsdk, ms=msdk: m.update({"target_sdk": ts, "min_sdk": ms}))
+                update_both_manifests(
+                    lambda m, ts=tsdk, ms=msdk: m.update({"target_sdk": ts, "min_sdk": ms})
+                )
                 with self.assertRaises(FormatError):
                     py_reg.resolve_provider(py_c["uid"], caller_sha, "test.reg.prov", "read")
-                rs_res = self.call({
+                rs_res = self.call(
+                    {
+                        "op": "resolve_provider",
+                        "root": rs_root,
+                        "caller_uid": rs_c["uid"],
+                        "caller_sha256": caller_sha,
+                        "authority": "test.reg.prov",
+                        "access": "read",
+                    }
+                )
+                self.assertFalse(rs_res["ok"])
+                self.assertEqual(rs_res["error_kind"], "format")
+
+            # Huge digit string > u32::MAX -> exported=False (PermissionError, not FormatError)
+            update_both_manifests(
+                lambda m: m.update({"target_sdk": "99999999999999999999", "min_sdk": "15"})
+            )
+            with self.assertRaises(PermissionError):
+                py_reg.resolve_provider(py_c["uid"], caller_sha, "test.reg.prov", "read")
+            rs_huge = self.call(
+                {
                     "op": "resolve_provider",
                     "root": rs_root,
                     "caller_uid": rs_c["uid"],
                     "caller_sha256": caller_sha,
                     "authority": "test.reg.prov",
                     "access": "read",
-                })
-                self.assertFalse(rs_res["ok"])
-                self.assertEqual(rs_res["error_kind"], "format")
-
-            # Huge digit string > u32::MAX -> exported=False (PermissionError, not FormatError)
-            update_both_manifests(lambda m: m.update({"target_sdk": "99999999999999999999", "min_sdk": "15"}))
-            with self.assertRaises(PermissionError):
-                py_reg.resolve_provider(py_c["uid"], caller_sha, "test.reg.prov", "read")
-            rs_huge = self.call({
-                "op": "resolve_provider",
-                "root": rs_root,
-                "caller_uid": rs_c["uid"],
-                "caller_sha256": caller_sha,
-                "authority": "test.reg.prov",
-                "access": "read",
-            })
+                }
+            )
             self.assertFalse(rs_huge["ok"])
             self.assertEqual(rs_huge["error_kind"], "permission")
 
@@ -837,16 +943,20 @@ class RegistryParityTests(unittest.TestCase):
             update_both_manifests(set_bools_and_ws)
 
             # 2) package_metadata on JSON-boolean manifest returns identical metadata maps
-            py_meta = py_reg.package_metadata(py_c["uid"], caller_sha, "test.reg.target", stream=False)
-            rs_meta_resp = self.call({
-                "op": "package_metadata",
-                "root": rs_root,
-                "caller_uid": rs_c["uid"],
-                "caller_sha256": caller_sha,
-                "package": "test.reg.target",
-                "data_apps_root": str(PY_RUNTIME_ROOT / "data/apps"),
-                "stream": False,
-            })
+            py_meta = py_reg.package_metadata(
+                py_c["uid"], caller_sha, "test.reg.target", stream=False
+            )
+            rs_meta_resp = self.call(
+                {
+                    "op": "package_metadata",
+                    "root": rs_root,
+                    "caller_uid": rs_c["uid"],
+                    "caller_sha256": caller_sha,
+                    "package": "test.reg.target",
+                    "data_apps_root": str(PY_RUNTIME_ROOT / "data/apps"),
+                    "stream": False,
+                }
+            )
             self.assertTrue(rs_meta_resp["ok"], rs_meta_resp)
             rs_meta = rs_meta_resp["metadata"]
             py_meta.pop("sourceDir")
@@ -854,28 +964,36 @@ class RegistryParityTests(unittest.TestCase):
             self.assertEqual(rs_meta, py_meta)
 
             # 3) query_receivers & resolve_service_action with whitespace-padded priority " 10 "
-            py_rcvs = py_reg.query_receivers(py_c["uid"], "test.reg.target", "test.EV", caller_sha256=caller_sha)
-            rs_rcvs_resp = self.call({
-                "op": "query_receivers",
-                "root": rs_root,
-                "caller_uid": rs_c["uid"],
-                "target_package": "test.reg.target",
-                "action": "test.EV",
-                "caller_sha256": caller_sha,
-            })
+            py_rcvs = py_reg.query_receivers(
+                py_c["uid"], "test.reg.target", "test.EV", caller_sha256=caller_sha
+            )
+            rs_rcvs_resp = self.call(
+                {
+                    "op": "query_receivers",
+                    "root": rs_root,
+                    "caller_uid": rs_c["uid"],
+                    "target_package": "test.reg.target",
+                    "action": "test.EV",
+                    "caller_sha256": caller_sha,
+                }
+            )
             self.assertTrue(rs_rcvs_resp["ok"], rs_rcvs_resp)
             self.assertEqual(rs_rcvs_resp["receivers"], py_rcvs)
             self.assertEqual(py_rcvs[0]["component"], "test.reg.target.Rcv1")
 
-            py_svc = py_reg.resolve_service_action(py_c["uid"], "test.reg.target", "test.ACT", caller_sha256=caller_sha)
-            rs_svc_resp = self.call({
-                "op": "resolve_service_action",
-                "root": rs_root,
-                "caller_uid": rs_c["uid"],
-                "target_package": "test.reg.target",
-                "action": "test.ACT",
-                "caller_sha256": caller_sha,
-            })
+            py_svc = py_reg.resolve_service_action(
+                py_c["uid"], "test.reg.target", "test.ACT", caller_sha256=caller_sha
+            )
+            rs_svc_resp = self.call(
+                {
+                    "op": "resolve_service_action",
+                    "root": rs_root,
+                    "caller_uid": rs_c["uid"],
+                    "target_package": "test.reg.target",
+                    "action": "test.ACT",
+                    "caller_sha256": caller_sha,
+                }
+            )
             self.assertTrue(rs_svc_resp["ok"], rs_svc_resp)
             self.assertEqual(rs_svc_resp["result"], py_svc)
 
@@ -889,12 +1007,14 @@ class RegistryParityTests(unittest.TestCase):
             rs_root = str(root / "rs_reg")
             for apk in real_apks:
                 py_en = _enroll_py(py_reg, apk, SIGNER_A)
-                rs_en = self.call({
-                    "op": "enroll",
-                    "root": rs_root,
-                    "apk": str(apk),
-                    "signers": [SIGNER_A],
-                })
+                rs_en = self.call(
+                    {
+                        "op": "enroll",
+                        "root": rs_root,
+                        "apk": str(apk),
+                        "signers": [SIGNER_A],
+                    }
+                )
                 self.assertTrue(rs_en["ok"], rs_en)
                 self.assertEqual(rs_en["enrolled"], py_en)
 

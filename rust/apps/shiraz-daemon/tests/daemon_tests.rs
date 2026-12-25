@@ -22,6 +22,9 @@ use shiraz_types::Sha256;
 use shiraz_wire::daemon_ipc::{DaemonState, DaemonStatus};
 use tempfile::TempDir;
 
+#[path = "../../../tests/fixtures/framework.rs"]
+mod framework;
+
 fn test_env(root: &Path) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     let home = root.join("home");
@@ -604,7 +607,7 @@ async fn apps_cache_invalidation_updates_aot_compiled_after_optimization() {
     let root = tmp.path().join("root");
     let host = tmp.path().join("host");
     std::fs::create_dir_all(root.join("build")).unwrap();
-    std::fs::write(root.join("build").join("shiraz-framework.jar"), b"fw-jar").unwrap();
+    framework::write(&root);
     std::fs::create_dir_all(host.join("framework")).unwrap();
     for jar in BOOT_JARS {
         std::fs::write(host.join("framework").join(jar), b"boot-jar").unwrap();

@@ -13,8 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use shiraz_aot::{
-    BOOT_JARS, MemoryWarmer, aot_cache_root, app_aot_ready, art_isa, boot_image_ready,
-    ensure_app_aot, ensure_boot_and_framework_aot, framework_aot_ready,
+    BOOT_JARS, MemoryWarmer, aot_cache_root, art_isa, boot_image_ready, framework_aot_ready,
 };
 use shiraz_art::WarmArtPool;
 use shiraz_desktop::ensure_mime_apk_handler;
@@ -327,9 +326,6 @@ impl ShirazDaemon {
             runtime_env
                 .entry("SHIRAZ_ART_HEAP_MAX_FREE_MB".to_owned())
                 .or_insert_with(|| "128".to_owned());
-            runtime_env
-                .entry("SHIRAZ_ART_USE_JIT".to_owned())
-                .or_insert_with(|| "0".to_owned());
         }
         if runtime_env
             .get("SHIRAZ_FORM_FACTOR")
@@ -905,94 +901,9 @@ impl ShirazDaemon {
             .cloned()
             .unwrap_or_else(|| "mobile".to_owned());
 
-        // On first app open (or after a framework update), ensure both the
-        // shared framework and this app's APK are AOT-compiled to native
-        // machine code so runtime performance is full-speed native ARM64/x86_64
-        // instead of falling back to the ART interpreter.
-        let mut app_has_aot = false;
-        if aot_enabled {
-            let aot_root = self.aot_root.clone();
-            let root = self.root.clone();
-            let host = self.host.clone();
-            let reg_dir = self.registry_dir.clone();
-            let pkg_for_aot = package.clone();
-            app_has_aot = tokio::task::spawn_blocking(move || {
-                let mut fw_ready = framework_aot_ready(Some(&aot_root), &root, &host);
-                if !fw_ready {
-                    let t_fw = Instant::now();
-                    match ensure_boot_and_framework_aot(
-                        Some(&aot_root),
-                        &root,
-                        &host,
-                        Duration::from_secs(180),
-                    ) {
-                        Ok(_) => {
-                            eprintln!(
-                                "shiraz-daemon: compiled framework AOT in {}ms",
-                                t_fw.elapsed().as_millis()
-                            );
-                            fw_ready = true;
-                        }
-                        Err(err) => eprintln!("shiraz-daemon: framework AOT failed: {err}"),
-                    }
-                }
-                let Ok(reg) = shiraz_registry::PackageRegistry::open(&reg_dir) else {
-                    return false;
-                };
-                let Some(row) = reg
-                    .list_packages_host()
-                    .ok()
-                    .and_then(|rows| rows.into_iter().find(|r| r.package == pkg_for_aot))
-                else {
-                    return false;
-                };
-                let Ok(sha) = shiraz_types::Sha256::parse(&row.apk_sha256) else {
-                    return false;
-                };
-                if app_aot_ready(&sha, Some(&aot_root), &root, &host, Some(fw_ready)) {
-                    return true;
-                }
-                let Ok(apk_path) = reg.launch_apk(&row.package, &row.apk_sha256) else {
-                    return false;
-                };
-                let t_app = Instant::now();
-                eprintln!(
-                    "shiraz-daemon: compiling AOT on first open for {} ...",
-                    pkg_for_aot
-                );
-                match ensure_app_aot(
-                    &apk_path,
-                    &sha,
-                    Some(&aot_root),
-                    &root,
-                    &host,
-                    "speed",
-                    Duration::from_secs(240),
-                ) {
-                    Ok(_) => {
-                        eprintln!(
-                            "shiraz-daemon: compiled AOT for {} in {}ms",
-                            pkg_for_aot,
-                            t_app.elapsed().as_millis()
-                        );
-                        true
-                    }
-                    Err(err) => {
-                        eprintln!(
-                            "shiraz-daemon: AOT for {} failed (using JIT fallback): {err}",
-                            pkg_for_aot
-                        );
-                        false
-                    }
-                }
-            })
-            .await
-            .unwrap_or(false);
-            if app_has_aot && let Ok(mut guard) = self.apps_cache.lock() {
-                guard.0 = None;
-            }
-        }
-
+        // A missing cache must never run dex2oat on the launch request.
+        // ART can use compiled code and still JIT any rejected or missing methods.
+        // The post-launch status scan below queues misses for the next idle pass.
         let mut launch_env = BTreeMap::new();
         if let Some(sdk) = args.use_sdk {
             launch_env.insert(shiraz_types::android::SdkLevel::ENV.into(), sdk.to_string());
@@ -1030,13 +941,6 @@ impl ShirazDaemon {
                     .get("SHIRAZ_ART_HEAP_MAX_FREE_MB")
                     .cloned()
                     .unwrap_or_else(|| "128".to_owned()),
-            );
-            launch_env.insert(
-                "SHIRAZ_ART_USE_JIT".to_owned(),
-                self.env
-                    .get("SHIRAZ_ART_USE_JIT")
-                    .cloned()
-                    .unwrap_or_else(|| if app_has_aot { "0" } else { "1" }.to_owned()),
             );
         }
         launch_env.insert("SHIRAZ_FAST_INSPECT".to_owned(), "1".to_owned());
@@ -1162,8 +1066,19 @@ impl ShirazDaemon {
         }
 
         let d_pub = Arc::clone(self);
+        let launched = package.clone();
         tokio::task::spawn_blocking(move || {
             let _ = d_pub.publish_status_sync();
+            if aot_enabled
+                && d_pub.apps_cache.lock().is_ok_and(|cache| {
+                    cache
+                        .1
+                        .iter()
+                        .any(|app| app.package == launched && !app.aot_compiled)
+                })
+            {
+                d_pub.optimizer.request_idle_pass();
+            }
         });
 
         let aot_ready = boot_image_ready(Some(&self.aot_root), &self.host)
@@ -1590,6 +1505,9 @@ impl ShirazDaemon {
                             let reaped = d_inner.reap_and_prune_launches();
                             if reaped > 0 && !d_inner.stop_flag.load(Ordering::Acquire) {
                                 let _ = d_inner.publish_status_sync();
+                            }
+                            if d_inner.optimizer.take_idle_pass(|| d_inner.session.running_packages().is_empty()) {
+                                d_inner.trigger_optimize();
                             }
                         }).await;
                     }

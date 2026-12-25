@@ -10,8 +10,9 @@ use shiraz_types::Sha256;
 
 use crate::error::{AotError, Result};
 use crate::fingerprint::{
-    BOOT_JARS, aot_cache_root, art_isa, build_boot_fingerprint, build_framework_fingerprint,
-    expected_boot_files, python_json_sha256, sha256_file_cached, stat_sig, verify_elf,
+    BOOT_JARS, aot_cache_root, art_isa, build_boot_fingerprint, expected_boot_files,
+    python_json_sha256, sdk_overlay_name, sha256_file_cached, staged_framework_fingerprint,
+    stat_sig, verify_elf,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -54,6 +55,7 @@ struct FrameworkKey {
     vdex: PathState,
     fw_jar: LinkState,
     fw_link: LinkState,
+    sdk: PathState,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -203,6 +205,7 @@ fn compute_framework_key(
         vdex,
         fw_jar,
         fw_link,
+        sdk: path_state(&stage.join(sdk_overlay_name())),
     })
 }
 
@@ -344,8 +347,8 @@ fn evaluate_framework_ready(cache: &Path, root: &Path, host: &Path, isa: &str) -
 
     let boot_fp = build_boot_fingerprint(host, isa).ok()?;
     let stored = read_json_value(&marker).ok()?;
-    let expected = build_framework_fingerprint(root, &boot_fp).ok()?;
-    if stored != expected.to_value() {
+    let expected = staged_framework_fingerprint(root, &boot_fp, &stage).ok()?;
+    if stored != expected {
         return Some(false);
     }
 

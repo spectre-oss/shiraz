@@ -38,6 +38,11 @@ pub const BUNDLED_TTF_FONTS: [&str; 9] = [
 
 pub const DEFAULT_WARM_MAX_BYTES: usize = 384 * 1024 * 1024;
 
+/// Basename shared by the default launch class path and its dex2oat context.
+pub fn sdk_overlay_name() -> String {
+    format!("sdk-{}.dex", shiraz_types::android::SdkLevel::default())
+}
+
 type ShaCacheMap = HashMap<(PathBuf, u64, i128), String>;
 static SHA_CACHE: OnceLock<Mutex<ShaCacheMap>> = OnceLock::new();
 
@@ -363,6 +368,23 @@ pub fn build_framework_fingerprint(
         boot_hash,
         framework_sha256,
     })
+}
+
+/// Include the generated SDK in the framework identity. App and warm-pool
+/// fingerprints already incorporate the hash of this entire marker.
+pub(crate) fn staged_framework_fingerprint(
+    root: &Path,
+    boot_fp: &BootFingerprint,
+    stage: &Path,
+) -> Result<Value> {
+    let mut value = build_framework_fingerprint(root, boot_fp)?.to_value();
+    let name = sdk_overlay_name();
+    let overlay = stage.join(&name);
+    if overlay.is_file() {
+        value["sdk"] = Value::String(name);
+        value["sdk_sha256"] = Value::String(sha256_file_cached(&overlay)?);
+    }
+    Ok(value)
 }
 
 /// Lists all 15 expected ART boot image files under `boot_dir/<isa>/`.

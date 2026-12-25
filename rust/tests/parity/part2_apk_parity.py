@@ -13,15 +13,8 @@ import unittest
 import zipfile
 import zlib
 
-TESTS_DIR = Path(__file__).resolve().parent
-RUST_ROOT = TESTS_DIR.parent.parent
-REPO_ROOT = RUST_ROOT.parent
-SRC_DIR = REPO_ROOT / "src"
-PY_TESTS_DIR = REPO_ROOT / "tests"
-
-for p in (str(SRC_DIR), str(PY_TESTS_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests"))
 
 from shiraz.android_attributes import ANDROID_ATTRIBUTE_NAMES
 from shiraz.apk import Dex as PyDex, FormatError, inspect_apk as py_inspect_apk
@@ -48,8 +41,9 @@ import test_apk
 import test_elf
 import test_manifest
 
-DELTACHAT_APK = Path("/home/spectre/shiraz/tmp-shiraz-check/deltachat-gplay-release-2.62.0.apk")
-OSMAND_APK = Path("/home/spectre/net.osmand-5.5.1.apk")
+RUST_ROOT = Path(__file__).resolve().parents[2]
+DELTACHAT_APK = Path(os.environ.get("SHIRAZ_TEST_DELTACHAT_APK", ""))
+OSMAND_APK = Path(os.environ.get("SHIRAZ_TEST_OSMAND_APK", ""))
 
 
 class ApkParityTests(unittest.TestCase):
@@ -75,7 +69,12 @@ class ApkParityTests(unittest.TestCase):
             raise RuntimeError(f"Failed to build apk_parity (release={release}):\n{build.stderr}")
         target_dir = Path(os.environ.get("CARGO_TARGET_DIR", str(RUST_ROOT / "target")))
         profile = "release" if release else "debug"
-        exe = target_dir / profile / "examples" / ("apk_parity.exe" if os.name == "nt" else "apk_parity")
+        exe = (
+            target_dir
+            / profile
+            / "examples"
+            / ("apk_parity.exe" if os.name == "nt" else "apk_parity")
+        )
         if not exe.is_file():
             raise RuntimeError(f"Missing apk_parity binary at {exe}")
         env = os.environ.copy()
@@ -131,12 +130,33 @@ class ApkParityTests(unittest.TestCase):
         assert self.proc is not None
         return self._call_proc(self.proc, payload)
 
-    def test_android_attributes_1361_parity(self):
+    def test_android_attributes_legacy_parity_and_sdk_33_extensions(self):
         rs = self.call({"op": "android_attributes"})
         self.assertTrue(rs["ok"])
         rs_map = {int(k): v for k, v in rs["entries"]}
-        self.assertEqual(len(rs_map), 1361)
-        self.assertEqual(rs_map, ANDROID_ATTRIBUTE_NAMES)
+        # The Python reference covers the original 1,361 entries. Rust also
+        # supports SDK 27–33. Verify every legacy ID, plus the extended range.
+        self.assertEqual(len(ANDROID_ATTRIBUTE_NAMES), 1361)
+        self.assertEqual(len(rs_map), 1509)
+        self.assertEqual(len(rs["entries"]), len(rs_map))
+        legacy = {key: rs_map[key] for key in ANDROID_ATTRIBUTE_NAMES}
+        self.assertEqual(legacy, ANDROID_ATTRIBUTE_NAMES)
+        added = rs_map.keys() - legacy.keys()
+        self.assertEqual(len(added), 148)
+        self.assertEqual(rs_map[min(added)], "cantSaveState")
+        self.assertEqual(rs_map[max(added)], "backdropColor")
+
+    def test_target_31_requires_explicit_activity_export(self):
+        manifest = (
+            f'<manifest xmlns:android="{ANDROID}" package="example.app">'
+            '<uses-sdk android:targetSdkVersion="31"/>'
+            '<application><activity android:name=".Main"><intent-filter>'
+            '<action android:name="android.intent.action.MAIN"/>'
+            '</intent-filter></activity></application></manifest>'
+        ).encode()
+        rs = self.call({"op": "inspect_manifest", "hex": manifest.hex()})
+        self.assertFalse(rs["ok"])
+        self.assertIn("requires android:exported", rs["error"])
 
     def test_elf_parity(self):
         for bits in (32, 64):
@@ -185,8 +205,26 @@ class ApkParityTests(unittest.TestCase):
         fixtures = [
             test_manifest.binary_fixture(utf8=True),
             test_manifest.binary_fixture(utf8=False),
-            test_manifest.binary_fixture(utf8=True, label_reference=True, service_metadata=True, activity_config=True, launch_mode=2, themes=True, package_metadata=True, filter_priority=(0x10, 0xFFFFFF9C)),
-            test_manifest.binary_fixture(utf8=False, label_reference=True, service_metadata=True, activity_config=True, launch_mode=4, themes=True, package_metadata=True, filter_priority=(0x11, 0x7FFFFFFF)),
+            test_manifest.binary_fixture(
+                utf8=True,
+                label_reference=True,
+                service_metadata=True,
+                activity_config=True,
+                launch_mode=2,
+                themes=True,
+                package_metadata=True,
+                filter_priority=(0x10, 0xFFFFFF9C),
+            ),
+            test_manifest.binary_fixture(
+                utf8=False,
+                label_reference=True,
+                service_metadata=True,
+                activity_config=True,
+                launch_mode=4,
+                themes=True,
+                package_metadata=True,
+                filter_priority=(0x11, 0x7FFFFFFF),
+            ),
             (
                 f'<manifest xmlns:android="{ANDROID}" package="example.app" android:versionName="1.2 – café" android:versionCode="4294967295" android:versionCodeMajor="2" android:installLocation="preferExternal">'
                 '<uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34"/>'
@@ -198,11 +236,11 @@ class ApkParityTests(unittest.TestCase):
                 '<uses-permission android:name="example.app.LOCAL"/>'
                 '<instrumentation android:name=".Runner" android:targetPackage="test.target" android:functionalTest="true"/>'
                 '<application android:name="Application" android:label="A &amp; B" android:process=":app" android:permission="example.app.LOCAL" android:directBootAware="true" android:appCategory="productivity" android:uiOptions="splitActionBarWhenNarrow">'
-                '<activity android:name=".Main" android:enabled="false" android:parentActivityName=".Parent" android:screenOrientation="portrait" android:configChanges="orientation|screenSize|uiMode">'
+                '<activity android:name=".Main" android:enabled="false" android:exported="true" android:parentActivityName=".Parent" android:screenOrientation="portrait" android:configChanges="orientation|screenSize|uiMode">'
                 '<intent-filter android:priority="-100"><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/><data android:scheme="https" android:host="example.test" android:mimeType="text/plain"/></intent-filter>'
                 '<meta-data android:name="flag" android:value="true"/>'
                 '</activity>'
-                '<activity-alias android:name=".Alias" android:targetActivity=".Main"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>'
+                '<activity-alias android:name=".Alias" android:targetActivity=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>'
                 '<service android:name=".Worker" android:foregroundServiceType="location|mediaPlayback"/>'
                 '<receiver android:name=".Recv"/>'
                 '<provider android:name=".Prov" android:authorities="example.app.prov" android:readPermission="example.app.READ"/>'
@@ -277,11 +315,23 @@ class ApkParityTests(unittest.TestCase):
 
     @staticmethod
     def _axml_metadata_no_index_fixture() -> bytes:
-        strings = [ANDROID, "manifest", "package", "sample.meta", "application", "meta-data", "name", "k", "value"]
+        strings = [
+            ANDROID,
+            "manifest",
+            "package",
+            "sample.meta",
+            "application",
+            "meta-data",
+            "name",
+            "k",
+            "value",
+        ]
         idx = {s: i for i, s in enumerate(strings)}
 
         def start_elem(tag: str, attrs: list[tuple[int, str, int, int, int]]) -> bytes:
-            body = bytearray(struct.pack("<IIHHHHHH", 0xFFFFFFFF, idx[tag], 20, 20, len(attrs), 0, 0, 0))
+            body = bytearray(
+                struct.pack("<IIHHHHHH", 0xFFFFFFFF, idx[tag], 20, 20, len(attrs), 0, 0, 0)
+            )
             for ns, name, raw, dtype, data in attrs:
                 body += struct.pack("<IIIHBBI", ns, idx[name], raw, 8, 0, dtype, data)
             return struct.pack("<HHIII", 0x0102, 16, 16 + len(body), 1, 0xFFFFFFFF) + bytes(body)
@@ -290,7 +340,9 @@ class ApkParityTests(unittest.TestCase):
             return struct.pack("<HHIIIII", 0x0103, 16, 24, 1, 0xFFFFFFFF, 0xFFFFFFFF, idx[tag])
 
         chunks = (
-            start_elem("manifest", [(0xFFFFFFFF, "package", idx["sample.meta"], 3, idx["sample.meta"])])
+            start_elem(
+                "manifest", [(0xFFFFFFFF, "package", idx["sample.meta"], 3, idx["sample.meta"])]
+            )
             + start_elem("application", [])
             + start_elem(
                 "meta-data",
@@ -339,7 +391,9 @@ class ApkParityTests(unittest.TestCase):
         return bytes(data)
 
     @classmethod
-    def _make_cd_zip64_sentinel(cls, blob: bytes, entry_name: bytes, override_uncomp: int | None = None) -> bytes:
+    def _make_cd_zip64_sentinel(
+        cls, blob: bytes, entry_name: bytes, override_uncomp: int | None = None
+    ) -> bytes:
         data = bytearray(blob)
         eocd = data.rfind(b"PK\x05\x06")
         count = struct.unpack_from("<H", data, eocd + 10)[0]
@@ -391,7 +445,9 @@ class ApkParityTests(unittest.TestCase):
             self.assertTrue(rs_rec["ok"], rs_rec)
             self.assertEqual(rs_rec["record"], py_rec)
             self.assertEqual((rs_out / "icon.json").read_text(), (py_out / "icon.json").read_text())
-            self.assertEqual((rs_out / py_rec["image"]).read_bytes(), (py_out / py_rec["image"]).read_bytes())
+            self.assertEqual(
+                (rs_out / py_rec["image"]).read_bytes(), (py_out / py_rec["image"]).read_bytes()
+            )
 
             # Adaptive icon parity
             adaptive = test_app_icon.binary_xml(
@@ -406,7 +462,9 @@ class ApkParityTests(unittest.TestCase):
                     )
                 ]
             )
-            bitmap = test_app_icon.binary_xml([("bitmap", [("src", test_app_icon.REF, 0x7F020003)], [])])
+            bitmap = test_app_icon.binary_xml(
+                [("bitmap", [("src", test_app_icon.REF, 0x7F020003)], [])]
+            )
             ad_arsc = test_app_icon.table(
                 ["res/adaptive.xml", "res/fg.png", "res/bitmap.xml"],
                 [
@@ -426,15 +484,23 @@ class ApkParityTests(unittest.TestCase):
             py_ad_out = root / "py_ad"
             rs_ad_out = root / "rs_ad"
             py_ad_rec = py_extract_icon(ad_apk, py_ad_out)
-            rs_ad_rec = self.call({"op": "extract_icon", "path": str(ad_apk), "output_dir": str(rs_ad_out)})
+            rs_ad_rec = self.call(
+                {"op": "extract_icon", "path": str(ad_apk), "output_dir": str(rs_ad_out)}
+            )
             self.assertTrue(rs_ad_rec["ok"], rs_ad_rec)
             self.assertEqual(rs_ad_rec["record"], py_ad_rec)
-            self.assertEqual((rs_ad_out / "icon.json").read_text(), (py_ad_out / "icon.json").read_text())
+            self.assertEqual(
+                (rs_ad_out / "icon.json").read_text(), (py_ad_out / "icon.json").read_text()
+            )
 
             # Manifest flags + application_metadata + registry_metadata parity
             flag_arsc = test_app_icon.table(
                 [":worker"],
-                [test_app_icon.type_chunk(1, {0: (18, 1, False), 1: (18, 0, False), 2: (3, 0, False)})],
+                [
+                    test_app_icon.type_chunk(
+                        1, {0: (18, 1, False), 1: (18, 0, False), 2: (3, 0, False)}
+                    )
+                ],
             )
             flag_apk = root / "flags.apk"
             dex_bytes = test_apk.dex_fixture()
@@ -453,7 +519,9 @@ class ApkParityTests(unittest.TestCase):
 
             py_m = py_inspect_manifest(flag_manifest_xml)
             py_norm = py_normalize_flags(flag_apk, py_m)
-            rs_norm = self.call({"op": "normalize_manifest_flags", "path": str(flag_apk), "manifest": py_m})
+            rs_norm = self.call(
+                {"op": "normalize_manifest_flags", "path": str(flag_apk), "manifest": py_m}
+            )
             self.assertTrue(rs_norm["ok"], rs_norm)
             self.assertEqual(rs_norm["manifest"], py_norm)
 
@@ -474,14 +542,32 @@ class ApkParityTests(unittest.TestCase):
             self.assertEqual(
                 tuple(
                     (
-                        self.call({"op": "select_flag", "arsc_hex": flag_arsc.hex(), "ident": 0x7F010000, "sdk": 27, "ui_type": 1})["kind"],
-                        self.call({"op": "select_flag", "arsc_hex": flag_arsc.hex(), "ident": 0x7F010000, "sdk": 27, "ui_type": 1})["value"],
+                        self.call(
+                            {
+                                "op": "select_flag",
+                                "arsc_hex": flag_arsc.hex(),
+                                "ident": 0x7F010000,
+                                "sdk": 27,
+                                "ui_type": 1,
+                            }
+                        )["kind"],
+                        self.call(
+                            {
+                                "op": "select_flag",
+                                "arsc_hex": flag_arsc.hex(),
+                                "ident": 0x7F010000,
+                                "sdk": 27,
+                                "ui_type": 1,
+                            }
+                        )["value"],
                     )
                 ),
                 py_select_flag(PyResourceTable(flag_arsc), 0x7F010000),
             )
             self.assertEqual(
-                self.call({"op": "resolve_flag_boolean", "arsc_hex": flag_arsc.hex(), "ident": 0x7F010001})["value"],
+                self.call(
+                    {"op": "resolve_flag_boolean", "arsc_hex": flag_arsc.hex(), "ident": 0x7F010001}
+                )["value"],
                 py_resolve_boolean(PyResourceTable(flag_arsc), 0x7F010001),
             )
 
@@ -523,13 +609,19 @@ class ApkParityTests(unittest.TestCase):
 
                 # Inspect + manifest flags + application_metadata + icon parity
                 py_rep = py_inspect_apk(apk_path)
-                rs_rep = self.call({"op": "inspect_apk", "path": str(apk_path), "require_dex": True})
+                rs_rep = self.call(
+                    {"op": "inspect_apk", "path": str(apk_path), "require_dex": True}
+                )
                 self.assertTrue(rs_rep["ok"], rs_rep)
                 self.assertEqual(rs_rep["report"], py_rep)
 
                 py_norm = py_normalize_flags(apk_path, py_rep["manifest"])
                 rs_norm = self.call(
-                    {"op": "normalize_manifest_flags", "path": str(apk_path), "manifest": py_rep["manifest"]}
+                    {
+                        "op": "normalize_manifest_flags",
+                        "path": str(apk_path),
+                        "manifest": py_rep["manifest"],
+                    }
                 )
                 self.assertTrue(rs_norm["ok"], rs_norm)
                 self.assertEqual(rs_norm["manifest"], py_norm)
@@ -556,7 +648,9 @@ class ApkParityTests(unittest.TestCase):
                     )
                     self.assertTrue(rs_rec["ok"], rs_rec)
                     self.assertEqual(rs_rec["record"], py_rec)
-                    self.assertEqual((rs_out / "icon.json").read_text(), (py_out / "icon.json").read_text())
+                    self.assertEqual(
+                        (rs_out / "icon.json").read_text(), (py_out / "icon.json").read_text()
+                    )
                     for key in ("image", "background", "foreground"):
                         if key in py_rec:
                             self.assertEqual(
@@ -611,7 +705,13 @@ class ApkParityTests(unittest.TestCase):
                     with self.assertRaises(Exception):
                         py_normalize_flags(apk, flag_manifest)
                     self.assertFalse(
-                        self.call({"op": "normalize_manifest_flags", "path": str(apk), "manifest": flag_manifest})["ok"]
+                        self.call(
+                            {
+                                "op": "normalize_manifest_flags",
+                                "path": str(apk),
+                                "manifest": flag_manifest,
+                            }
+                        )["ok"]
                     )
 
             # 0x7075 Unicode Path Extra Field duplicate collision
@@ -623,10 +723,14 @@ class ApkParityTests(unittest.TestCase):
             raw_alias = b"alias_manifest_name"
             target_name = b"AndroidManifest.xml"
             extra_7075 = (
-                struct.pack("<HHBI", 0x7075, 5 + len(target_name), 1, zlib.crc32(raw_alias) & 0xFFFFFFFF)
+                struct.pack(
+                    "<HHBI", 0x7075, 5 + len(target_name), 1, zlib.crc32(raw_alias) & 0xFFFFFFFF
+                )
                 + target_name
             )
-            alias_apk.write_bytes(self._append_cd_extra_zip32(alias_apk.read_bytes(), raw_alias, extra_7075))
+            alias_apk.write_bytes(
+                self._append_cd_extra_zip32(alias_apk.read_bytes(), raw_alias, extra_7075)
+            )
             with self.assertRaises(FormatError):
                 py_inspect_apk(alias_apk)
             self.assertFalse(self.call({"op": "inspect_apk", "path": str(alias_apk)})["ok"])
@@ -649,17 +753,23 @@ class ApkParityTests(unittest.TestCase):
 
             oversized_apk = root / "compact_z64_oversized.apk"
             oversized_apk.write_bytes(
-                self._make_cd_zip64_sentinel(raw_base, b"resources.arsc", override_uncomp=64 * 1024 * 1024 + 1)
+                self._make_cd_zip64_sentinel(
+                    raw_base, b"resources.arsc", override_uncomp=64 * 1024 * 1024 + 1
+                )
             )
             self.assertFalse(self.call({"op": "resolve_label", "path": str(oversized_apk)})["ok"])
 
             dup_compact = root / "compact_z64_dup.apk"
-            dup_compact.write_bytes(self._patch_zip_name(compact_apk.read_bytes(), b"res/b.txt", b"res/a.txt"))
+            dup_compact.write_bytes(
+                self._patch_zip_name(compact_apk.read_bytes(), b"res/b.txt", b"res/a.txt")
+            )
             self.assertFalse(self.call({"op": "resolve_label", "path": str(dup_compact)})["ok"])
 
             # 3. Full Zip64 EOCD + Locator (65,537 entries)
             z64_full = root / "full_65537.apk"
-            with zipfile.ZipFile(z64_full, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as z:
+            with zipfile.ZipFile(
+                z64_full, "w", compression=zipfile.ZIP_STORED, allowZip64=True
+            ) as z:
                 z.writestr("AndroidManifest.xml", manifest_axml)
                 z.writestr("resources.arsc", arsc)
                 for i in range(65_535):
@@ -671,7 +781,9 @@ class ApkParityTests(unittest.TestCase):
             self.assertEqual(rs_z64_lbl["label"], "Zip64Label")
 
             py_z64_rep = py_inspect_apk(z64_full, require_dex=False)
-            rs_z64_rep = self.call({"op": "inspect_apk", "path": str(z64_full), "require_dex": False})
+            rs_z64_rep = self.call(
+                {"op": "inspect_apk", "path": str(z64_full), "require_dex": False}
+            )
             self.assertTrue(rs_z64_rep["ok"], rs_z64_rep)
             self.assertEqual(rs_z64_rep["report"], py_z64_rep)
 
@@ -679,7 +791,9 @@ class ApkParityTests(unittest.TestCase):
             z64_dup.write_bytes(self._patch_zip_name(z64_full.read_bytes(), b"d/1", b"d/0"))
             with self.assertRaises(FormatError):
                 py_inspect_apk(z64_dup, require_dex=False)
-            self.assertFalse(self.call({"op": "inspect_apk", "path": str(z64_dup), "require_dex": False})["ok"])
+            self.assertFalse(
+                self.call({"op": "inspect_apk", "path": str(z64_dup), "require_dex": False})["ok"]
+            )
             self.assertFalse(self.call({"op": "resolve_label", "path": str(z64_dup)})["ok"])
 
     def test_fast_inspect_cache_parity(self):
@@ -709,11 +823,15 @@ class ApkParityTests(unittest.TestCase):
             )
             try:
                 py_rep = py_inspect_apk(apk, require_dex=True)
-                rs1 = self._call_proc(proc, {"op": "inspect_apk", "path": str(apk), "require_dex": True})
+                rs1 = self._call_proc(
+                    proc, {"op": "inspect_apk", "path": str(apk), "require_dex": True}
+                )
                 self.assertTrue(rs1["ok"], rs1)
                 self.assertEqual(rs1["report"], py_rep)
 
-                rs_nodex = self._call_proc(proc, {"op": "inspect_apk", "path": str(apk), "require_dex": False})
+                rs_nodex = self._call_proc(
+                    proc, {"op": "inspect_apk", "path": str(apk), "require_dex": False}
+                )
                 self.assertTrue(rs_nodex["ok"], rs_nodex)
                 self.assertEqual(rs_nodex["report"], py_rep)
 
@@ -731,10 +849,14 @@ class ApkParityTests(unittest.TestCase):
 
                 flags_files = list((cache_home / "shiraz" / "manifest_flags").glob("*.json"))
                 self.assertEqual(len(flags_files), 1)
-                self.assertEqual(list((cache_home / "shiraz" / "manifest_flags").glob(".*.tmp.*")), [])
+                self.assertEqual(
+                    list((cache_home / "shiraz" / "manifest_flags").glob(".*.tmp.*")), []
+                )
 
                 # Cache hit
-                rs2 = self._call_proc(proc, {"op": "inspect_apk", "path": str(apk), "require_dex": True})
+                rs2 = self._call_proc(
+                    proc, {"op": "inspect_apk", "path": str(apk), "require_dex": True}
+                )
                 self.assertEqual(rs2["report"], py_rep)
                 rs_norm2 = self._call_proc(
                     proc, {"op": "normalize_manifest_flags", "path": str(apk), "manifest": py_m}
@@ -744,7 +866,9 @@ class ApkParityTests(unittest.TestCase):
                 # Corrupt JSON fallback
                 for p in inspect_files + flags_files:
                     p.write_text("{corrupt")
-                rs3 = self._call_proc(proc, {"op": "inspect_apk", "path": str(apk), "require_dex": True})
+                rs3 = self._call_proc(
+                    proc, {"op": "inspect_apk", "path": str(apk), "require_dex": True}
+                )
                 self.assertEqual(rs3["report"], py_rep)
                 rs_norm3 = self._call_proc(
                     proc, {"op": "normalize_manifest_flags", "path": str(apk), "manifest": py_m}
@@ -763,7 +887,9 @@ class ApkParityTests(unittest.TestCase):
                     z.writestr("pad.txt", b"changed")
                 py_rep2 = py_inspect_apk(apk, require_dex=True)
                 py_norm2 = py_normalize_flags(apk, py_m)
-                rs4 = self._call_proc(proc, {"op": "inspect_apk", "path": str(apk), "require_dex": True})
+                rs4 = self._call_proc(
+                    proc, {"op": "inspect_apk", "path": str(apk), "require_dex": True}
+                )
                 rs_norm4 = self._call_proc(
                     proc, {"op": "normalize_manifest_flags", "path": str(apk), "manifest": py_m}
                 )
@@ -799,7 +925,10 @@ class ApkParityTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for comp_name, comp in [("stored", zipfile.ZIP_STORED), ("deflated", zipfile.ZIP_DEFLATED)]:
+            for comp_name, comp in [
+                ("stored", zipfile.ZIP_STORED),
+                ("deflated", zipfile.ZIP_DEFLATED),
+            ]:
                 base = root / f"base_{comp_name}.apk"
                 with zipfile.ZipFile(base, "w", compression=comp) as z:
                     z.writestr("AndroidManifest.xml", manifest_axml)
@@ -819,20 +948,28 @@ class ApkParityTests(unittest.TestCase):
                     self.assertEqual(rs_lbl["label"], py_lbl)
 
                     py_rep = py_inspect_apk(stub_apk)
-                    rs_rep = self.call({"op": "inspect_apk", "path": str(stub_apk), "require_dex": True})
+                    rs_rep = self.call(
+                        {"op": "inspect_apk", "path": str(stub_apk), "require_dex": True}
+                    )
                     self.assertTrue(rs_rep["ok"], rs_rep)
                     self.assertEqual(rs_rep["report"], py_rep)
 
                     py_out = root / f"py_stub_{comp_name}_{idx}"
                     rs_out = root / f"rs_stub_{comp_name}_{idx}"
                     py_rec = py_extract_icon(stub_apk, py_out)
-                    rs_rec = self.call({"op": "extract_icon", "path": str(stub_apk), "output_dir": str(rs_out)})
+                    rs_rec = self.call(
+                        {"op": "extract_icon", "path": str(stub_apk), "output_dir": str(rs_out)}
+                    )
                     self.assertTrue(rs_rec["ok"], rs_rec)
                     self.assertEqual(rs_rec["record"], py_rec)
 
                     py_norm = py_normalize_flags(stub_apk, flag_manifest)
                     rs_norm = self.call(
-                        {"op": "normalize_manifest_flags", "path": str(stub_apk), "manifest": flag_manifest}
+                        {
+                            "op": "normalize_manifest_flags",
+                            "path": str(stub_apk),
+                            "manifest": flag_manifest,
+                        }
                     )
                     self.assertTrue(rs_norm["ok"], rs_norm)
                     self.assertEqual(rs_norm["manifest"], py_norm)
@@ -848,7 +985,9 @@ class ApkParityTests(unittest.TestCase):
                     self.assertEqual(rs_lbl["label"], py_lbl)
 
                     py_rep = py_inspect_apk(trail_apk)
-                    rs_rep = self.call({"op": "inspect_apk", "path": str(trail_apk), "require_dex": True})
+                    rs_rep = self.call(
+                        {"op": "inspect_apk", "path": str(trail_apk), "require_dex": True}
+                    )
                     self.assertTrue(rs_rep["ok"], rs_rep)
                     self.assertEqual(rs_rep["report"], py_rep)
 
@@ -864,7 +1003,9 @@ class ApkParityTests(unittest.TestCase):
                 (b"alias_arsc_name", b"resources.arsc"),
             ):
                 extra = (
-                    struct.pack("<HHBI", 0x7075, 5 + len(target_name), 1, zlib.crc32(raw_name) & 0xFFFFFFFF)
+                    struct.pack(
+                        "<HHBI", 0x7075, 5 + len(target_name), 1, zlib.crc32(raw_name) & 0xFFFFFFFF
+                    )
                     + target_name
                 )
                 b7075 = self._append_cd_extra_zip32(b7075, raw_name, extra)
@@ -890,10 +1031,14 @@ class ApkParityTests(unittest.TestCase):
             raw_alias = b"alias_manifest_name"
             target_name = b"AndroidManifest.xml"
             extra_dup = (
-                struct.pack("<HHBI", 0x7075, 5 + len(target_name), 1, zlib.crc32(raw_alias) & 0xFFFFFFFF)
+                struct.pack(
+                    "<HHBI", 0x7075, 5 + len(target_name), 1, zlib.crc32(raw_alias) & 0xFFFFFFFF
+                )
                 + target_name
             )
-            dup_7075.write_bytes(self._append_cd_extra_zip32(dup_7075.read_bytes(), raw_alias, extra_dup))
+            dup_7075.write_bytes(
+                self._append_cd_extra_zip32(dup_7075.read_bytes(), raw_alias, extra_dup)
+            )
             with self.assertRaises(FormatError):
                 py_inspect_apk(dup_7075)
             self.assertFalse(self.call({"op": "inspect_apk", "path": str(dup_7075)})["ok"])

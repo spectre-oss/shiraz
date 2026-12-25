@@ -1090,7 +1090,7 @@ class TestTier2ArtAndWarmPool(unittest.TestCase):
                 with self.assertRaises(FormatError):
                     launch_command('Linux', **kw)
 
-    def test_prepare_direct_activity_rejects_api_gt_27_disabled_and_bad_frames(self) -> None:
+    def test_prepare_direct_activity_rejects_api_gt_28_disabled_and_bad_frames(self) -> None:
         from shiraz.apk import FormatError
         from shiraz import runtime
         from shiraz.package_registry import PackageRegistry
@@ -1107,7 +1107,7 @@ class TestTier2ArtAndWarmPool(unittest.TestCase):
                     'native_abis': [],
                     'manifest': {
                         'package': 'org.badact.app',
-                        'min_sdk': '28',
+                        'min_sdk': '29',
                         'application_class': None,
                         'application_enabled': 'true',
                         'launcher_activities': [

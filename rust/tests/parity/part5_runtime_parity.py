@@ -86,6 +86,18 @@ def _build_apk(
     return path
 
 
+def _sdk32_environment(legacy: dict[str, str]) -> dict[str, str]:
+    """Rust defaults to Android 12. The reference reports Android 8.1."""
+    release = legacy["SHIRAZ_ANDROID_RELEASE"]
+    fingerprint = legacy["SHIRAZ_ANDROID_FINGERPRINT"]
+    return {
+        **legacy,
+        "SHIRAZ_USE_SDK": "32",
+        "SHIRAZ_ANDROID_RELEASE": "12",
+        "SHIRAZ_ANDROID_FINGERPRINT": fingerprint.replace(f":{release}/", ":12/", 1),
+    }
+
+
 def _build_mock_art_tree(root: Path, system: str = "Linux") -> Path:
     (root / "VERSION").write_text("9.9.9\n", encoding="ascii")
     host = host_out_dir(root / "context/art_standalone", system=system)
@@ -294,7 +306,7 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
             )
             self.assertTrue(rs_res["ok"], rs_res)
             self.assertEqual(rs_res["argv"], py_cmd)
-            self.assertEqual(rs_res["env"], py_env)
+            self.assertEqual(rs_res["env"], _sdk32_environment(py_env))
 
     def test_device_profile_and_build_env_parity(self) -> None:
         tmpl = REPO_ROOT / "config/app.properties"
@@ -330,7 +342,7 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
                 "machine": mach,
             }
         )
-        self.assertEqual(rs_build_env["env"], py_build_env)
+        self.assertEqual(rs_build_env["env"], _sdk32_environment(py_build_env))
 
     def test_package_session_cross_process_flock_and_timestamps_parity(self) -> None:
         d1 = "a" * 64
@@ -445,6 +457,9 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
             )
 
             host = _build_mock_art_tree(root, "Linux")
+            jar = self.client.call({"op": "framework_fixture"})
+            self.assertTrue(jar["ok"], jar)
+            (root / "build/shiraz-framework.jar").write_bytes(bytes(jar["jar"]))
             (root / "build/libshiraz-warm-pool.so").write_bytes(b"so")
             self.assertEqual(
                 self.client.call({"op": "warm_pool_available", "root": str(root)})["available"],
@@ -468,8 +483,14 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
                 }
             )
             self.assertTrue(rs_sb["ok"], rs_sb)
+            overlay = root / "build/warm-pool/sdk-32.dex"
+            self.assertTrue(overlay.read_bytes().startswith(b"dex\n"))
+            framework = str(root / "build/shiraz-framework.jar")
+            py_cmd[py_cmd.index(framework)] = f"{overlay}:{framework}"
             self.assertEqual(rs_sb["argv"], py_cmd)
-            self.assertEqual(rs_sb["env"], py_env)
+            self.assertEqual(
+                rs_sb["env"], {**py_env, "SHIRAZ_ANDROID_RELEASE": "12", "SHIRAZ_USE_SDK": "32"}
+            )
 
             py_payload = py_warm_pool.encode_handoff_payload(
                 data_dir="/d",
@@ -496,6 +517,9 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td).resolve()
             host = _build_mock_art_tree(root, "Linux")
+            jar = self.client.call({"op": "framework_fixture"})
+            self.assertTrue(jar["ok"], jar)
+            (root / "build/shiraz-framework.jar").write_bytes(bytes(jar["jar"]))
             reg_dir = root / "reg"
             reg = PackageRegistry(reg_dir)
             apk = _build_apk(root / "src.apk", "org.prep.app")
@@ -639,7 +663,9 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
                 )
                 self.assertTrue(rs_res["ok"], rs_res)
                 self.assertEqual(rs_res["argv"], py_cmd, f"init_val={init_val!r}")
-                self.assertEqual(rs_res["env"], py_env, f"init_val={init_val!r}")
+                self.assertEqual(
+                    rs_res["env"], _sdk32_environment(py_env), f"init_val={init_val!r}"
+                )
 
 
 class SessionAndControlParityTests(unittest.TestCase):

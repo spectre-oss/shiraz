@@ -232,6 +232,67 @@ fn test_common_flags_env_and_wrap_dex2oat() {
 }
 
 #[test]
+fn sdk_overlay_is_part_of_each_compiler_context_and_cache_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, host) = build_mock_tree(dir.path());
+    let cache = dir.path().join("cache");
+    let stage = cache.join("stage");
+    fs::create_dir_all(&stage).unwrap();
+    let sdk = shiraz_aot::sdk_overlay_name();
+    fs::write(stage.join(&sdk), b"sdk-one").unwrap();
+    fs::write(root.join("build/shiraz-warm-pool.jar"), b"wp-jar").unwrap();
+    let apk = dir.path().join("app.apk");
+    fs::write(&apk, b"PK\x05\x06").unwrap();
+    let sha = Sha256::parse(&"a".repeat(64)).unwrap();
+    let runner = MockRunner {
+        write_vdex: true,
+        ..Default::default()
+    };
+    let timeout = Duration::from_secs(30);
+    ensure_warm_pool_aot_with_runner(Some(&cache), &root, &host, timeout, &runner, None).unwrap();
+    ensure_app_aot_with_runner(
+        &apk,
+        &sha,
+        Some(&cache),
+        &root,
+        &host,
+        "speed",
+        timeout,
+        &runner,
+        None,
+        true,
+    )
+    .unwrap();
+    let calls = runner.invocations.borrow();
+    let contexts: Vec<_> = calls
+        .iter()
+        .flat_map(|call| call.cmd.iter())
+        .filter_map(|arg| arg.strip_prefix("--class-loader-context="))
+        .collect();
+    let child = format!("PCL[{sdk}:shiraz-framework.jar]");
+    assert_eq!(contexts, [format!("PCL[{sdk}]"), child.clone(), child]);
+    drop(calls);
+    assert!(app_aot_ready(&sha, Some(&cache), &root, &host, None));
+    fs::write(stage.join(&sdk), b"updated-sdk").unwrap();
+    assert!(!framework_aot_ready(Some(&cache), &root, &host));
+    assert!(!warm_pool_aot_ready(Some(&cache), &root, &host));
+    assert!(!app_aot_ready(&sha, Some(&cache), &root, &host, None));
+    let rebuilt = ensure_boot_and_framework_aot_with_runner(
+        Some(&cache),
+        &root,
+        &host,
+        timeout,
+        &runner,
+        None,
+    )
+    .unwrap();
+    assert!(!rebuilt.boot_compiled && rebuilt.framework_compiled);
+    assert!(!app_aot_ready(&sha, Some(&cache), &root, &host, None));
+    fs::remove_file(stage.join(&sdk)).unwrap();
+    assert!(!framework_aot_ready(Some(&cache), &root, &host));
+}
+
+#[test]
 fn test_boot_framework_warm_pool_and_app_aot_lifecycle() {
     let dir = tempfile::tempdir().unwrap();
     let (app_root, host) = build_mock_tree(dir.path());

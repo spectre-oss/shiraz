@@ -292,11 +292,25 @@ public class NotificationManager {
         final long time = System.currentTimeMillis();
         long desktopId;
         final int bytes;
+        final int urgency;
+        final int timeout;
+        final boolean quiet;
 
-        Posted(Notification value, long desktopId, int bytes) {
+        Posted(Notification value, long desktopId, int bytes, int importance) {
             this.value = value;
             this.desktopId = desktopId;
             this.bytes = bytes;
+            int maximum = value.extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0);
+            boolean progress = value.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+                    || (maximum > 0 && value.extras.getInt(Notification.EXTRA_PROGRESS, 0) < maximum);
+            boolean low = importance == IMPORTANCE_UNSPECIFIED
+                    ? value.priority < 0 : importance <= IMPORTANCE_LOW;
+            // Progress is a single persistent shade entry. When it finishes,
+            // restore the caller's policy even if the visible text is unchanged.
+            urgency = progress || low ? 0 : (value.priority > 0 ? 2 : 1);
+            timeout = progress || (value.flags & Notification.FLAG_ONGOING_EVENT) != 0 ? 0 : -1;
+            quiet = urgency == 0 || (value.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0
+                    || value.sound == null;
         }
     }
 
@@ -359,9 +373,6 @@ public class NotificationManager {
         }
         String title = summary(copy);
         String body = text(copy, Notification.EXTRA_TEXT);
-        if ("1".equals(System.getenv("SHIRAZ_TRACE_NOTIFICATIONS"))) {
-            System.err.println("SHIRAZ_NOTIFICATION " + title + " | " + body);
-        }
         String key = key(tag, id);
         Posted previous = posted.get(key);
         if (postedBytes - (previous == null ? 0 : previous.bytes) + bytes > 16 * 1024 * 1024L) {
@@ -374,37 +385,41 @@ public class NotificationManager {
             throw new IllegalStateException("Posted notification limit");
         }
         String channel = copy.getChannelId();
+        int importance = IMPORTANCE_UNSPECIFIED;
         if (channel != null) {
             NotificationChannel policy = getNotificationChannel(channel);
             if (policy == null) throw new IllegalArgumentException("Unknown notification channel");
-            if (policy.getImportance() == IMPORTANCE_NONE) {
+            importance = policy.getImportance();
+            if (importance == IMPORTANCE_NONE) {
                 cancel(tag, id);
                 return;
             }
         }
-        long desktopId = previous == null ? 0 : previous.desktopId;
+        Posted next = new Posted(copy, previous == null ? 0 : previous.desktopId, bytes, importance);
+        if ("1".equals(System.getenv("SHIRAZ_TRACE_NOTIFICATIONS"))) {
+            System.err.println("SHIRAZ_NOTIFICATION update=" + (previous != null)
+                    + " urgency=" + next.urgency + " timeout=" + next.timeout + " quiet=" + next.quiet);
+        }
         if (previous == null
-                || desktopId == 0
+                || next.desktopId == 0
+                || next.urgency != previous.urgency
+                || next.timeout != previous.timeout
+                || next.quiet != previous.quiet
                 || !title.equals(summary(previous.value))
                 || !body.equals(text(previous.value, Notification.EXTRA_TEXT))) {
             if (android.os.SystemClock.uptimeMillis() >= desktopRetry) {
                 try {
                     if (desktop == null) desktop = deliveryFactory.open(application);
-                    desktopId = desktop.post(
-                            desktopId,
-                            title,
-                            body,
-                            copy.priority > 0 ? 2 : 1,
-                            (copy.flags & Notification.FLAG_ONGOING_EVENT) != 0 ? 0 : -1,
-                            (copy.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0 || copy.sound == null);
+                    next.desktopId = desktop.post(
+                            next.desktopId, title, body, next.urgency, next.timeout, next.quiet);
                 } catch (IllegalStateException unavailable) {
                     disconnectDesktop();
-                    desktopId = 0;
+                    next.desktopId = 0;
                 }
             }
         }
         postedBytes += bytes - (previous == null ? 0 : previous.bytes);
-        posted.put(key, new Posted(copy, desktopId, bytes));
+        posted.put(key, next);
     }
 
     public synchronized void notifyAsPackage(

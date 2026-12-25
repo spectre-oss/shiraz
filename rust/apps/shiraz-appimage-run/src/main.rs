@@ -1338,9 +1338,10 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
 
     let digitalis_dir = lib.join("digitalis");
     let digitalis_bridge = digitalis_dir.join("libberberis_arm64.so");
-    if facts.digitalis {
-        #[cfg(not(target_arch = "x86_64"))]
+    if facts.digitalis && !cfg!(target_arch = "x86_64") {
         return Err("Packaged Digitalis ARM64 translation requires an x86_64 host".to_owned());
+    }
+    if facts.digitalis {
         let android_lib = usr.join("android-lib");
         if !android_lib.is_dir()
             || fs::read_dir(&android_lib)

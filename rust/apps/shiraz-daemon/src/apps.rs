@@ -273,6 +273,9 @@ pub fn install_app_with_verifier(
     let mut aot_error = None;
     if compile_aot {
         match Sha256::parse(&enrolled.apk_sha256) {
+            Ok(_) if let Err(err) = shiraz_art::prepare_aot_sdk(aot_root, root) => {
+                aot_error = Some(err.to_string());
+            }
             Ok(sha) => {
                 match ensure_app_aot(
                     &enrolled_apk,

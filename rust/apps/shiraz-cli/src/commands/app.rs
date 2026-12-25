@@ -144,6 +144,9 @@ pub fn cmd_install_app(args: InstallAppArgs) -> CliResult<i32> {
     if !args.no_aot {
         let cache = aot_cache_root(Some(&env))?;
         match Sha256::parse(&enrolled.apk_sha256) {
+            Ok(_) if let Err(err) = shiraz_art::prepare_aot_sdk(&cache, &root) => {
+                aot_error = Some(err.to_string());
+            }
             Ok(sha) => {
                 match ensure_app_aot(
                     &enrolled_apk,

@@ -251,6 +251,26 @@ fn only_an_explicit_check_adds_a_request_to_the_guest() {
 }
 
 #[test]
+fn aot_sdk_matches_default_launch_and_repairs_modified_cache() {
+    let (root, jar) = mock_framework();
+    let cache = root.path().join("aot");
+    prepare_aot_sdk(&cache, root.path()).unwrap();
+    let dex = cache.join("stage").join(shiraz_aot::sdk_overlay_name());
+    let launch = stage(root.path(), SdkLevel::default(), &jar).unwrap();
+    let expected = fs::read(&launch).unwrap();
+    assert_eq!(dex.file_name(), launch.file_name());
+    assert_eq!(fs::read(&dex).unwrap(), expected);
+    fs::remove_file(&dex).unwrap();
+    let other = root.path().join("unrelated");
+    fs::write(&other, b"preserve me").unwrap();
+    std::os::unix::fs::symlink(&other, &dex).unwrap();
+    prepare_aot_sdk(&cache, root.path()).unwrap();
+    assert_eq!(fs::read(&other).unwrap(), b"preserve me");
+    assert_eq!(fs::read(&dex).unwrap(), expected);
+    assert!(!dex.is_symlink());
+}
+
+#[test]
 fn invalid_or_incomplete_framework_does_not_replace_a_staged_profile() {
     let (dir, jar) = mock_framework();
     let sdk = SdkLevel::default();
