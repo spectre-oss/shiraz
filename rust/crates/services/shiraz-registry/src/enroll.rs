@@ -7,6 +7,8 @@
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension};
@@ -121,6 +123,27 @@ pub struct EnrolledPackage {
     pub apk_sha256: String,
 }
 
+type InstallApproval<'a> = dyn FnMut(&str, i64, Option<i64>) -> Result<()> + 'a;
+
+fn validate_update(prev: &PackageRow, signers_json: &str, code: i64, digest: &str) -> Result<()> {
+    if prev.signers != signers_json {
+        return Err(RegistryError::Format(
+            "Package signer changed; signing lineage updates are unsupported".to_owned(),
+        ));
+    }
+    if code < prev.version {
+        return Err(RegistryError::Format(
+            "Package downgrade rejected".to_owned(),
+        ));
+    }
+    if code == prev.version && digest != prev.sha256 {
+        return Err(RegistryError::Format(
+            "Changed APK requires a higher version code".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_enroll_options(opts: EnrollOptions<'_>) -> Result<()> {
     if let Some(pkg) = opts.expected_package
         && !is_valid_java_name(pkg)
@@ -162,15 +185,17 @@ fn open_regular_nonblocking(path: &Path) -> Result<File> {
     Ok(File::open(path)?)
 }
 
-fn freeze_apk_to_temp(apk: &Path, root: &Path) -> Result<(TempDir, std::path::PathBuf, String)> {
+fn freeze_apk_to_temp(source: File, root: &Path) -> Result<(TempDir, std::path::PathBuf, String)> {
     let temp_dir = TempDir::new_in(root)?;
     let frozen = temp_dir.path().join("input.apk");
-    let mut source = open_regular_nonblocking(apk)?;
     let meta = source.metadata()?;
     if !meta.file_type().is_file() {
         return Err(RegistryError::Format(
             "APK must be a regular file".to_owned(),
         ));
+    }
+    if meta.len() > MAX_APK_BYTES {
+        return Err(RegistryError::Format("APK size limit".to_owned()));
     }
     let mut out = OpenOptions::new()
         .create_new(true)
@@ -181,7 +206,12 @@ fn freeze_apk_to_temp(apk: &Path, root: &Path) -> Result<(TempDir, std::path::Pa
     let mut buf = vec![0u8; 1024 * 1024];
     loop {
         let max_read = usize::try_from((remaining + 1).min(buf.len() as u64)).unwrap_or(buf.len());
-        let n = source.read(&mut buf[..max_read])?;
+        // A descriptor passed by an installer can share its seek position with
+        // the sender. Always snapshot from offset zero without changing it.
+        #[cfg(unix)]
+        let n = source.read_at(&mut buf[..max_read], MAX_APK_BYTES - remaining)?;
+        #[cfg(not(unix))]
+        let n = (&source).read(&mut buf[..max_read])?;
         if n == 0 {
             break;
         }
@@ -304,8 +334,50 @@ impl PackageRegistry {
         sdk: SdkLevel,
     ) -> Result<EnrolledPackage> {
         validate_enroll_options(opts)?;
+        self.enroll_file(
+            open_regular_nonblocking(apk)?,
+            verifier,
+            opts,
+            strict_abi,
+            sdk,
+            None,
+        )
+    }
 
-        let (_temp_dir, frozen, _copied_sha) = freeze_apk_to_temp(apk, self.root())?;
+    /// Validate the private snapshot before prompting. Only publish the exact
+    /// verified bytes and only if the installed generation has not changed.
+    pub fn enroll_download(
+        &self,
+        source: File,
+        expected_package: Option<&str>,
+        strict_abi: bool,
+        mut approve: impl FnMut(&str, i64, Option<i64>) -> Result<()>,
+    ) -> Result<EnrolledPackage> {
+        let opts = EnrollOptions {
+            expected_package,
+            ..EnrollOptions::default()
+        };
+        validate_enroll_options(opts)?;
+        self.enroll_file(
+            source,
+            &crate::ApkSignerVerifier,
+            opts,
+            strict_abi,
+            SdkLevel::default(),
+            Some(&mut approve),
+        )
+    }
+
+    fn enroll_file(
+        &self,
+        source: File,
+        verifier: &dyn SignerVerifier,
+        opts: EnrollOptions<'_>,
+        strict_abi: bool,
+        sdk: SdkLevel,
+        approve: Option<&mut InstallApproval<'_>>,
+    ) -> Result<EnrolledPackage> {
+        let (_temp_dir, frozen, copied_sha) = freeze_apk_to_temp(source, self.root())?;
         let verified = verifier.verify_apk(&frozen)?;
         if verified.verified_signers_sha256.is_empty()
             || verified.verified_signers_sha256.len() > MAX_SIGNERS
@@ -316,7 +388,7 @@ impl PackageRegistry {
         }
 
         let report = inspect_apk_path(&frozen, true)?;
-        if verified.apk_sha256.as_str() != report.apk_sha256 {
+        if verified.apk_sha256.as_str() != report.apk_sha256 || copied_sha != report.apk_sha256 {
             return Err(RegistryError::Format(
                 "Verified APK content changed".to_owned(),
             ));
@@ -385,12 +457,25 @@ impl PackageRegistry {
         sorted_signers.sort_unstable();
         let signers_json = serde_json::to_string(&sorted_signers)?;
 
+        let approved_current = if let Some(approve) = approve {
+            // Prompting may take minutes. Never hold a SQLite transaction or
+            // an exclusive generation lease while waiting for the user.
+            let before = self.with_tx(|tx| fetch_package_by_name(tx, &package))?;
+            if let Some(ref previous) = before {
+                validate_update(previous, &signers_json, code, &digest)?;
+            }
+            approve(&package, code, before.as_ref().map(|p| p.version))?;
+            Some(before.map_or_else(|| "absent".to_owned(), |p| p.sha256))
+        } else {
+            None
+        };
+
         let mut conn = self.connect()?;
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
 
         let old = fetch_package_by_name(&tx, &package)?;
         let current = old.as_ref().map_or("absent", |row| row.sha256.as_str());
-        if let Some(exp_cur) = opts.expected_current
+        if let Some(exp_cur) = opts.expected_current.or(approved_current.as_deref())
             && current != exp_cur
         {
             return Err(RegistryError::Format(
@@ -405,21 +490,7 @@ impl PackageRegistry {
         };
 
         let uid = if let Some(ref prev) = old {
-            if prev.signers != signers_json {
-                return Err(RegistryError::Format(
-                    "Package signer changed; signing lineage updates are unsupported".to_owned(),
-                ));
-            }
-            if code < prev.version {
-                return Err(RegistryError::Format(
-                    "Package downgrade rejected".to_owned(),
-                ));
-            }
-            if code == prev.version && digest != prev.sha256 {
-                return Err(RegistryError::Format(
-                    "Changed APK requires a higher version code".to_owned(),
-                ));
-            }
+            validate_update(prev, &signers_json, code, &digest)?;
             prev.uid
         } else {
             allocate_uid_tx(&tx)?
@@ -510,5 +581,43 @@ impl PackageRegistry {
             version: code,
             apk_sha256: digest,
         })
+    }
+}
+
+#[cfg(all(test, unix))]
+mod download_tests {
+    use super::*;
+    use std::io::{Seek, SeekFrom};
+
+    #[test]
+    fn snapshot_ignores_shared_descriptor_offset_and_detaches_from_writer() {
+        let parent = TempDir::new().unwrap();
+        let mut writer = tempfile::tempfile_in(parent.path()).unwrap();
+        writer.write_all(b"complete contents").unwrap();
+        writer.seek(SeekFrom::Start(4)).unwrap();
+        let (_guard, frozen, _) =
+            freeze_apk_to_temp(writer.try_clone().unwrap(), parent.path()).unwrap();
+        assert_eq!(writer.stream_position().unwrap(), 4);
+        writer.set_len(0).unwrap();
+        assert_eq!(std::fs::read(frozen).unwrap(), b"complete contents");
+    }
+
+    #[test]
+    fn invalid_downloads_never_reach_the_prompt() {
+        let dir = TempDir::new().unwrap();
+        let registry = PackageRegistry::open(dir.path().join("registry")).unwrap();
+        let reject = |file| {
+            assert!(
+                registry
+                    .enroll_download(file, None, true, |_, _, _| panic!("unverified APK"))
+                    .is_err()
+            );
+        };
+        reject(File::open(dir.path()).unwrap());
+        let mut file = tempfile::tempfile_in(dir.path()).unwrap();
+        file.write_all(b"not an APK").unwrap();
+        reject(file.try_clone().unwrap());
+        file.set_len(MAX_APK_BYTES + 1).unwrap();
+        reject(file);
     }
 }

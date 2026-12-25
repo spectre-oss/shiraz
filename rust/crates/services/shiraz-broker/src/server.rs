@@ -178,6 +178,7 @@ pub struct BrokerOptions {
 /// Shared state container for `ServiceBroker`.
 pub struct BrokerInner {
     pub self_weak: OnceLock<Weak<BrokerInner>>,
+    pub(crate) installer: OnceLock<crate::install::Installer>,
     pub registry: PackageRegistry,
     pub handle: tokio::runtime::Handle,
     pub spawner: Arc<dyn WorkerSpawner>,
@@ -219,6 +220,7 @@ impl ServiceBroker {
 
         let inner = Arc::new(BrokerInner {
             self_weak: OnceLock::new(),
+            installer: OnceLock::new(),
             registry,
             handle,
             spawner,

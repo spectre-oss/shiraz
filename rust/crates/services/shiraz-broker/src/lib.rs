@@ -5,6 +5,7 @@
 pub mod accounts;
 pub mod dispatch;
 pub mod error;
+pub mod install;
 pub mod ipc;
 pub mod jobs;
 pub mod pending_intent;

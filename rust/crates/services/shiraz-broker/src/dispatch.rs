@@ -1556,6 +1556,18 @@ async fn dispatch_one(
             ok_reply(reply)
         }
 
+        "open_package_install" => {
+            if keys != BTreeSet::from(["op", "package"]) {
+                return Err(BrokerError::InvalidArgument(
+                    "Invalid installation request".to_owned(),
+                ));
+            }
+            let expected = obj["package"].as_str().ok_or_else(|| {
+                BrokerError::InvalidArgument("Invalid installation target".to_owned())
+            })?;
+            let channel = crate::install::open(inner, identity, expected)?;
+            ok_fd(json!({"ok":true}), channel)
+        }
         "list_packages" => {
             if keys != BTreeSet::from(["op"]) {
                 return Err(BrokerError::InvalidArgument(

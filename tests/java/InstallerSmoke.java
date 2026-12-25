@@ -96,6 +96,22 @@ public final class InstallerSmoke {
   try{
    certificates(cache);html();
    PackageInstaller installer=new PackageInstaller(owner);PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(1);params.setAppPackageName("test.app");params.setSize(3);
+   check(PackageInstaller.SessionParams.USER_ACTION_UNSPECIFIED==0
+     &&PackageInstaller.SessionParams.USER_ACTION_REQUIRED==1
+     &&PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED==2,"user action ABI");
+   for(int action=0;action<=2;action++){
+    params.setRequireUserAction(action);params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE);
+    int setup=installer.createSession(params);
+    params.setRequireUserAction((action+1)%3);params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE);
+    PackageInstaller.SessionInfo info=installer.getSessionInfo(setup);
+    check(info.getRequireUserAction()==action&&info.getPackageSource()==PackageInstaller.PACKAGE_SOURCE_STORE,"installer options changed after createSession");
+    check(installer.openSession(setup).getSessionId()==setup,"session identity");
+    installer.abandonSession(setup);
+   }
+   for(int invalid:new int[]{-1,5,Integer.MAX_VALUE}){
+    try{params.setRequireUserAction(invalid);throw new AssertionError("invalid action accepted");}catch(IllegalArgumentException expected){}
+    try{params.setPackageSource(invalid);throw new AssertionError("invalid package source accepted");}catch(IllegalArgumentException expected){}
+   }
    int id=installer.createSession(params);PackageInstaller.Session session=installer.openSession(id);
    OutputStream stream=session.openWrite("base.apk",0,3);stream.write(new byte[]{1,2,3});session.fsync(stream);
    try{stream.write(4);throw new AssertionError("oversized stream accepted");}catch(IOException expected){}

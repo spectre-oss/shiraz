@@ -73,7 +73,56 @@ public final class HostAppInstaller {
   cleanEnvironment(builder.environment());builder.environment().put("PYTHONHOME",tools.getPath());builder.environment().put("PYTHONPATH",tools.getPath());builder.environment().put("PYTHONDONTWRITEBYTECODE","1");builder.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(state,"install-build.log")));
   try{Process process=builder.start();if(!process.waitFor(60,java.util.concurrent.TimeUnit.SECONDS)){process.destroyForcibly();throw new IOException("Uninstall timed out");}if(process.exitValue()!=0)throw new IOException("Uninstall failed");}catch(InterruptedException error){Thread.currentThread().interrupt();throw new IOException(error);}
  }
+ public static boolean usesSystemInstaller(){
+  return RuntimeBroker.client()!=null&&!HostOs.darwin()&&System.getenv("SHIRAZ_APPDIR")==null;
+ }
+ public static final class InstallException extends IOException {
+  public final int status;
+  InstallException(int status,String message){super(message);this.status=status;}
+ }
+ private static String installWithBroker(Context context,File apk,String expected)throws IOException{
+  ServiceBrokerClient broker=RuntimeBroker.client();
+  if(broker==null)throw new IOException("No system package installer");
+  if(expected!=null&&!valid(expected))throw new IOException("Invalid package name");
+  try(android.os.ParcelFileDescriptor channel=broker.openPackageInstall(expected)){
+   try(android.os.ParcelFileDescriptor input=android.os.ParcelFileDescriptor.open(apk,android.os.ParcelFileDescriptor.MODE_READ_ONLY)){
+    NativeIpc.send(channel.getFd(),"{\"op\":\"commit\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8),new int[]{input.getFd()});
+   }
+   try(NativeIpc.Packet reply=NativeIpc.receive(channel.getFd())){
+    if(reply.descriptorCount()!=0||reply.bytes.length>4096)throw new IOException("Invalid installer response");
+    int status=-1;
+    boolean replacing=false;
+    String pkg=null,message=null;
+    try(android.util.JsonReader reader=new android.util.JsonReader(new StringReader(
+          java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(reply.bytes)).toString()))){
+     reader.beginObject();
+     while(reader.hasNext()){
+      String key=reader.nextName();
+      if("status".equals(key))status=reader.nextInt();
+      else if("package".equals(key))pkg=reader.nextString();
+      else if("replacing".equals(key))replacing=reader.nextBoolean();
+      else if("message".equals(key))message=reader.nextString();
+      else reader.skipValue();
+     }
+     reader.endObject();
+     if(reader.peek()!=android.util.JsonToken.END_DOCUMENT)throw new IOException("Trailing installer data");
+    }
+    if(status>0&&status<=7)throw new InstallException(status,message==null?"Installation failed":message);
+    if(status!=0||!valid(pkg)||(expected!=null&&!expected.equals(pkg)))throw new IOException("Unexpected installation result");
+    // The registry has already committed. A failing observer must not turn
+    // that success into a failed session or trigger a second installation.
+    try {
+     context.sendBroadcast(new Intent("android.intent.action.PACKAGE_ADDED").setData(android.net.Uri.parse("package:"+pkg))
+       .putExtra("android.intent.extra.REPLACING",replacing));
+    }catch(RuntimeException failure){
+     System.err.println("SHIRAZ_INSTALL_NOTIFICATION_FAILED "+failure.getClass().getSimpleName());
+    }
+    return pkg;
+   }
+  }
+ }
  public static String install(Context context,File apk,String expected)throws IOException {
+  if(usesSystemInstaller())return installWithBroker(context,apk,expected);
   if(HostOs.darwin()){
    if(!LauncherInbox.active())throw new IOException("Installing apps needs the Shiraz launcher");
    String pkg=LauncherInbox.install(apk,expected,context.getPackageName(),15*60*1000L);

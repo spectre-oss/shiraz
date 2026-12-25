@@ -4,10 +4,29 @@ import android.content.*;
 import android.os.*;
 import java.io.*;
 import java.util.*;
-/** Local APK sessions backed by Shiraz's AppImage builder. */
+/** Staged APK sessions backed by the host package installer. */
 public final class PackageInstaller {
  public static final int STATUS_PENDING_USER_ACTION=-1,STATUS_SUCCESS=0,STATUS_FAILURE=1,STATUS_FAILURE_BLOCKED=2,STATUS_FAILURE_ABORTED=3,STATUS_FAILURE_INVALID=4,STATUS_FAILURE_CONFLICT=5,STATUS_FAILURE_STORAGE=6,STATUS_FAILURE_INCOMPATIBLE=7;
  public static final String EXTRA_STATUS="android.content.pm.extra.STATUS",EXTRA_STATUS_MESSAGE="android.content.pm.extra.STATUS_MESSAGE",EXTRA_SESSION_ID="android.content.pm.extra.SESSION_ID",EXTRA_PACKAGE_NAME="android.content.pm.extra.PACKAGE_NAME";
+ /**
+  * The pending intent only opens the system installer. Consuming it cannot grant
+  * permission to install. Approval belongs to the host, outside the requesting app.
+  */
+ private static final String CONFIRM_INSTALL="shiraz.intent.action.CONFIRM_PACKAGE_INSTALL";
+ private static final String CONFIRM_ID="shiraz.extra.INSTALL_REQUEST";
+ private static final Map<String,Session> pending=new HashMap<>();
+ public static boolean shirazLaunchConfirmation(Intent intent,String caller){
+  if(intent==null||!CONFIRM_INSTALL.equals(intent.getAction()))return false;
+  String key=intent.getStringExtra(CONFIRM_ID);
+  Session session;
+  synchronized(pending){
+   session=pending.get(key);
+   if(session==null||!session.owner().equals(caller))return true;
+   pending.remove(key);
+  }
+  session.resumeInstall();
+  return true;
+ }
  private final Context context;private int next=1;private final Map<Integer,Session> sessions=new LinkedHashMap<>();
  public PackageInstaller(Context context){this.context=context;}
  public synchronized int createSession(SessionParams params) throws IOException {
@@ -31,21 +50,44 @@ public final class PackageInstaller {
  private synchronized void finished(final int id,final boolean success){if(sessions.remove(id)!=null)dispatch(new Event(){public void deliver(SessionCallback callback){callback.onFinished(id,success);}});}
  public static class SessionParams {
   public static final int MODE_FULL_INSTALL=1,MODE_INHERIT_EXISTING=2;
+  public static final int USER_ACTION_UNSPECIFIED=0,USER_ACTION_REQUIRED=1,USER_ACTION_NOT_REQUIRED=2;
+  private int requireUserAction=USER_ACTION_UNSPECIFIED,packageSource=PACKAGE_SOURCE_UNSPECIFIED;
   final int mode;int installReason;String packageName;CharSequence label;android.graphics.Bitmap icon;long size=-1;
   public SessionParams(int mode){this.mode=mode;}
   public void setInstallReason(int value){if(value<0||value>4)throw new IllegalArgumentException("Install reason");installReason=value;}
   public void setAppPackageName(String value){packageName=value;}public void setSize(long value){if(value<0||value>1024L*1024*1024)throw new IllegalArgumentException("APK size limit");size=value;}
   public void setInstallLocation(int value){if(value<0||value>2)throw new IllegalArgumentException("Install location");}
+  public void setRequireUserAction(int value){
+   if(value<USER_ACTION_UNSPECIFIED||value>USER_ACTION_NOT_REQUIRED)throw new IllegalArgumentException("Invalid user action");
+   requireUserAction=value;
+  }
+  public void setPackageSource(int value){
+   if(value<PACKAGE_SOURCE_UNSPECIFIED||value>PACKAGE_SOURCE_DOWNLOADED_FILE)throw new IllegalArgumentException("Invalid package source");
+   packageSource=value;
+  }
   public void setAppLabel(CharSequence label){this.label=label;}public void setAppIcon(android.graphics.Bitmap icon){this.icon=icon;}
  }
  public static class SessionInfo {private final int id;private final String pkg;private final float progress;private final boolean active;
-  SessionInfo(int id,String pkg,float progress,boolean active){this.id=id;this.pkg=pkg;this.progress=progress;this.active=active;}
+  private final int requireUserAction,packageSource;
+  SessionInfo(int id,SessionParams params,float progress,boolean active){
+   this.id=id;this.pkg=params.packageName;this.progress=progress;this.active=active;
+   this.requireUserAction=params.requireUserAction;this.packageSource=params.packageSource;
+  }
+  public int getRequireUserAction(){return requireUserAction;}
+  public int getPackageSource(){return packageSource;}
   public int getSessionId(){return id;}public String getAppPackageName(){return pkg;}public float getProgress(){return progress;}public boolean isActive(){return active;}public boolean isSealed(){return active;}
  }
  public final class Session implements Closeable {
   private final int id;private final SessionParams params;private final File dir;private File apk;private SessionOutput output;private volatile boolean committed,abandoned;private volatile float progress;
-  Session(int id,SessionParams params)throws IOException {this.id=id;this.params=new SessionParams(params.mode);this.params.packageName=params.packageName;this.params.size=params.size;this.params.label=params.label;this.params.icon=params.icon;this.params.installReason=params.installReason;dir=java.nio.file.Files.createTempDirectory(context.getCacheDir().toPath(),"install-").toFile();}
-  synchronized SessionInfo info(){return new SessionInfo(id,params.packageName,progress,committed);}
+  Session(int id,SessionParams params)throws IOException {
+   this.id=id;this.params=new SessionParams(params.mode);this.params.packageName=params.packageName;
+   this.params.size=params.size;this.params.label=params.label;this.params.icon=params.icon;
+   this.params.installReason=params.installReason;this.params.requireUserAction=params.requireUserAction;
+   this.params.packageSource=params.packageSource;
+   dir=java.nio.file.Files.createTempDirectory(context.getCacheDir().toPath(),"install-").toFile();
+  }
+  synchronized SessionInfo info(){return new SessionInfo(id,params,progress,committed);}
+  public int getSessionId(){return id;}
   public synchronized OutputStream openWrite(String name,long offset,long length)throws IOException {
    if(committed||abandoned||offset!=0||apk!=null)throw new IOException("Only one base APK per session is supported");
    if(name==null||name.isEmpty()||name.contains("/")||length>1024L*1024*1024)throw new IOException("Invalid APK stream");
@@ -58,14 +100,70 @@ public final class PackageInstaller {
    dispatch(new Event(){public void deliver(SessionCallback callback){callback.onProgressChanged(id,updated);}});}
   }
   public void addProgress(float value){setStagingProgress(progress+value);}
+  private IntentSender receiver;
+  private String request;
+  private Handler timeouts;
+  private final Runnable expire=new Runnable(){public void run(){cancelPending("Installation request expired");}};
+  String owner(){return context.getPackageName();}
   public void commit(final IntentSender target){
-   synchronized(this){if(committed||abandoned||apk==null||output==null||!output.closed)throw new IllegalStateException("Invalid installation session");if(target==null)throw new NullPointerException("status receiver");committed=true;}
-   new Thread(new Runnable(){public void run(){int status=STATUS_SUCCESS;String message="Installed";String pkg=params.packageName;
-    try{pkg=shiraz.runtime.HostAppInstaller.install(context,apk,params.packageName);progress=1;}
-    catch(Exception failure){status=STATUS_FAILURE;message=failure.getMessage();System.err.println("SHIRAZ_INSTALL_FAILED "+failure);}
-    Intent result=new Intent().putExtra(EXTRA_STATUS,status).putExtra(EXTRA_STATUS_MESSAGE,message).putExtra(EXTRA_SESSION_ID,id).putExtra(EXTRA_PACKAGE_NAME,pkg);
-    try{target.sendIntent(context,0,result,null,null);}catch(IntentSender.SendIntentException e){System.err.println("SHIRAZ_INSTALL_RESULT_FAILED "+e);}
-    finally{try{finished(id,status==STATUS_SUCCESS);}finally{cleanup();}}
+   synchronized(this){
+    if(committed||abandoned||apk==null||output==null||!output.closed)throw new IllegalStateException("Invalid installation session");
+    if(target==null)throw new NullPointerException("status receiver");
+    committed=true;
+    receiver=target;
+   }
+   // The Android user-action flag is a request. Unprivileged sources always
+   // require confirmation, including those asking for unattended updates.
+   if(shiraz.runtime.HostAppInstaller.usesSystemInstaller()){
+    request=UUID.randomUUID().toString();
+    timeouts=new Handler(Looper.getMainLooper());
+    synchronized(pending){
+     if(pending.size()<16)pending.put(request,this);
+     else{complete(STATUS_FAILURE_BLOCKED,"Too many pending installations",params.packageName);return;}
+    }
+    Intent confirmation=new Intent(CONFIRM_INSTALL).setPackage(owner()).putExtra(CONFIRM_ID,request);
+    Intent awaiting=result(STATUS_PENDING_USER_ACTION,"Confirm installation",params.packageName)
+      .putExtra(Intent.EXTRA_INTENT,(Parcelable)confirmation);
+    if(!timeouts.postDelayed(expire,5*60*1000L)||!send(awaiting))cancelPending("Installation confirmation unavailable");
+   }else resumeInstall();
+  }
+  private boolean cancelPending(String reason){
+   synchronized(pending){
+    if(request==null||pending.remove(request)!=this)return false;
+   }
+   timeouts.removeCallbacks(expire);
+   complete(STATUS_FAILURE_ABORTED,reason,params.packageName);
+   return true;
+  }
+  private Intent result(int status,String message,String pkg){
+   return new Intent().putExtra(EXTRA_STATUS,status).putExtra(EXTRA_STATUS_MESSAGE,message)
+     .putExtra(EXTRA_SESSION_ID,id).putExtra(EXTRA_PACKAGE_NAME,pkg);
+  }
+  private boolean send(Intent intent){
+   try{receiver.sendIntent(context,0,intent,null,null);return true;}
+   catch(IntentSender.SendIntentException|RuntimeException failure){
+    System.err.println("SHIRAZ_INSTALL_RESULT_FAILED "+failure.getClass().getSimpleName());return false;
+   }
+  }
+  private void complete(int status,String message,String pkg){
+   if(status==STATUS_SUCCESS)progress=1;
+   try{finished(id,status==STATUS_SUCCESS);send(result(status,message,pkg));}
+   finally{cleanup();}
+  }
+  private void resumeInstall(){
+   if(timeouts!=null)timeouts.removeCallbacks(expire);
+   new Thread(new Runnable(){public void run(){
+    int status=STATUS_SUCCESS;
+    String message="Installed",pkg=params.packageName;
+    try{pkg=shiraz.runtime.HostAppInstaller.install(context,apk,params.packageName);}
+    catch(shiraz.runtime.HostAppInstaller.InstallException failure){
+     status=failure.status;message=failure.getMessage();
+    }
+    catch(Exception failure){
+     status=STATUS_FAILURE;message="Installation failed";
+     System.err.println("SHIRAZ_INSTALL_FAILED "+failure.getClass().getSimpleName());
+    }
+    complete(status,message,pkg);
    }},"Shiraz-install-"+id).start();
   }
   private final class SessionOutput extends OutputStream {
@@ -84,7 +182,7 @@ public final class PackageInstaller {
    }
   }
   private void cleanup(){if(output!=null)try{output.close();}catch(IOException ignored){}if(apk!=null)apk.delete();dir.delete();}
-  public void abandon(){synchronized(this){if(committed)throw new IllegalStateException("Installation already committed");abandoned=true;cleanup();}finished(id,false);}
+  public void abandon(){if(cancelPending("Installation cancelled"))return;synchronized(this){if(committed)throw new IllegalStateException("Installation already committed");abandoned=true;cleanup();}finished(id,false);}
   public void close(){}
  }
  public static final int PACKAGE_SOURCE_UNSPECIFIED=0,PACKAGE_SOURCE_OTHER=1,PACKAGE_SOURCE_STORE=2,PACKAGE_SOURCE_LOCAL_FILE=3,PACKAGE_SOURCE_DOWNLOADED_FILE=4;

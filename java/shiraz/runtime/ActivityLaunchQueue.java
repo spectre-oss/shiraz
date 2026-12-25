@@ -22,6 +22,7 @@ public final class ActivityLaunchQueue implements AutoCloseable {
     if(value instanceof String){String text=(String)value;int length=Math.min(text.length(),remaining);System.err.println("SHIRAZ_ACTIVITY_EXTRA "+key.substring(0,Math.min(key.length(),128))+"="+text.substring(0,length));remaining-=length;}
    }
   }
+  if(android.content.pm.PackageInstaller.shirazLaunchConfirmation(intent,resolver.packageName()))return;
   if(HostAppInstaller.open(intent,resolver.packageName()))return;
   if(ExternalLauncher.open(intent))return;
   if(HostContentPicker.handles(intent)){System.err.println("SHIRAZ_CONTENT_PICK_REQUIRES_FOR_RESULT");return;}

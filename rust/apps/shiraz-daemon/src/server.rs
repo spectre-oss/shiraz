@@ -315,6 +315,7 @@ impl ShirazDaemon {
             &cfg.env,
         );
         let mut runtime_env = cfg.env.clone();
+        let install_confirm = runtime_env.remove("SHIRAZ_INSTALL_CONFIRM");
         // Resolve config afresh for each launch. A daemon can outlive a change
         // to the host's preferences, and unrelated workers have no launch grant.
         shiraz_play_services::Policy::Off.apply(&mut runtime_env);
@@ -400,6 +401,9 @@ impl ShirazDaemon {
             }
         });
         session.set_warm_pool(Some(Arc::clone(&daemon.warm_pool)));
+        if let Some(helper) = install_confirm {
+            crate::install::register(&daemon, PathBuf::from(helper))?;
+        }
         Ok(daemon)
     }
 

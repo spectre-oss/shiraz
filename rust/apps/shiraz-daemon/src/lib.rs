@@ -2,6 +2,7 @@
 //! Persistent native SpectreOS/Wisp warm runtime daemon (`control.sock` + `status.json`).
 
 pub mod apps;
+mod install;
 pub mod optimizer;
 pub mod resources;
 pub mod server;

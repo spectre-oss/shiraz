@@ -153,6 +153,95 @@ fn broker_call(sock: &StdUnixStream, req: &Value) -> (Value, Vec<OwnedFd>) {
     read_packet_sync(sock, Some(Duration::from_secs(5)), 1).unwrap()
 }
 
+#[test]
+fn package_install_requires_declaration_and_a_separate_single_use_channel() {
+    let (dir, registry) = setup_registry();
+    let (uid, hash) = enroll_apk(
+        &registry,
+        dir.path(),
+        "org.example.store",
+        SIGNER_A,
+        r#"<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/><application/>"#,
+        &[],
+    );
+    let (_, plain_hash) = enroll_apk(
+        &registry,
+        dir.path(),
+        "org.example.plain",
+        SIGNER_A,
+        "<application/>",
+        &[],
+    );
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let broker = ServiceBroker::new(registry, rt.handle().clone());
+    let store = broker
+        .open_session("org.example.store", &hash, None, None)
+        .unwrap();
+    let plain = broker
+        .open_session("org.example.plain", &plain_hash, None, None)
+        .unwrap();
+    let request = json!({"op":"open_package_install","package":"org.example.target"});
+    let rejected = |s: &StdUnixStream, request: &Value| {
+        let (reply, fds) = broker_call(s, request);
+        assert_ne!(reply["ok"], true);
+        assert!(fds.is_empty());
+    };
+    rejected(&store, &request);
+    broker
+        .set_package_installer(move |caller, expected, mut file| {
+            assert_eq!(caller.package, "org.example.store");
+            assert_eq!(caller.uid, uid);
+            assert_eq!(caller.sha256, hash);
+            assert_eq!(expected, "org.example.target");
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, b"fixture");
+            json!({"status":3})
+        })
+        .unwrap();
+    assert!(
+        broker
+            .set_package_installer(|_, _, _| json!({"status":0}))
+            .is_err()
+    );
+    rejected(&plain, &request);
+    rejected(
+        &store,
+        &json!({"op":"open_package_install","package":"bad/name"}),
+    );
+    rejected(
+        &store,
+        &json!({"op":"open_package_install","package":"org.example.target","approved":true}),
+    );
+    let (reply, mut fds) = broker_call(&store, &request);
+    assert_eq!(reply["ok"], true);
+    assert_eq!(fds.len(), 1);
+    let client = StdUnixStream::from(fds.pop().unwrap());
+    rejected(&store, &request);
+    assert_eq!(
+        broker_call(&store, &json!({"op":"list_packages"})).0["ok"],
+        true
+    );
+    let path = dir.path().join("download");
+    fs::write(&path, b"fixture").unwrap();
+    let input = fs::File::open(path).unwrap();
+    write_packet_sync(&client, &json!({"op":"commit"}), &[input.as_fd()]).unwrap();
+    let (reply, files) = read_packet_sync(&client, Some(Duration::from_secs(5)), 0).unwrap();
+    assert!(files.is_empty());
+    assert_eq!(reply, json!({"status":3}));
+    assert!(read_packet_sync(&client, Some(Duration::from_secs(1)), 0).is_err());
+    let (_, mut fds) = broker_call(&store, &request);
+    let client = StdUnixStream::from(fds.pop().unwrap());
+    let (bad, _) = broker_call(&client, &json!({"op":"commit","path":"fixture"}));
+    assert_eq!(bad["status"], 4);
+    drop((store, plain));
+    rt.block_on(broker.close()).unwrap();
+}
+
 // The control acknowledgement opens a channel. It doesn't mean the worker
 // has accepted the ticket yet. Releasing the lease before its service reply
 // would revoke the pending ticket and race the restart under test.

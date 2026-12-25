@@ -245,6 +245,18 @@ pub fn install_app_with_verifier(
     let strict_abi = strict_abi_from_env(env);
     let enrolled =
         reg.enroll_with_strict_abi(&apk, verifier, EnrollOptions::default(), strict_abi)?;
+    publish_app(&reg, enrolled, aot_root, root, host, compile_aot, env)
+}
+
+pub(crate) fn publish_app(
+    reg: &PackageRegistry,
+    enrolled: shiraz_registry::EnrolledPackage,
+    aot_root: &Path,
+    root: &Path,
+    host: &Path,
+    compile_aot: bool,
+    env: &BTreeMap<String, String>,
+) -> Result<InstalledReceipt> {
     let enrolled_apk = reg.launch_apk_with_env(&enrolled.package, &enrolled.apk_sha256, env)?;
     let report = inspect_apk_path_with_env(&enrolled_apk, true, env)?;
     let manifest = &report.manifest;
