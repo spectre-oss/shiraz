@@ -32,8 +32,7 @@ pub fn run_with_raw_args(raw_args: &[OsString]) -> ExitCode {
                 return rc;
             }
             if effective_args.len() == 1 && effective_args[0] == "--version" {
-                let (root, _) = commands::resolve_shiraz_paths();
-                println!("Shiraz {}", commands::read_shiraz_version(&root));
+                println!("Shiraz {}", commands::BUILD_VERSION.trim());
                 return ExitCode::SUCCESS;
             }
             commands::run_cli(effective_args)

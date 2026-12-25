@@ -261,10 +261,19 @@ fn cli_version_help_and_error_exit_codes() {
     let apk = tmp.path().join("app.apk");
     build_apk(&apk, "org.cli.test", "CliTest");
 
-    let ver = Command::new(cli_bin()).arg("--version").output().unwrap();
+    // A runtime in another checkout must not override this binary's version.
+    std::fs::write(tmp.path().join("VERSION"), "0.0.0\n").unwrap();
+    let ver = Command::new(cli_bin())
+        .env("SHIRAZ_HOME", tmp.path())
+        .arg("--version")
+        .output()
+        .unwrap();
     assert_eq!(ver.status.code(), Some(0));
     let ver_out = String::from_utf8_lossy(&ver.stdout);
-    assert!(ver_out.starts_with("Shiraz "));
+    assert_eq!(
+        ver_out.trim(),
+        format!("Shiraz {}", include_str!("../../../../VERSION").trim())
+    );
 
     let bad_sub = Command::new(cli_bin())
         .arg("no-such-subcommand")

@@ -295,6 +295,11 @@ impl PrivateFiles {
                     && device.file_type()?.is_char_device()
                 {
                     rw.push(device.path().display().to_string());
+                    if let Some(controller) =
+                        platform_drm_controller(Path::new("/sys"), Path::new(&device.file_name()))
+                    {
+                        ro.push(controller.display().to_string());
+                    }
                 }
             }
         }
@@ -324,6 +329,26 @@ impl PrivateFiles {
         env.insert("TMPDIR".into(), work.join("tmp").display().to_string());
         Ok(())
     }
+}
+
+// On platform GPUs the links in /sys/dev/char and /sys/class/drm point
+// outside the PCI trees. Mesa needs the render node's parent uevent and
+// subsystem to select its driver. Keep unrelated platform devices private.
+fn platform_drm_controller(sys: &Path, name: &Path) -> Option<PathBuf> {
+    let node = sys.join("class/drm").join(name).canonicalize().ok()?;
+    let drm = node.parent()?;
+    let controller = drm.parent()?;
+    let platform = sys.join("devices/platform");
+    if node.file_name()? != name
+        || drm.file_name()? != "drm"
+        || !controller.starts_with(&platform)
+        || controller == platform
+        || node.join("device").canonicalize().ok()? != controller
+        || controller.join("subsystem").canonicalize().ok()? != sys.join("bus/platform")
+    {
+        return None;
+    }
+    Some(controller.to_owned())
 }
 
 // Give SDL one connected compositor client. The guest has neither a
@@ -602,6 +627,34 @@ pub(crate) fn check_work(root: &Path, work: &Path, digest: &str) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn only_the_matching_platform_drm_controller_is_exposed() {
+        let sys = tempfile::tempdir().unwrap();
+        let sys = sys.path().canonicalize().unwrap();
+        let class = sys.join("class/drm");
+        let bus = sys.join("bus/platform");
+        let controller = sys.join("devices/platform/soc/display");
+        let name = Path::new("renderD128");
+        let node = controller.join("drm").join(name);
+        for dir in [&class, &bus, &node] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        symlink(&node, class.join(name)).unwrap();
+        symlink(&bus, controller.join("subsystem")).unwrap();
+        // A missing or unrelated device link must not widen the mount.
+        assert_eq!(platform_drm_controller(&sys, name), None);
+        symlink("../..", node.join("device")).unwrap();
+        assert_eq!(
+            platform_drm_controller(&sys, name),
+            Some(controller.clone())
+        );
+        symlink(&node, class.join("renderD129")).unwrap();
+        assert_eq!(platform_drm_controller(&sys, Path::new("renderD129")), None);
+        fs::remove_file(controller.join("subsystem")).unwrap();
+        symlink(sys.join("class"), controller.join("subsystem")).unwrap();
+        assert_eq!(platform_drm_controller(&sys, name), None);
+    }
 
     #[test]
     fn a_replaced_live_frame_is_skipped_before_publication() {

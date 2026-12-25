@@ -2,7 +2,7 @@ SHELL := /bin/sh
 .DEFAULT_GOAL := all
 CXX ?= c++
 JAVA ?= java
-JAVA_HOME ?= $(shell dirname $$(dirname $$(readlink -f $$(command -v javac))))
+JAVA_HOME ?= $(shell javac_path=$$(command -v javac) && dirname "$$(dirname "$$(readlink -f "$$javac_path")")")
 JNI_CFLAGS = -I$(JAVA_HOME)/include -I$(JAVA_HOME)/include/linux
 CPPFLAGS += -Iinclude -Ibuild
 CXXFLAGS ?= -O2 -g
@@ -1604,6 +1604,13 @@ pointer-icon-smoke: framework
 	java -cp build/pointer-icon-smoke:build/framework/classes PointerIconSmoke
 check: pointer-icon-smoke
 
+.PHONY: media-metrics-service-smoke
+media-metrics-service-smoke: framework build/libshiraz-host.so
+	mkdir -p build/media-metrics-service-smoke/data
+	javac --release 8 -cp build/framework/classes -d build/media-metrics-service-smoke tests/java/MediaMetricsServiceSmoke.java
+	$(JAVA) -Djava.library.path=build -cp build/media-metrics-service-smoke:build/framework/classes:context/art_standalone/out/host/common/obj/JAVA_LIBRARIES/core-libart-hostdex_intermediates/classes.jar shiraz.runtime.MediaMetricsServiceSmoke build/media-metrics-service-smoke/data
+check: media-metrics-service-smoke
+
 build/test-color-cursor: tests/color_cursor.cpp native/presentation.cpp include/shiraz/presentation.hpp include/shiraz/gamepad.hpp $(SDL_LOCAL_LIBRARY)
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SDL_CFLAGS) tests/color_cursor.cpp native/presentation.cpp -o $@ $(SDL_LIBS)
@@ -1780,14 +1787,14 @@ check: numeric-input-smoke
 gles30-smoke: framework build/libshiraz-gles2.so build/libshiraz-gles1.so build/libEGL.so.1
 	mkdir -p build/gles30-smoke
 	javac --release 8 -cp build/framework/classes -d build/gles30-smoke tests/java/GLES30Smoke.java
-	$(JAVA) -Xcheck:jni -Djava.library.path=build -cp build/gles30-smoke:build/framework/classes GLES30Smoke
+	LD_LIBRARY_PATH="$(CURDIR)/build:$${LD_LIBRARY_PATH}" $(JAVA) -Xcheck:jni -Djava.library.path=build -cp build/gles30-smoke:build/framework/classes GLES30Smoke
 check: gles30-smoke
 
 .PHONY: gles-window-smoke
 gles-window-smoke: framework build/libshiraz-gles2.so build/libshiraz-gles1.so build/libEGL.so.1 build/libshiraz-bitmap.so
 	mkdir -p build/gles-window-smoke
 	javac --release 8 -cp build/framework/classes -d build/gles-window-smoke tests/java/GlesWindowFramebufferSmoke.java
-	LD_PRELOAD="libGLESv2.so.2$${LD_PRELOAD:+:$$LD_PRELOAD}" $(JAVA) -Xcheck:jni -Djava.library.path=build -cp build/gles-window-smoke:build/framework/classes GlesWindowFramebufferSmoke
+	LD_LIBRARY_PATH="$(CURDIR)/build:$${LD_LIBRARY_PATH}" LD_PRELOAD="libGLESv2.so.2$${LD_PRELOAD:+:$$LD_PRELOAD}" $(JAVA) -Xcheck:jni -Djava.library.path=build -cp build/gles-window-smoke:build/framework/classes GlesWindowFramebufferSmoke
 check: gles-window-smoke
 
 .PHONY: locale-defaults-smoke
@@ -2164,6 +2171,16 @@ rust-build:
 	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace
 rust-release:
 	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace --release
+
+# Use Cargo's separate build directory so cleanup never touches final outputs,
+# the developer's incremental cache, or another concurrent build.
+.PHONY: rust-build-clean rust-release-clean
+rust-build-clean rust-release-clean:
+	@set -eu; mkdir -p build; \
+	scratch=$$(mktemp -d "$$PWD/build/rust-cargo.XXXXXXXX"); \
+	trap 'rm -rf -- "$$scratch"' EXIT; \
+	trap 'exit 1' HUP INT TERM; \
+	CARGO_BUILD_BUILD_DIR="$$scratch" $(MAKE) $(@:-clean=)
 
 # Copyable Linux CLI. Keep the Cargo-only developer build independent of ART.
 RUST_STANDALONE_TARGET := $(HOST_ARCH)-unknown-linux-musl

@@ -12,6 +12,7 @@ import struct
 import subprocess
 import zipfile
 from art_smoke import environment, HOST, JARS
+from build_apk_fixture import fixture_resource_jar
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,7 +63,7 @@ def run(work, args):
             '--manifest',
             str(manifest),
             '-I',
-            str(tools / 'android.jar'),
+            str(fixture_resource_jar()),
             '--split',
             str(split) + ':fr',
             '-0',

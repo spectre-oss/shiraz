@@ -46,6 +46,40 @@ make runtime-art
 make build
 ```
 
+On x86-64 or ARM64 Linux, build the Rust workspace with the locked Nix inputs.
+Nix removes the temporary build tree and retains the executables and libraries
+under `build/rust`. Running an APK also requires the ART, Java framework and
+native runtime files described above.
+
+```sh
+mkdir -p build
+nix --extra-experimental-features 'nix-command flakes' build .#rust \
+  --no-update-lock-file --out-link build/rust
+build/rust/bin/shiraz-cli --version
+```
+
+For iterative development, use the `rust` shell with the native compiler and
+linker. The separate `nix develop .#native` shell supplies the C++ and Java
+build tools. On ARM64 Linux it sets `SHIRAZ_AAPT2` to a native resource
+compiler built from pinned Debian packages.
+
+```sh
+nix --extra-experimental-features 'nix-command flakes' develop .#rust \
+  --no-update-lock-file --command make rust-build CARGO='cargo --locked'
+```
+
+For an optimized build on a space-constrained device, run the following command.
+Cargo keeps the binaries and libraries in `rust/target/release/`. Make removes
+the temporary compilation directory on success or failure. Each such build
+recompiles dependencies. Use `rust-build-clean` for the same behavior in debug
+mode or `rust-release` to keep the release build cache for development.
+
+```sh
+nix --extra-experimental-features 'nix-command flakes' develop .#rust \
+  --no-update-lock-file --command make rust-release-clean CARGO='cargo --locked'
+rust/target/release/shiraz-cli --version
+```
+
 The reference Ubuntu workflow selects the system JDK 17 for JNI builds; follow
 its environment settings when reproducing that build. `make deps` prepares SDL,
 not every dependency. Initial ART preparation downloads and builds substantial

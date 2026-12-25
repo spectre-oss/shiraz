@@ -39,6 +39,7 @@ public final class ActivityRunner {
         private ActivityManager activities;
         private android.media.AudioManager audio;
         private android.media.MediaRouter mediaRouter;
+        private android.media.metrics.MediaMetricsManager mediaMetrics;
         private HostWindowManager windows;
         private HostSensorManager sensors;
         private android.hardware.display.DisplayManager displays;
@@ -133,6 +134,10 @@ public final class ActivityRunner {
             if(VIBRATOR_SERVICE.equals(service))return new android.os.Vibrator();
             if("uimode".equals(service))return new android.app.UiModeManager(this);
             if(MEDIA_ROUTER_SERVICE.equals(service)){if(mediaRouter==null)mediaRouter=android.media.MediaRouter.shirazForHost(this);return mediaRouter;}
+            if (MEDIA_METRICS_SERVICE.equals(service)) {
+                if (mediaMetrics == null) mediaMetrics = new android.media.metrics.MediaMetricsManager();
+                return mediaMetrics;
+            }
             if(AUDIO_SERVICE.equals(service)){if(audio==null)audio=android.media.AudioManager.shirazForProcess();return audio;}
             if(BATTERY_SERVICE.equals(service)){if(battery==null)battery=android.os.BatteryManager.shirazForContext(this);return battery;}
             if(POWER_SERVICE.equals(service)){if(power==null)power=android.os.PowerManager.shirazForContext(this);return power;}

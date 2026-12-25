@@ -65,7 +65,7 @@ pub enum CliError {
 
 pub type CliResult<T> = std::result::Result<T, CliError>;
 
-const FALLBACK_VERSION: &str = include_str!("../../../../../VERSION");
+pub(crate) const BUILD_VERSION: &str = include_str!("../../../../../VERSION");
 
 pub fn resolve_shiraz_paths() -> (PathBuf, PathBuf) {
     let cwd = std::env::current_dir().ok();
@@ -131,7 +131,7 @@ pub fn read_shiraz_version(root: &Path) -> String {
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| FALLBACK_VERSION.trim().to_owned())
+        .unwrap_or_else(|| BUILD_VERSION.trim().to_owned())
 }
 
 pub fn current_env_map() -> BTreeMap<String, String> {

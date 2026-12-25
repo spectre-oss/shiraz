@@ -12,6 +12,7 @@ public abstract class Context {
     public static final String VIBRATOR_SERVICE="vibrator";
     public static final String UI_MODE_SERVICE="uimode";
     public static final String AUDIO_SERVICE="audio",MEDIA_ROUTER_SERVICE="media_router";
+    public static final String MEDIA_METRICS_SERVICE = "media_metrics";
     public static final String STORAGE_SERVICE="storage";
     public static final String STORAGE_STATS_SERVICE="storagestats";
     private shiraz.runtime.HostSyncAdapters syncAdapters;
@@ -94,6 +95,7 @@ public abstract class Context {
         if (serviceClass == android.app.UiModeManager.class) return UI_MODE_SERVICE;
         if (serviceClass == android.media.AudioManager.class) return AUDIO_SERVICE;
         if (serviceClass == android.media.MediaRouter.class) return MEDIA_ROUTER_SERVICE;
+        if (serviceClass == android.media.metrics.MediaMetricsManager.class) return MEDIA_METRICS_SERVICE;
         if (serviceClass == android.view.textservice.TextServicesManager.class) return "textservices";
         if (serviceClass == null) throw new NullPointerException("serviceClass");
         if (serviceClass == android.view.inputmethod.InputMethodManager.class) return INPUT_METHOD_SERVICE;

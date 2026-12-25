@@ -108,6 +108,14 @@ class Launched(Exception):
 
 class LaunchCommandTests(unittest.TestCase):
     def setUp(self):
+        # These fixtures model Darwin and a generic Linux host, regardless of
+        # whether the test runner itself has NixOS's stub dynamic linker.
+        self.enterContext(patch('shiraz.nix_env._is_nixos_stub_ld', return_value=False))
+        # A previous CLI entry point may already have populated os.environ.
+        # Explicit loader overrides in each test are applied after this reset.
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop('SHIRAZ_RUNTIME_LOADER', None)
+        os.environ.pop('SHIRAZ_PREPEND_LIBRARY_PATH', None)
         self.report = {
             'manifest': {
                 'package': 'sample.app',
