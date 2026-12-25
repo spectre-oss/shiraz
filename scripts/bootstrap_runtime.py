@@ -5,12 +5,14 @@
 import argparse
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import platform
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -564,6 +566,12 @@ PATCHES_DARWIN = {
 }
 BSD_VERSION = '0.12.2'
 BSD_SHA256 = 'b88cc9163d0c652aaf39a99991d974ddba1c3a9711db8f1b5838af2a14731014'
+BSD_SIZE = 446032
+BSD_URLS = (
+    f'https://libbsd.freedesktop.org/releases/libbsd-{BSD_VERSION}.tar.xz',
+    f'https://deb.debian.org/debian/pool/main/libb/libbsd/libbsd_{BSD_VERSION}.orig.tar.xz',
+    f'https://sources.buildroot.net/libbsd/libbsd-{BSD_VERSION}.tar.xz',
+)
 
 
 def run(argv, cwd=ROOT, env=None):
@@ -771,16 +779,36 @@ def sources():
                 raise SystemExit(f'{name}: patched source differs from recorded checksum: {file}')
 
 
+def fetch_bsd(archive):
+    """Keep the original checksum across mirrors and never cache a partial download."""
+    if archive.exists():
+        if (
+            archive.stat().st_size != BSD_SIZE
+            or hashlib.sha256(archive.read_bytes()).hexdigest() != BSD_SHA256
+        ):
+            raise SystemExit('libbsd source checksum mismatch')
+        return
+    for url in BSD_URLS:
+        try:
+            with urllib.request.urlopen(url, timeout=20) as response:
+                data = response.read(BSD_SIZE + 1)
+        except (OSError, http.client.HTTPException):
+            continue
+        if len(data) != BSD_SIZE or hashlib.sha256(data).hexdigest() != BSD_SHA256:
+            raise SystemExit('libbsd source checksum mismatch')
+        with tempfile.TemporaryDirectory(dir=archive.parent) as temp:
+            partial = Path(temp) / archive.name
+            partial.write_bytes(data)
+            partial.replace(archive)
+        return
+    raise SystemExit('libbsd source unavailable from all mirrors')
+
+
 def build_bsd(env):
     deps = ROOT / '.deps'
     deps.mkdir(exist_ok=True)
     archive = deps / f'libbsd-{BSD_VERSION}.tar.xz'
-    if not archive.exists():
-        urllib.request.urlretrieve(
-            f'https://libbsd.freedesktop.org/releases/libbsd-{BSD_VERSION}.tar.xz', archive
-        )
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != BSD_SHA256:
-        raise SystemExit('libbsd source checksum mismatch')
+    fetch_bsd(archive)
     source = deps / f'libbsd-{BSD_VERSION}'
     if not source.exists():
         with tarfile.open(archive) as tar:

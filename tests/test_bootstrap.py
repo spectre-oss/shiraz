@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import hashlib
 import importlib.util
+import io
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,6 +13,45 @@ spec = importlib.util.spec_from_file_location(
 )
 bootstrap = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bootstrap)
+
+
+class LibbsdSourceTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.archive = Path(temp.name) / 'source.tar.xz'
+        self.data = b'pinned source fixture'
+        self.enterContext(patch.object(bootstrap, 'BSD_SIZE', len(self.data)))
+        self.enterContext(
+            patch.object(bootstrap, 'BSD_SHA256', hashlib.sha256(self.data).hexdigest())
+        )
+        self.open = self.enterContext(patch.object(bootstrap.urllib.request, 'urlopen'))
+
+    def test_timeout_uses_the_same_pinned_content_then_cache(self):
+        self.open.side_effect = [TimeoutError(), io.BytesIO(self.data)]
+        bootstrap.fetch_bsd(self.archive)
+        bootstrap.fetch_bsd(self.archive)
+        self.assertEqual(self.archive.read_bytes(), self.data)
+        self.assertEqual(self.open.call_count, 2)
+        self.assertNotEqual(self.open.call_args_list[0].args, self.open.call_args_list[1].args)
+        self.assertTrue(all(call.kwargs['timeout'] > 0 for call in self.open.call_args_list))
+
+    def test_failed_or_invalid_download_leaves_no_archive(self):
+        self.open.side_effect = TimeoutError()
+        with self.assertRaisesRegex(SystemExit, 'unavailable'):
+            bootstrap.fetch_bsd(self.archive)
+        self.open.side_effect = None
+        for data in (b'', self.data + b'extra', self.data.upper()):
+            self.open.return_value = io.BytesIO(data)
+            with self.assertRaisesRegex(SystemExit, 'checksum mismatch'):
+                bootstrap.fetch_bsd(self.archive)
+            self.assertEqual(list(self.archive.parent.iterdir()), [])
+
+    def test_bad_cache_is_rejected_offline(self):
+        self.archive.write_bytes(self.data.upper())
+        with self.assertRaisesRegex(SystemExit, 'checksum mismatch'):
+            bootstrap.fetch_bsd(self.archive)
+        self.open.assert_not_called()
 
 
 class DependencyPatchTests(unittest.TestCase):
