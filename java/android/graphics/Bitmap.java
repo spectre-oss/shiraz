@@ -61,7 +61,10 @@ public final class Bitmap implements android.os.Parcelable {
     private static final java.util.concurrent.atomic.AtomicInteger NEXT_GENERATION=new java.util.concurrent.atomic.AtomicInteger(1);
     private volatile int generationId=nextGeneration();
     private static int nextGeneration(){int value;do{value=NEXT_GENERATION.getAndIncrement();}while(value==0);return value;}
-    private void changed(){filteredSource=null;generationId=nextGeneration();}
+    // Never own a recorded image through its source. Its display lists own
+    // it and may still need the old pixels after this bitmap is modified.
+    volatile java.lang.ref.WeakReference<RecordingCanvas.Snapshot> recorded;
+    private void changed(){filteredSource=null;recorded=null;generationId=nextGeneration();}
     public int getGenerationId(){requireLive();return generationId;}
     int width, height;
     int[] pixels;
@@ -403,7 +406,7 @@ public final class Bitmap implements android.os.Parcelable {
     public int getHeight() { return height; }
     public Config getConfig() { return config; }
     public boolean isRecycled() { return pixels == null; }
-    public void recycle() { filteredSource=null;if(gpu!=0)releaseGpu();gpu=0;gpuDirty=false;pixels = null; }
+    public void recycle() { filteredSource=null;recorded=null;if(gpu!=0)releaseGpu();gpu=0;gpuDirty=false;pixels = null; }
     public int getByteCount() { return width * height * bytesPerPixel(config); }
     public int getRowBytes(){return width*bytesPerPixel(config);}
     public void copyPixelsToBuffer(java.nio.Buffer buffer) {
@@ -452,6 +455,10 @@ public final class Bitmap implements android.os.Parcelable {
             throw new IllegalArgumentException("Bitmap copy bounds");
         if (w == 0 || h == 0) return;
         if ((long) offset + (long) (h - 1) * stride + w > target.length) throw new ArrayIndexOutOfBoundsException("Target too small");
+        if (config==Config.ARGB_8888 && w==width && stride==w) {
+            System.arraycopy(pixels,y*width,target,offset,w*h);
+            return;
+        }
         for (int row = 0; row < h; ++row){System.arraycopy(pixels, (y + row) * width + x, target, offset + row * stride, w);if(config==Config.ALPHA_8||config==Config.RGB_565)for(int col=0;col<w;col++)target[offset+row*stride+col]=logicalColor(target[offset+row*stride+col]);}
     }
 }

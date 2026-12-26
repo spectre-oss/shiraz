@@ -267,28 +267,69 @@ public final class RecordingCanvas extends Canvas {
         }
     }
 
+    // A replacement display list is built before the previous one is
+    // discarded. Share their immutable copy (and uploaded texture) when
+    // recording the same source generation, rectangle and mask color.
+    static final class Snapshot {
+        final Bitmap pixels;
+        private final int generation, left, top, tint;
+        private final long thread=Thread.currentThread().getId();
+        private int references=1;
+
+        private Snapshot(Bitmap source, Rect region, int tint) {
+            generation=source.getGenerationId();
+            left=region.left;
+            top=region.top;
+            this.tint=tint;
+            int w=region.width(), h=region.height();
+            shiraz.runtime.AnimationProfile profile=shiraz.runtime.AnimationProfile.graphics();
+            long start=profile==null ? 0 : System.nanoTime();
+            pixels=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+            source.getPixels(pixels.pixels,0,w,left,top,w,h);
+            if (tint!=0) {
+                for (int i=0;i<pixels.pixels.length;++i) pixels.pixels[i]|=tint;
+            }
+            if (profile!=null) profile.copy(w,h,System.nanoTime()-start);
+        }
+
+        static Snapshot acquire(Bitmap source, Rect region, Paint paint) {
+            int tint=source.getConfig()==Bitmap.Config.ALPHA_8 && paint!=null
+                ? paint.getColor() & 0x00ffffff : 0;
+            java.lang.ref.WeakReference<Snapshot> ref=source.recorded;
+            Snapshot known=ref==null ? null : ref.get();
+            if (known!=null && known.retain(source,region,tint)) return known;
+            Snapshot next=new Snapshot(source,region,tint);
+            source.recorded=new java.lang.ref.WeakReference<>(next);
+            return next;
+        }
+
+        private synchronized boolean retain(Bitmap source, Rect region, int rgb) {
+            if (references<=0 || thread!=Thread.currentThread().getId()
+                    || generation!=source.getGenerationId() || tint!=rgb
+                    || region.left!=left || region.top!=top
+                    || region.width()!=pixels.width || region.height()!=pixels.height) return false;
+            references++;
+            return true;
+        }
+
+        synchronized void release() {
+            if (--references==0) pixels.recycle();
+        }
+    }
+
     private static final class Image extends Draw {
         final Paint paint;
-        final Bitmap pixels;
+        final Snapshot snapshot;
         final RectF destination;
         Image(RecordingCanvas recorder, Bitmap source, Rect region, RectF destination, Paint paint) {
             super(recorder);
-            int w = region.width(), h = region.height();
-            shiraz.runtime.AnimationProfile profile = shiraz.runtime.AnimationProfile.graphics();
-            long start = profile == null ? 0 : System.nanoTime();
-            pixels = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            source.getPixels(pixels.pixels, 0, w, region.left, region.top, w, h);
-            if (source.getConfig() == Bitmap.Config.ALPHA_8 && paint != null) {
-                int rgb = paint.getColor() & 0x00ffffff;
-                for (int i = 0; i < pixels.pixels.length; ++i) pixels.pixels[i] |= rgb;
-            }
-            if (profile != null) profile.copy(w, h, System.nanoTime() - start);
             this.destination = new RectF(destination);
             this.paint = paint == null ? null : new Paint(paint);
+            snapshot=Snapshot.acquire(source,region,this.paint);
         }
-        @Override long bytes() { return super.bytes() + 4L * pixels.width * pixels.height; }
-        @Override void release() { pixels.recycle(); }
-        @Override void paint(Canvas target) { target.drawBitmap(pixels, null, destination, paint); }
+        @Override long bytes() { return super.bytes() + 4L * snapshot.pixels.width * snapshot.pixels.height; }
+        @Override void release() { snapshot.release(); }
+        @Override void paint(Canvas target) { target.drawBitmap(snapshot.pixels, null, destination, paint); }
     }
 
     private void record(Step step) {

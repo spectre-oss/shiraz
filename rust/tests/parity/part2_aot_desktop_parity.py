@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import plistlib
-import shutil
 import struct
 import subprocess
 import sys
@@ -23,13 +22,14 @@ SRC_DIR = REPO_ROOT / "src"
 PY_TESTS_DIR = REPO_ROOT / "tests"
 E2E_DIR = RUST_ROOT / "tests"
 
+# Resolve the in-tree reference modules before importing them.
 for p in (str(SRC_DIR), str(PY_TESTS_DIR), str(RUST_ROOT)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from shiraz import aot_cache, darwin_app, desktop_install, spectre_daemon
-from shiraz.runtime import BUNDLED_FONTS, JARS
-from tests.e2e import fixtures
+from shiraz import aot_cache, darwin_app, desktop_install, spectre_daemon  # noqa: E402
+from shiraz.runtime import BUNDLED_FONTS, JARS  # noqa: E402
+from tests.e2e import fixtures  # noqa: E402
 
 
 class _ParityClient:
@@ -87,7 +87,9 @@ class _ParityClient:
             self.proc = None
 
     def call(self, tc: unittest.TestCase, payload: dict) -> dict:
-        assert self.proc is not None and self.proc.stdin is not None and self.proc.stdout is not None
+        assert (
+            self.proc is not None and self.proc.stdin is not None and self.proc.stdout is not None
+        )
         self.proc.stdin.write(json.dumps(payload, allow_nan=False) + "\n")
         self.proc.stdin.flush()
         line = self.proc.stdout.readline()
@@ -116,7 +118,11 @@ class AotParityTests(unittest.TestCase):
             {"HOME": "/home/alice"},
             {"HOME": "/home/alice", "XDG_CACHE_HOME": "/tmp/xc"},
             {"HOME": "/home/alice", "XDG_CACHE_HOME": "rel/cache"},
-            {"HOME": "/home/alice", "SHIRAZ_HOST_XDG_CACHE_HOME": "/srv/hc", "XDG_CACHE_HOME": "/tmp/xc"},
+            {
+                "HOME": "/home/alice",
+                "SHIRAZ_HOST_XDG_CACHE_HOME": "/srv/hc",
+                "XDG_CACHE_HOME": "/tmp/xc",
+            },
         ):
             rs = self.call({"op": "aot_cache_root", "env": env})
             self.assertTrue(rs["ok"], rs)
@@ -210,7 +216,9 @@ class AotParityTests(unittest.TestCase):
                     }
                 )
                 self.assertTrue(rs_flags["ok"], rs_flags)
-                self.assertEqual(rs_flags["common"], aot_cache._common_dex2oat_flags(host, test_isa))
+                self.assertEqual(
+                    rs_flags["common"], aot_cache._common_dex2oat_flags(host, test_isa)
+                )
                 with mock.patch.dict(os.environ, loader_env, clear=True):
                     py_env = aot_cache._dex2oat_env(
                         work,
@@ -303,16 +311,16 @@ class AotParityTests(unittest.TestCase):
                     "cache": str(cache),
                     "root": str(root),
                     "host": str(host),
-                    "gl_driver_dir": "/nonexistent-gl-dir",
+                    # Both collectors canonicalize the GL driver paths. On
+                    # NixOS these resolve into the store before the byte cap.
+                    "gl_driver_dir": "/run/opengl-driver/lib",
                     "max_bytes": 500_000,
                     "software_gl": False,
                     "isa": aot_cache.art_isa(),
                 }
             )
             self.assertTrue(rs_warm["ok"], rs_warm)
-            # Filter out /run/opengl-driver/lib entries from Python if present on NixOS host
-            py_warm_filtered = [p for p in py_warm if not p.startswith("/run/opengl-driver/")]
-            self.assertEqual(rs_warm["files"], py_warm_filtered)
+            self.assertEqual(rs_warm["files"], py_warm)
 
             # MemoryWarmer parity
             blob1 = ws.root / "b1.bin"
@@ -324,9 +332,7 @@ class AotParityTests(unittest.TestCase):
             py_files, py_mb = py_warmer.warm_files, py_warmer.warm_ram_mb
             py_warmer.release()
 
-            rs_warmer = self.call(
-                {"op": "memory_warmer", "paths": [str(blob1), str(blob2)]}
-            )
+            rs_warmer = self.call({"op": "memory_warmer", "paths": [str(blob1), str(blob2)]})
             self.assertTrue(rs_warmer["ok"], rs_warmer)
             self.assertEqual((rs_warmer["count"], rs_warmer["total_bytes"]), (py_cnt, py_bytes))
             self.assertEqual((rs_warmer["warm_files"], rs_warmer["warm_ram_mb"]), (py_files, py_mb))
@@ -350,7 +356,13 @@ class DesktopParityTests(unittest.TestCase):
     def test_helpers_and_fallback_png_exact_parity(self) -> None:
         cases = [
             ("com.b44t.messenger", "Delta Chat", "/a b/$X%f", "a\\b\nc\td", "100%"),
-            ("net.osmand.plus", "  OsmAnd~\x07: Maps?  ", "arg\"`\\", "line1\nline2", "C:\\Py\\py.exe"),
+            (
+                "net.osmand.plus",
+                "  OsmAnd~\x07: Maps?  ",
+                "arg\"`\\",
+                "line1\nline2",
+                "C:\\Py\\py.exe",
+            ),
             ("org.vlc.player", "VLC Media Player", "plain", "  ok\0 ", "plain"),
         ]
         for pkg, label, exec_arg, esc_val, cmd_arg in cases:
@@ -379,9 +391,7 @@ class DesktopParityTests(unittest.TestCase):
             self.assertEqual(
                 rs["escape_desktop_value"], spectre_daemon._escape_desktop_value(esc_val)
             )
-            self.assertEqual(
-                rs["categories"], spectre_daemon._categories_for_package(pkg, label)
-            )
+            self.assertEqual(rs["categories"], spectre_daemon._categories_for_package(pkg, label))
             self.assertEqual(rs["cmd_escape"], desktop_install._cmd_escape(cmd_arg))
 
         # Pixel-for-pixel uncompressed RGBA scanline + chunk parity
@@ -538,8 +548,18 @@ class DesktopParityTests(unittest.TestCase):
             py_data = root / "py/data"
             rs_cfg = root / "rs/config"
             rs_data = root / "rs/data"
-            py_env = {"HOME": str(root), "XDG_CONFIG_HOME": str(py_cfg), "XDG_DATA_HOME": str(py_data), "PATH": str(fake_bin)}
-            rs_env = {"HOME": str(root), "XDG_CONFIG_HOME": str(rs_cfg), "XDG_DATA_HOME": str(rs_data), "PATH": str(fake_bin)}
+            py_env = {
+                "HOME": str(root),
+                "XDG_CONFIG_HOME": str(py_cfg),
+                "XDG_DATA_HOME": str(py_data),
+                "PATH": str(fake_bin),
+            }
+            rs_env = {
+                "HOME": str(root),
+                "XDG_CONFIG_HOME": str(rs_cfg),
+                "XDG_DATA_HOME": str(rs_data),
+                "PATH": str(fake_bin),
+            }
 
             # Seed identical existing mimeapps.list
             for cfg in (py_cfg, rs_cfg):
@@ -551,7 +571,11 @@ class DesktopParityTests(unittest.TestCase):
 
             with mock.patch.dict(os.environ, {"PATH": str(fake_bin)}, clear=False):
                 py_desk = spectre_daemon.write_desktop_entry(
-                    "net.osmand.plus", "OsmAnd~", version_name="5.4.1", aot_compiled=True, env=py_env
+                    "net.osmand.plus",
+                    "OsmAnd~",
+                    version_name="5.4.1",
+                    aot_compiled=True,
+                    env=py_env,
                 )
                 py_mime = spectre_daemon.ensure_mime_apk_handler(py_env)
                 py_auto = spectre_daemon.sync_autostart_entry(True, py_env)
@@ -638,20 +662,36 @@ class DesktopParityTests(unittest.TestCase):
                 r = rs_res["result"]
                 self.assertEqual(r["os"], py_res.os_name)
                 if os_name == "Linux":
-                    self.assertEqual(
-                        Path(r["launcher"]).read_text(),
-                        py_res.launcher_path.read_text().replace(str(py_dir.parent), str(rs_dir.parent)),
+                    # SDL, the Rust daemon and Wisp use the desktop ID. The
+                    # legacy standalone generator used the APK package here.
+                    launcher = Path(r["launcher"])
+                    self.assertEqual(launcher.name, "org.example.app.Shiraz.desktop")
+                    expected = py_res.launcher_path.read_text().replace(
+                        str(py_dir.parent), str(rs_dir.parent)
                     )
+                    expected = expected.replace(
+                        "\nStartupWMClass=org.example.app\n",
+                        f"\nStartupWMClass={launcher.stem}\n",
+                    )
+                    actual = launcher.read_text()
+                    self.assertIn(f"StartupWMClass={launcher.stem}", actual.splitlines())
+                    self.assertEqual(actual, expected)
                 elif os_name == "Darwin":
-                    py_plist = plistlib.loads((py_res.launcher_path / "Contents/Info.plist").read_bytes())
-                    rs_plist = plistlib.loads((Path(r["launcher"]) / "Contents/Info.plist").read_bytes())
+                    py_plist = plistlib.loads(
+                        (py_res.launcher_path / "Contents/Info.plist").read_bytes()
+                    )
+                    rs_plist = plistlib.loads(
+                        (Path(r["launcher"]) / "Contents/Info.plist").read_bytes()
+                    )
                     self.assertEqual(rs_plist, py_plist)
                     self.assertEqual(
                         (Path(r["launcher"]) / "Contents/MacOS/launch").read_text(),
                         (py_res.launcher_path / "Contents/MacOS/launch").read_text(),
                     )
                 else:
-                    self.assertEqual(Path(r["launcher"]).read_bytes(), py_res.launcher_path.read_bytes())
+                    self.assertEqual(
+                        Path(r["launcher"]).read_bytes(), py_res.launcher_path.read_bytes()
+                    )
 
                 py_un = desktop_install.uninstall_desktop_app(
                     "org.example.app", applications_dir=py_dir, system=os_name
@@ -691,7 +731,9 @@ class DesktopParityTests(unittest.TestCase):
                 }
             )
             self.assertTrue(rs_exe_out["ok"], rs_exe_out)
-            rs_plist = plistlib.loads((Path(rs_exe_out["executable"]).parent.parent / "Info.plist").read_bytes())
+            rs_plist = plistlib.loads(
+                (Path(rs_exe_out["executable"]).parent.parent / "Info.plist").read_bytes()
+            )
             py_plist = plistlib.loads((py_exe_out.parent.parent / "Info.plist").read_bytes())
             self.assertEqual(rs_plist, py_plist)
 

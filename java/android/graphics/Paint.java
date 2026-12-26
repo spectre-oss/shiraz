@@ -161,7 +161,7 @@ public class Paint {
     private static final class LabelMetrics {
         volatile float width=Float.NaN;
         volatile int[] bounds;
-        volatile float[] clusters;
+        volatile float[] clusters, font;
     }
 
     private static final java.util.LinkedHashMap<LabelKey,LabelMetrics> LABELS =
@@ -266,21 +266,33 @@ public class Paint {
     public static class FontMetrics { public float top, ascent, descent, bottom, leading; }
     public static class FontMetricsInt { public int top, ascent, descent, bottom, leading; }
     public FontMetrics getFontMetrics() { FontMetrics value = new FontMetrics(); getFontMetrics(value); return value; }
+    private float[] fontMetrics() {
+        Typeface face=shirazTypeface();
+        String family=face.shirazFamily();
+        LabelMetrics cached=labelMetrics("",family,null);
+        float[] metrics=cached==null ? null : cached.font;
+        if (metrics==null) {
+            metrics=shiraz.runtime.NativeText.metricsVariable(textSize,family,face.getStyle(),
+                variationTags,variationValues);
+            if (cached!=null) cached.font=metrics;
+        }
+        return metrics;
+    }
     public float getFontMetrics(FontMetrics value) {
-        float[] metrics = shiraz.runtime.NativeText.metricsVariable(textSize, shirazTypeface().shirazFamily(), shirazTypeface().getStyle(),variationTags,variationValues);
+        float[] metrics=fontMetrics();
         if (value != null) { value.top = metrics[0]; value.ascent = metrics[1]; value.descent = metrics[2]; value.bottom = metrics[3]; value.leading = metrics[4]; }
         return metrics[2] - metrics[1] + metrics[4];
     }
     public FontMetricsInt getFontMetricsInt() { FontMetricsInt value = new FontMetricsInt(); getFontMetricsInt(value); return value; }
     public int getFontMetricsInt(FontMetricsInt value) {
-        FontMetrics metrics = getFontMetrics();
-        int ascent = (int) Math.floor(metrics.ascent), descent = (int) Math.ceil(metrics.descent), leading = (int) Math.ceil(metrics.leading);
-        if (value != null) { value.top = (int) Math.floor(metrics.top); value.ascent = ascent; value.descent = descent; value.bottom = (int) Math.ceil(metrics.bottom); value.leading = leading; }
+        float[] metrics=fontMetrics();
+        int ascent = (int) Math.floor(metrics[1]), descent = (int) Math.ceil(metrics[2]), leading = (int) Math.ceil(metrics[4]);
+        if (value != null) { value.top = (int) Math.floor(metrics[0]); value.ascent = ascent; value.descent = descent; value.bottom = (int) Math.ceil(metrics[3]); value.leading = leading; }
         return descent - ascent + leading;
     }
     public float getFontSpacing() { return getFontMetrics(null); }
-    public float ascent() { return getFontMetrics().ascent; }
-    public float descent() { return getFontMetrics().descent; }
+    public float ascent() { return fontMetrics()[1]; }
+    public float descent() { return fontMetrics()[2]; }
     public String getFontVariationSettings(){return variationSettings;}
     public int[] shirazVariationTags(){return variationTags==null?null:variationTags.clone();}
     public float[] shirazVariationValues(){return variationValues==null?null:variationValues.clone();}

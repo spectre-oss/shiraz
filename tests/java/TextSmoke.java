@@ -19,8 +19,22 @@ public final class TextSmoke {
             clusters[i+2]*=paint.getTextScaleX();
             clusters[i+3]*=paint.getTextScaleX();
         }
+        float[] font=shiraz.runtime.NativeText.metricsVariable(paint.getTextSize(), face.shirazFamily(),
+            face.getStyle(),paint.shirazVariationTags(),paint.shirazVariationValues());
         Rect bounds=new Rect();
         for (int i=0;i<3;++i) {
+            Paint.FontMetrics f=paint.getFontMetrics();
+            Paint.FontMetricsInt fi=paint.getFontMetricsInt();
+            if (f.top!=font[0] || f.ascent!=font[1] || f.descent!=font[2] || f.bottom!=font[3]
+                || f.leading!=font[4] || paint.ascent()!=f.ascent || paint.descent()!=f.descent
+                || paint.getFontSpacing()!=font[2]-font[1]+font[4]
+                || fi.top!=Math.floor(font[0]) || fi.ascent!=Math.floor(font[1])
+                || fi.descent!=Math.ceil(font[2]) || fi.bottom!=Math.ceil(font[3])
+                || fi.leading!=Math.ceil(font[4])
+                || paint.getFontMetricsInt(null)!=fi.descent-fi.ascent+fi.leading)
+                throw new AssertionError("Stale font metrics");
+            f.ascent=Float.NaN;
+            fi.leading=Integer.MAX_VALUE;
             float[] positions=paint.shirazTextClusters(label);
             if (!java.util.Arrays.equals(positions,clusters)) throw new AssertionError("Stale text clusters");
             if (positions.length>0) positions[0]=Float.NaN;

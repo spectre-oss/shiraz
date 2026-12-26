@@ -81,9 +81,10 @@ public class StaticLayout extends Layout {
             if(start>paragraph){
                 bidiOrigin=paragraph=start;
                 while(paragraph<b.end&&b.text.charAt(paragraph)!='\n')paragraph++;
-                String paragraphText=b.text.subSequence(start,paragraph).toString();
                 boolean rtl=b.direction.isRtl(b.text,start,paragraph-start);
-                paragraphBidi=new java.text.Bidi(paragraphText,rtl?java.text.Bidi.DIRECTION_RIGHT_TO_LEFT:java.text.Bidi.DIRECTION_LEFT_TO_RIGHT);
+                paragraphBidi=(!bidiText && !rtl) ? null : new java.text.Bidi(
+                    b.text.subSequence(start,paragraph).toString(),
+                    rtl ? java.text.Bidi.DIRECTION_RIGHT_TO_LEFT : java.text.Bidi.DIRECTION_LEFT_TO_RIGHT);
             }
             int end=paragraph;
             if(b.breakStrategy!=0&&start<paragraph){
@@ -93,8 +94,8 @@ public class StaticLayout extends Layout {
                 end=greedy.fit(b,start,paragraph);
                 if(end<paragraph)for(int at=end;at>start;){int cp=Character.codePointBefore(b.text,at);if(Character.isWhitespace(cp)&&replacementBoundary(b.text,at)){end=at;break;}at-=Character.charCount(cp);}
             }
-            Line line=new Line();line.baseLevel=paragraphBidi.getBaseLevel();
-            line.levels=paragraphBidi.isLeftToRight()&&line.baseLevel==0 ? new byte[end-start]
+            Line line=new Line();line.baseLevel=paragraphBidi==null ? 0 : paragraphBidi.getBaseLevel();
+            line.levels=(paragraphBidi==null || (paragraphBidi.isLeftToRight() && line.baseLevel==0)) ? new byte[end-start]
                 : shiraz.runtime.TextGeometry.levels(paragraphBidi,start-bidiOrigin,end-bidiOrigin);
             line.start=start;line.visible=end;line.end=end;
             if(end==paragraph&&paragraph<b.end)line.end++;

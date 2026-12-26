@@ -32,6 +32,47 @@ public final class GpuCanvasSmoke {
    check(surface.getPixel(23,17)==0 && surface.getPixel(3,3)==0,"hardware clear");
   } finally {root.discardDisplayList();surface.recycle();}
  }
+ static void sharedImages() {
+  Bitmap surface=Bitmap.createBitmap(30,8,Bitmap.Config.ARGB_8888);
+  Bitmap image=Bitmap.createBitmap(8,4,Bitmap.Config.ARGB_8888);
+  Bitmap mask=Bitmap.createBitmap(4,4,Bitmap.Config.ALPHA_8);
+  RenderNode first=new RenderNode("original"), second=new RenderNode("replacement");
+  first.setPosition(0,0,30,8);second.setPosition(0,0,30,8);
+  try {
+   image.eraseColor(Color.BLUE);
+   mask.eraseColor(Color.WHITE);
+   for (RenderNode node : new RenderNode[]{first,second}) {
+    RecordingCanvas rec=node.beginRecording();
+    rec.drawBitmap(image,0,0,null);
+    rec.drawBitmap(image,0,4,null);
+    node.endRecording();
+   }
+   Canvas live=Canvas.shirazScreen(surface);
+   live.drawRenderNode(first);
+   first.discardDisplayList();
+   image.setPixel(1,1,Color.RED);
+   image.setPixel(6,1,Color.GREEN);
+   RecordingCanvas rec=first.beginRecording();
+   rec.drawBitmap(image,null,new Rect(8,0,16,4),null);
+   rec.drawBitmap(image,new Rect(0,0,4,4),new Rect(16,0,20,4),null);
+   rec.drawBitmap(image,new Rect(4,0,8,4),new Rect(20,0,24,4),null);
+   Paint tint=new Paint();
+   tint.setColor(Color.GREEN);rec.drawBitmap(mask,24,0,tint);
+   tint.setColor(Color.RED);rec.drawBitmap(mask,24,4,tint);
+   first.endRecording();
+   mask.recycle();image.recycle();
+   live.drawColor(Color.WHITE,BlendMode.SRC);
+   live.drawRenderNode(second);
+   live.drawRenderNode(first);
+   check(surface.getPixel(1,1)==Color.BLUE && surface.getPixel(6,5)==Color.BLUE,"released image alias");
+   check(surface.getPixel(9,1)==Color.RED && surface.getPixel(14,1)==Color.GREEN,"stale image generation");
+   check(surface.getPixel(17,1)==Color.RED && surface.getPixel(22,1)==Color.GREEN,"stale source rect");
+   check(surface.getPixel(25,1)==Color.GREEN && surface.getPixel(25,5)==Color.RED,"stale mask tint");
+  } finally {
+   first.discardDisplayList();second.discardDisplayList();
+   surface.recycle();mask.recycle();image.recycle();
+  }
+ }
  static void retainedArguments() {
   Bitmap source=Bitmap.createBitmap(4,4,Bitmap.Config.ARGB_8888);
   Bitmap surface=Bitmap.createBitmap(48,24,Bitmap.Config.ARGB_8888);
@@ -211,7 +252,7 @@ public final class GpuCanvasSmoke {
     int frame;Bitmap bitmap;
     public void onResize(int w,int h){surface.resize(w,h);if(bitmap!=null){bitmap.recycle();bitmap=null;}}
     public boolean onFrame(){
-     if(frame==0){retainedChildren();interleavedLayers();retainedArguments();colorModes();}
+     if(frame==0){retainedChildren();interleavedLayers();retainedArguments();sharedImages();colorModes();}
      if(bitmap==null)bitmap=Bitmap.createBitmap(surface.getWidth(),surface.getHeight(),Bitmap.Config.ARGB_8888);
      bitmap.shirazClearScreen(Color.WHITE);Canvas canvas=Canvas.shirazScreen(bitmap);
      if(frame==0){

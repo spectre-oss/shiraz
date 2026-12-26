@@ -22,6 +22,21 @@ public final class CanvasColorModeSmoke {
   int alpha=Color.alpha(b.getPixel(1,2));if(alpha<126||alpha>129)throw new AssertionError("fractional clear edge "+alpha);
   pixel(b,2,2,0);pixel(b,0,2,Color.RED);
   c.drawRect(-100,-100,100,100,erase);pixel(b,0,0,0);pixel(b,7,7,0);
+  Bitmap mask=Bitmap.createBitmap(5,5,Bitmap.Config.ALPHA_8);
+  Canvas m=new Canvas(mask);mask.eraseColor(Color.WHITE);
+  m.drawRect(.125f,.125f,3.876f,3.876f,erase);
+  pixel(mask,0,0,0);pixel(mask,3,3,0);pixel(mask,4,2,0xff000000);
+  mask.eraseColor(Color.WHITE);
+  m.drawRect(.875f,0,3.875f,4,erase);
+  pixel(mask,1,2,0);
+  if(Color.alpha(mask.getPixel(0,2))!=191 || Color.alpha(mask.getPixel(3,2))!=64)
+   throw new AssertionError("alpha mask fractional boundaries");
+  erase.setAntiAlias(false);mask.eraseColor(Color.WHITE);
+  m.drawRect(.5f,.5f,3.5f,3.5f,erase);
+  pixel(mask,0,0,0);pixel(mask,2,2,0);pixel(mask,3,2,0xff000000);
+  m.save();m.clipRect(2,2,4,4);m.drawRect(0,0,5,5,erase);m.restore();
+  pixel(mask,3,3,0);pixel(mask,4,4,0xff000000);
+  mask.recycle();
   b.recycle();System.out.println("CANVAS_COLOR_MODE_OK");
  }
 }

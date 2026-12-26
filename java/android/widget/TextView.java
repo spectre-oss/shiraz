@@ -749,9 +749,14 @@ public class TextView extends View {
         if(!hasMetrics())return paint.measureText(value,start,end);if(uniformMetrics()){if(!displayed().equals(text.toString()))throw new UnsupportedOperationException("Transformed metric text");TextPaint measured=metricPaint(0,text.length());measured.shirazSetBidiLevels(null);return measured.measureText(value,start,end);}if(java.text.Bidi.requiresBidi(value.toCharArray(),0,value.length()))throw new UnsupportedOperationException("Bidirectional metric spans require styled shaping context");if(!displayed().equals(text.toString()))throw new UnsupportedOperationException("Transformed metric text");
         Spanned spans=(Spanned)text;float width=0;for(int at=start;at<end;){int next=spans.nextSpanTransition(origin+at,origin+end,android.text.style.MetricAffectingSpan.class)-origin;TextPaint run=metricPaint(origin+at,origin+next);width+=run.measureText(value,at,next);at=next;}return width;
     }
-    private void append(String value){if(lines.size()>=4096)throw new IllegalArgumentException("TextView line limit");bulletMargins.add(paragraphMargin);lineStarts.add(renderOffset);lineBaseLevels.add(paragraphBidi.getBaseLevel());lineLevels.add(shiraz.runtime.TextGeometry.levels(paragraphBidi,renderOffset-paragraphOrigin,renderOffset-paragraphOrigin+value.length()));advances.add(advance(value,0,value.length(),renderOffset));renderOffset+=value.length();lines.add(value);styledLines.add(null);}
+    private void append(String value){if(lines.size()>=4096)throw new IllegalArgumentException("TextView line limit");bulletMargins.add(paragraphMargin);lineStarts.add(renderOffset);lineBaseLevels.add(paragraphBidi==null ? 0 : paragraphBidi.getBaseLevel());
+        lineLevels.add(paragraphBidi==null ? new byte[value.length()] : shiraz.runtime.TextGeometry.levels(
+            paragraphBidi,renderOffset-paragraphOrigin,renderOffset-paragraphOrigin+value.length()));
+        advances.add(advance(value,0,value.length(),renderOffset));renderOffset+=value.length();lines.add(value);styledLines.add(null);}
     private void paragraph(String value,int width){
-        paragraphOrigin=renderOffset;paragraphBidi=new java.text.Bidi(value,java.text.Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT);
+        paragraphOrigin=renderOffset;
+        paragraphBidi=java.text.Bidi.requiresBidi(value.toCharArray(),0,value.length())
+            ? new java.text.Bidi(value,java.text.Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT) : null;
         int origin=renderOffset;
         if(horizontallyScrolling||singleLine||ellipsize!=null&&maxLines==1||value.isEmpty()){append(value);return;}
         if(breakStrategy!=0){optimalParagraph(value,width);return;}

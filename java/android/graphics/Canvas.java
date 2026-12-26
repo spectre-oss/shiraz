@@ -396,7 +396,8 @@ public class Canvas {
     private boolean replacePixels(int left, int top, int right, int bottom, int color, BlendMode mode) {
         if ((mode!=BlendMode.CLEAR && mode!=BlendMode.SRC) || bitmap==null ||
             state.clip!=null || state.coverage!=null || state.roundClip!=null ||
-            bitmap.getConfig()!=Bitmap.Config.ARGB_8888) return false;
+            (bitmap.getConfig()!=Bitmap.Config.ARGB_8888 &&
+             !(mode==BlendMode.CLEAR && bitmap.getConfig()==Bitmap.Config.ALPHA_8))) return false;
         left=Math.max(left,state.left); top=Math.max(top,state.top);
         right=Math.min(right,state.right); bottom=Math.min(bottom,state.bottom);
         if (mode==BlendMode.CLEAR || (color>>>24)==0) color=0;
@@ -414,8 +415,21 @@ public class Canvas {
         BlendMode mode=paint.getBlendMode();
         if (mode!=BlendMode.CLEAR && mode!=BlendMode.SRC) return false;
         float l=x(left), t=y(top), r=x(right), b=y(bottom);
-        if (l!=(int)l || t!=(int)t || r!=(int)r || b!=(int)b) return false;
-        return replacePixels((int)l,(int)t,(int)r,(int)b,paint.getColor(),mode);
+        // Match NativeBitmap.fillRect's sample centers. A non-AA edge
+        // selects whole pixels. For AA, only bypass transfer when all four
+        // samples on each axis agree about coverage (including clipped edges).
+        if (!paint.isAntiAlias()) {
+            return replacePixels((int)Math.ceil((double)l-.5), (int)Math.ceil((double)t-.5),
+                (int)Math.ceil((double)r-.5), (int)Math.ceil((double)b-.5), paint.getColor(),mode);
+        }
+        l=Math.max(l,state.left); t=Math.max(t,state.top);
+        r=Math.min(r,state.right); b=Math.min(b,state.bottom);
+        if (!wholeSamples(l) || !wholeSamples(t) || !wholeSamples(r) || !wholeSamples(b)) return false;
+        return replacePixels(Math.round(l),Math.round(t),Math.round(r),Math.round(b),paint.getColor(),mode);
+    }
+    private static boolean wholeSamples(float edge) {
+        double f=edge-Math.floor(edge);
+        return f<=.125 || f>.875;
     }
     private interface TransferDraw {void draw(Canvas canvas,Paint paint,boolean mask);}
     private boolean transfer(Paint paint,TransferDraw draw){
