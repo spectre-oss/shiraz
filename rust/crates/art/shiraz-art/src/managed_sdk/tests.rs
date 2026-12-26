@@ -274,7 +274,21 @@ fn aot_sdk_matches_default_launch_and_repairs_modified_cache() {
     let launch = stage(root.path(), SdkLevel::default(), &jar).unwrap();
     let expected = fs::read(&bundle).unwrap();
     let mut contents = zip::ZipArchive::new(std::io::Cursor::new(&expected)).unwrap();
-    assert_eq!(contents.len(), 3);
+    assert_eq!(contents.len(), 4);
+    let mut metadata = String::new();
+    contents
+        .by_name("META-INF/shiraz-sdk.properties")
+        .unwrap()
+        .read_to_string(&mut metadata)
+        .unwrap();
+    assert_eq!(
+        metadata,
+        format!(
+            "sdk={}\nsource=classes2.dex\nsha256={:x}\n",
+            SdkLevel::default(),
+            Sha256::digest(read_jar(&jar).unwrap())
+        )
+    );
     for (name, bytes) in [
         ("classes.dex", fs::read(launch).unwrap()),
         ("classes2.dex", read_jar(&jar).unwrap()),

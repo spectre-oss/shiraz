@@ -1,0 +1,20 @@
+--- a/art/runtime/class_loader_context.cc
++++ b/art/runtime/class_loader_context.cc
+@@ -1210,5 +1210,8 @@
+         // This is the case for split apks which depend on base or on other splits.
+         dex_name = info.classpath[k];
+-        OatFile::ResolveRelativeEncodedDexLocation(info.classpath[k].c_str(),
++        // Resolve against the jar. The resolver appends the stored multidex suffix;
++        // compare the resulting full name and checksum below as usual.
++        const std::string base = DexFileLoader::GetBaseLocation(info.classpath[k]);
++        OatFile::ResolveRelativeEncodedDexLocation(base.c_str(),
+                                                    expected_info.classpath[k],
+                                                    &expected_dex_name);
+@@ -1218,5 +1221,6 @@
+         // with their absolute location. However, be tolerant and do the best effort (in case
+         // there are unexpected new use case...).
+-        OatFile::ResolveRelativeEncodedDexLocation(expected_info.classpath[k].c_str(),
++        const std::string base = DexFileLoader::GetBaseLocation(expected_info.classpath[k]);
++        OatFile::ResolveRelativeEncodedDexLocation(base.c_str(),
+                                                    info.classpath[k],
+                                                    &dex_name);

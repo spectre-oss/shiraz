@@ -1295,6 +1295,10 @@ fn configure_runtime_env(
     set_env("ANDROID_ROOT", &art.to_string_lossy());
     set_env("ANDROID_DATA", &work.join("android-data").to_string_lossy());
     set_env("BOOTCLASSPATH", boot);
+    // AppImages and their browser bases ship the same compiled default SDK as the CLI.
+    let sdk = shiraz_types::android::SdkLevel::default();
+    set_env(shiraz_types::android::SdkLevel::ENV, &sdk.to_string());
+    set_env("SHIRAZ_ANDROID_RELEASE", sdk.release());
     set_env("LD_LIBRARY_PATH", effective_library_path);
     // Share only the graphics cache across launches of this package. In
     // particular, keep HOME and Android runtime scratch files per process.
@@ -1328,7 +1332,6 @@ fn configure_runtime_env(
             &format!("Shiraz {}", facts.version),
         );
         set_env("SHIRAZ_MANAGED_ART", "1");
-        set_env("SHIRAZ_ANDROID_RELEASE", "8.1");
         unset_env("BIONIC_LD_LIBRARY_PATH");
     } else if facts.native {
         set_env("BIONIC_LD_LIBRARY_PATH", &native_dir.to_string_lossy());
@@ -1341,7 +1344,6 @@ fn configure_runtime_env(
             &format!("Shiraz {}", facts.version),
         );
         set_env("SHIRAZ_MANAGED_ART", "1");
-        set_env("SHIRAZ_ANDROID_RELEASE", "8.1");
         unset_env("BERBERIS_GUEST_LD_LIBRARY_PATH");
         if lib.join("libEGL_shiraz.so.1").is_file() {
             set_env(

@@ -159,6 +159,12 @@ PATCHES = {
             },
         ),
         (
+            'art-relative-multidex-context.patch',
+            {
+                'art/runtime/class_loader_context.cc': '98c685b2698cba97973b7a3a17d48849dd5fb284a73db1e729fd35587d33c5e8',
+            },
+        ),
+        (
             'art-imageless-dex-load.patch',
             {
                 'art/runtime/oat_file_assistant.cc': '386decefc023334528af89dfbc43f10307c5cbd2f2ba766aae94b46777bdaad0',

@@ -212,11 +212,11 @@ def resolve_digitalis_dir(explicit_dir=None, *, root=ROOT, required=False):
     return None
 
 
-def validate_report(report, architecture='x86_64', *, allow_digitalis=False):
+def validate_report(report, architecture='x86_64', *, allow_digitalis=False, runtime_api=27):
     m = report['manifest']
     minimum = str(m.get('min_sdk') or '1')
-    if not minimum.isdecimal() or int(minimum) > 27:
-        raise FormatError('Current Shiraz runtime requires APK minSdk <= 27')
+    if not re.fullmatch(r'[0-9]{1,5}', minimum) or int(minimum) > runtime_api:
+        raise FormatError(f'Current Shiraz runtime requires APK minSdk <= {runtime_api}')
     launchers = m.get('launcher_activities', [])
     if m.get('application_enabled') == 'false' or not launchers:
         raise FormatError('APK has no enabled launcher')
@@ -322,6 +322,19 @@ def require_rust_launcher(path, architecture, version):
         raise RuntimeError(f'Rebuild the Rust AppImage launcher for Shiraz {version}')
 
 
+def framework_builder(architecture, version):
+    """Use only the build companion from this checkout, never one from an input image."""
+    tool = ROOT / 'build/shiraz-appimage-framework'
+    if tool.is_symlink() or not tool.is_file():
+        raise RuntimeError('Build the Rust SDK packager with make appimage-launcher')
+    require_architecture(tool, architecture)
+    identity = subprocess.check_output([tool, '--version'], text=True, timeout=10).strip()
+    match = re.fullmatch(r'Shiraz Rust AppImage framework (\S+) SDK ([1-9][0-9]{0,2})', identity)
+    if not match or match[1] != version:
+        raise RuntimeError(f'Rebuild the Rust SDK packager for Shiraz {version}')
+    return tool, int(match[2])
+
+
 def writable_staging_tree(appdir):
     if appdir.is_symlink():
         raise RuntimeError('AppDir staging path must not be a symlink')
@@ -341,7 +354,8 @@ def nix_art_libraries(host_lib, store=Path('/nix/store')):
     """ART may have been bootstrapped by linking a packaged Nix closure."""
     source = (host_lib / 'libjavacore.so').resolve()
     suffix = Path('context/art_standalone/out/host/linux-x86/lib64/libjavacore.so')
-    if not source.is_relative_to(store):
+    store = store.resolve()
+    if store not in source.parents:
         return None
     package = store / source.relative_to(store).parts[0]
     if source != package / suffix:
@@ -771,10 +785,11 @@ def build(args):
             )
     elif digitalis_requested:
         digitalis_dir = resolve_digitalis_dir(getattr(args, 'digitalis_dir', None), required=True)
-    package, application, activity = validate_report(
-        report, architecture, allow_digitalis=use_digitalis
-    )
     version = (ROOT / 'VERSION').read_text().strip()
+    sdk_tool, runtime_api = framework_builder(architecture, version)
+    package, application, activity = validate_report(
+        report, architecture, allow_digitalis=use_digitalis, runtime_api=runtime_api
+    )
     title = args.name or (
         'OsmAnd'
         if package.startswith('net.osmand')
@@ -837,9 +852,13 @@ def build(args):
         )
     )
     (binaries / 'dex2oat').chmod(0o755)
+    subprocess.run(
+        [sdk_tool, ROOT / 'build/shiraz-framework.jar', share / 'shiraz-framework.jar'],
+        check=True,
+        timeout=120,
+    )
     for source, name in [
         (apk, 'original.apk'),
-        (ROOT / 'build/shiraz-framework.jar', 'shiraz-framework.jar'),
         (ROOT / 'build/framework-res/framework-res.apk', 'framework-res.apk'),
         (ROOT / 'VERSION', 'VERSION'),
     ]:
@@ -942,6 +961,7 @@ def build(args):
     provenance = {
         'format': 'Shiraz AppImage v1',
         'launcher': 'shiraz-appimage-run',
+        'runtime_api': runtime_api,
         'version': version,
         'apk_sha256': report['apk_sha256'],
         'package': package,

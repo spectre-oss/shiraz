@@ -161,7 +161,9 @@ class AotParityTests(unittest.TestCase):
             (root / "build").mkdir(parents=True)
             (host / "bin").mkdir(parents=True)
             (host / "framework").mkdir(parents=True)
-            (host / "bin/dex2oat").write_bytes(b"#!/bin/sh\n")
+            # The Python implementation always uses the ELF loader. Only
+            # compare ELF invocations. Rust also supports Nix shell wrappers.
+            (host / "bin/dex2oat").write_bytes(b"\x7fELF")
             (root / "build/shiraz-framework.jar").write_bytes(b"fw-jar")
             for j in JARS:
                 (host / "framework" / j).write_bytes(j.encode("utf-8"))
@@ -203,18 +205,19 @@ class AotParityTests(unittest.TestCase):
                 "SHIRAZ_PREPEND_LIBRARY_PATH": "/nix/store/x-mesa/lib",
             }
             for test_isa in ("x86_64", "arm64"):
-                rs_flags = self.call(
-                    {
-                        "op": "dex2oat_flags",
-                        "host": str(host),
-                        "root": str(root),
-                        "work": str(work),
-                        "boot_dir": str(boot_dir),
-                        "stage_dir": str(stage_dir),
-                        "isa": test_isa,
-                        "env": loader_env,
-                    }
-                )
+                request = {
+                    "op": "dex2oat_flags",
+                    "host": str(host),
+                    "root": str(root),
+                    "work": str(work),
+                    "boot_dir": str(boot_dir),
+                    "stage_dir": str(stage_dir),
+                    "isa": test_isa,
+                    "env": loader_env,
+                }
+                tool = host / "bin/dex2oat"
+                tool.write_bytes(b"\x7fELF")
+                rs_flags = self.call(request)
                 self.assertTrue(rs_flags["ok"], rs_flags)
                 self.assertEqual(
                     rs_flags["common"], aot_cache._common_dex2oat_flags(host, test_isa)
@@ -243,6 +246,16 @@ class AotParityTests(unittest.TestCase):
                 self.assertEqual(rs_flags["boot_env"]["ANDROID_DATA"], py_boot_env["ANDROID_DATA"])
                 self.assertNotIn("LD_LIBRARY_PATH", rs_flags["boot_env"])
                 self.assertNotIn("LD_PRELOAD", rs_flags["boot_env"])
+
+                # Check that a shebang launcher is executed directly and
+                # receives its library path without inheriting LD_PRELOAD.
+                tool.write_bytes(b"#!/bin/sh\n")
+                scripted = self.call(request)
+                self.assertTrue(scripted["ok"], scripted)
+                self.assertEqual(scripted["boot_cmd"], py_boot_cmd[3:])
+                self.assertEqual(scripted["boot_cmd"][0], str(tool))
+                self.assertIn("LD_LIBRARY_PATH", scripted["boot_env"])
+                self.assertNotIn("LD_PRELOAD", scripted["boot_env"])
 
     def test_ensure_app_aot_and_collect_warm_files_and_warmer_parity(self) -> None:
         with fixtures.TempWorkspace() as ws:

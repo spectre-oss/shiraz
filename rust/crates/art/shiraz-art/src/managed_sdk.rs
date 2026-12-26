@@ -105,11 +105,12 @@ fn default_overlay(framework: &[u8]) -> Result<Arc<[u8]>> {
     Ok(dex)
 }
 
-// ART verifies the classes in a DEX against its predecessors. The SDK
-// overrides have to win class lookup but also need the rest of the framework
-// to resolve their supertypes. Put both DEX files in one compilation unit.
-// Never rewrite the installed framework or any APK.
-fn bundle_framework(framework: &Path) -> Result<Vec<u8>> {
+/// Build an immutable default framework for AOT and packaged launchers.
+/// ART verifies the classes in a DEX against its predecessors. The SDK
+/// overrides have to win class lookup but also need the rest of the framework
+/// to resolve their supertypes. Put both DEX files in one compilation unit.
+/// Never rewrite the installed framework or any APK.
+pub fn bundle_framework(framework: &Path) -> Result<Vec<u8>> {
     use std::io::{Cursor, Write};
     const LIMIT: u64 = 64 * 1024 * 1024;
     let mut source = zip::ZipArchive::new(BufReader::new(File::open(framework)?))?;
@@ -132,6 +133,11 @@ fn bundle_framework(framework: &Path) -> Result<Vec<u8>> {
         if entry.is_dir() || entry.name() == "classes.dex" {
             continue;
         }
+        if entry.name() == "META-INF/shiraz-sdk.properties" {
+            return Err(ArtError::Format(
+                "Framework already has a managed SDK".into(),
+            ));
+        }
         if entry.name().starts_with("classes") && entry.name().ends_with(".dex") {
             return Err(ArtError::Format(
                 "Unexpected secondary framework DEX".into(),
@@ -143,6 +149,15 @@ fn bundle_framework(framework: &Path) -> Result<Vec<u8>> {
             .checked_sub(copied)
             .ok_or_else(|| ArtError::Format("Framework resources exceed 64 MiB".into()))?;
     }
+    // Distros that re-use this archive with the native CLI can recover the
+    // unmodified source DEX for their own selectable SDK and AOT cache.
+    out.start_file("META-INF/shiraz-sdk.properties", options)?;
+    writeln!(
+        out,
+        "sdk={}\nsource=classes2.dex\nsha256={:x}",
+        SdkLevel::default(),
+        Sha256::digest(&dex)
+    )?;
     Ok(out.finish()?.into_inner())
 }
 

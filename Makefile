@@ -1058,7 +1058,9 @@ appimage-launcher:
 		trap 'rm -rf -- "$$target"' EXIT; \
 	fi; \
 	$(CARGO) build --release --locked --manifest-path "$(RUST_MANIFEST)" \
-		--target-dir "$$target" -p shiraz-appimage-run; \
+		--target-dir "$$target" -p shiraz-appimage-run -p shiraz-art \
+		--bin shiraz-appimage-run --bin shiraz-appimage-framework; \
+	install -m755 "$$target/release/shiraz-appimage-framework" build/shiraz-appimage-framework; \
 	install -m755 "$$target/release/shiraz-appimage-run" build/shiraz-appimage-run
 appimage: build framework appimage-launcher build/libEGL_shim.so
 	@test -n "$(APK)" || { echo 'Usage: make appimage APK=/absolute/path/app.apk [NAME=Title] [AOT=0]'; exit 1; }

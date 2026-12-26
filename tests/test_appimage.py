@@ -45,7 +45,11 @@ class AppImageTests(unittest.TestCase):
             self.assertIsNone(packaging.nix_art_libraries(linked, store))
             deps = runtime / '.local/lib-nix'
             deps.mkdir(parents=True)
-            self.assertEqual(packaging.nix_art_libraries(linked, store), deps)
+            self.assertEqual(packaging.nix_art_libraries(linked, store), deps.resolve())
+            alias = root / 'store-link'
+            alias.symlink_to(store, target_is_directory=True)
+            self.assertEqual(packaging.nix_art_libraries(linked, alias), deps.resolve())
+            self.assertIsNone(packaging.nix_art_libraries(linked, host / 'libjavacore.so'))
             self.assertIsNone(packaging.nix_art_libraries(linked, root / 'other'))
             self.assertIsNone(packaging.nix_art_libraries(runtime, store))
             deps.rmdir()
@@ -106,6 +110,46 @@ assert str(Path(sys.argv[1]).resolve()) in Path('/proc/self/maps').read_text()
                 'launcher_activities': [{'target': 'org.example.app.Main'}],
             },
         }
+
+    def test_appimage_sdk_comes_from_the_matching_host_builder(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            tool = root / 'build/shiraz-appimage-framework'
+            tool.parent.mkdir()
+            header = bytearray(64)
+            header[:6] = b'\x7fELF\x02\x01'
+            struct.pack_into('<H', header, 18, 183)
+            tool.write_bytes(header)
+            with (
+                patch.object(packaging, 'ROOT', root),
+                patch.object(
+                    packaging.subprocess,
+                    'check_output',
+                    return_value='Shiraz Rust AppImage framework 1.2.3 SDK 32\n',
+                ) as query,
+            ):
+                self.assertEqual(packaging.framework_builder('aarch64', '1.2.3'), (tool, 32))
+                query.assert_called_once_with([tool, '--version'], text=True, timeout=10)
+                with self.assertRaises(RuntimeError):
+                    packaging.framework_builder('aarch64', '1.2.4')
+                tool.rename(root / 'foreign')
+                tool.symlink_to(root / 'foreign')
+                query.reset_mock()
+                with self.assertRaises(RuntimeError):
+                    packaging.framework_builder('aarch64', '1.2.3')
+                query.assert_not_called()
+
+    def test_managed_sdk_accepts_only_supported_minimum_versions(self):
+        report = self.report()
+        for minimum in ('28', '31', '32'):
+            report['manifest']['min_sdk'] = minimum
+            self.assertEqual(
+                packaging.validate_report(report, runtime_api=32)[0], 'org.example.app'
+            )
+        for minimum in ('33', 'invalid', '9' * 20000):
+            report['manifest']['min_sdk'] = minimum
+            with self.assertRaises(packaging.FormatError):
+                packaging.validate_report(report, runtime_api=32)
 
     def test_rejects_unlaunchable_or_incompatible_apks(self):
         self.assertEqual(
