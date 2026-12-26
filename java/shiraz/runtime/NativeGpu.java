@@ -13,6 +13,7 @@ public final class NativeGpu {
   public static native boolean available();
   public static native boolean valid(long surface);
   public static native long create(int width, int height, int[] pixels);
+  public static native long createTarget(int width, int height, int[] backing);
   public static native void release(long surface);
   public static native void read(long surface, int[] pixels);
   public static native void clear(long surface, int color);

@@ -57,7 +57,7 @@
       devShells = forSystems (system:
         let pkgs = import nixpkgs { inherit system; };
         in {
-          native = import ./packaging/nix-shell.nix { inherit pkgs; };
+          native = import ./packaging/nix-shell.nix { inherit pkgs; rust = rustToolchain system; };
           rust = pkgs.mkShell {
             packages = [
               (rustToolchain system)

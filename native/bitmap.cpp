@@ -128,7 +128,7 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeBitmap_drawEffects(
             throw std::invalid_argument("Bitmap source rectangle is outside its pixels");
         if (cl < 0 || ct < 0 || cr < cl || cb < ct || cr > width || cb > height)
             throw std::invalid_argument("Invalid bitmap clip");
-        if (mode < -2 || mode > 17)
+        if (mode < -2 || mode > shiraz::kMultiplyMode)
             throw std::invalid_argument("Unsupported color filter mode");
         jfloat coefficients[20];
         if (mode == -2) {
@@ -295,7 +295,7 @@ extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativeBitmap_filterColor(J
                                                                                jint source,
                                                                                jint destination,
                                                                                jint mode) {
-    if (mode < 0 || mode > 17) {
+    if (mode < 0 || mode > shiraz::kMultiplyMode) {
         error(env, "java/lang/IllegalArgumentException", "Unsupported color filter mode");
         return 0;
     }
@@ -319,7 +319,7 @@ extern "C" JNIEXPORT jint JNICALL Java_shiraz_runtime_NativeBitmap_filterColorMa
 
 extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeBitmap_composite(
     JNIEnv* env, jclass, jintArray destination, jintArray source, jintArray coverage, jint mode) {
-    if (!destination || !source || !coverage || mode < 0 || mode > 17) {
+    if (!destination || !source || !coverage || mode < 0 || mode > shiraz::kMultiplyMode) {
         error(env, "java/lang/IllegalArgumentException", "Transfer arrays/mode");
         return;
     }
@@ -375,9 +375,9 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeBitmap_shadow(
         if (!destination || !mask || width <= 0 || height <= 0 || mw <= 0 || mh <= 0 || mw > 8192 ||
             mh > 8192 || int64_t(mw) * mh > 4 * 1024 * 1024 || pad < 0 ||
             int64_t(right) - left + 2LL * pad != mw || int64_t(bottom) - top + 2LL * pad != mh ||
-            rx < 0 || ry < 0 || rx > 512 || ry > 512 || mode < 0 || mode > 17 || left < 0 ||
-            top < 0 || right < left || bottom < top || right > width || bottom > height ||
-            env->GetArrayLength(destination) != int64_t(width) * height ||
+            rx < 0 || ry < 0 || rx > 512 || ry > 512 || mode < 0 || mode > shiraz::kMultiplyMode ||
+            left < 0 || top < 0 || right < left || bottom < top || right > width ||
+            bottom > height || env->GetArrayLength(destination) != int64_t(width) * height ||
             env->GetArrayLength(mask) != int64_t(mw) * mh)
             throw std::invalid_argument("Shadow buffers/geometry");
         const int count = mw * mh;

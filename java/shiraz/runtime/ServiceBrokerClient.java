@@ -375,11 +375,11 @@ public final class ServiceBrokerClient implements Closeable {
         return listSyncAdapters(false);
     }
     /** Separate connection so APK verification and user consent never hold the main broker lock. */
-    synchronized ParcelFileDescriptor openPackageInstall(String expected)throws IOException {
+    synchronized ParcelFileDescriptor openPackageChange(String expected,boolean removal)throws IOException {
         if(closed)throw new IOException("Broker closed");
         StringWriter request=new StringWriter();
         try(JsonWriter out=new JsonWriter(request)){
-            out.beginObject().name("op").value("open_package_install")
+            out.beginObject().name("op").value(removal?"open_package_removal":"open_package_install")
                 .name("package").value(expected==null?"":expected).endObject();
         }
         NativeIpc.send(channel.getFd(),request.toString().getBytes(StandardCharsets.UTF_8),new int[0]);

@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'src'))
 from package_aot import compile_package  # noqa: E402
 from package_desktop import package_desktop  # noqa: E402
+from standalone_notices import rust_notices  # noqa: E402
 from retain_appimages import prune  # noqa: E402
 
 from shiraz.apk import FormatError, inspect_apk  # noqa: E402
@@ -313,6 +314,14 @@ def require_architecture(path, architecture):
         raise RuntimeError('Package ELF architecture mismatch: ' + str(path))
 
 
+def require_rust_launcher(path, architecture, version):
+    """Validate the build ID without running a binary from a template."""
+    require_architecture(path, architecture)
+    marker = f'Shiraz Rust AppImage launcher {version}\n'.encode('ascii')
+    if path.stat().st_size > 64 << 20 or marker not in path.read_bytes():
+        raise RuntimeError(f'Rebuild the Rust AppImage launcher for Shiraz {version}')
+
+
 def writable_staging_tree(appdir):
     if appdir.is_symlink():
         raise RuntimeError('AppDir staging path must not be a symlink')
@@ -326,6 +335,21 @@ def writable_staging_tree(appdir):
 def remove_staging_tree(appdir):
     writable_staging_tree(appdir)
     shutil.rmtree(appdir)
+
+
+def nix_art_libraries(host_lib, store=Path('/nix/store')):
+    """ART may have been bootstrapped by linking a packaged Nix closure."""
+    source = (host_lib / 'libjavacore.so').resolve()
+    suffix = Path('context/art_standalone/out/host/linux-x86/lib64/libjavacore.so')
+    if not source.is_relative_to(store):
+        return None
+    package = store / source.relative_to(store).parts[0]
+    if source != package / suffix:
+        return None
+    libraries = package / '.local/lib-nix'
+    if libraries.is_dir() and libraries.resolve().is_relative_to(store):
+        return libraries
+    return None
 
 
 class Libraries:
@@ -344,7 +368,24 @@ class Libraries:
         # copy instead of triggering Conflicting library against NDK build/liblog.so.
         roots = [str(HOST / 'lib64'), str(ROOT / 'build'), str(ROOT / '.local/lib')]
         roots += [p for p in os.environ.get('SHIRAZ_SYSTEM_LIBRARY_PATH', '').split(':') if p]
+        # Resolve older ART-only SONAMEs after the explicit build shell paths.
+        art_libraries = nix_art_libraries(HOST / 'lib64')
+        if art_libraries is not None:
+            roots.append(str(art_libraries))
         self.env = dict(os.environ, LD_LIBRARY_PATH=':'.join(roots))
+        # A NixOS host's /bin/sh can require a newer libc than the pinned
+        # build shell. Keep the build library path out of ldd's interpreter.
+        loader = (
+            'ld-linux-aarch64.so.1' if platform.machine() == 'aarch64' else 'ld-linux-x86-64.so.2'
+        )
+        self.loader = next(
+            (
+                Path(root) / loader
+                for root in os.environ.get('SHIRAZ_SYSTEM_LIBRARY_PATH', '').split(':')
+                if root and (Path(root) / loader).is_file()
+            ),
+            None,
+        )
 
     def add(self, source, name=None):
         source = Path(source)
@@ -373,9 +414,20 @@ class Libraries:
         if source in self.scanned:
             return
         self.scanned.add(source)
-        result = subprocess.run(
-            ['ldd', str(source)], env=self.env, capture_output=True, text=True, check=True
-        )
+        command = ['ldd', str(source)]
+        if self.loader:
+            command = [
+                str(self.loader),
+                '--library-path',
+                self.env['LD_LIBRARY_PATH'],
+                '--list',
+                str(source),
+            ]
+        result = subprocess.run(command, env=self.env, capture_output=True, text=True)
+        if result.returncode:
+            raise RuntimeError(
+                f'Cannot resolve dependencies of {source.name}: {result.stderr.strip()}'
+            )
         for line in result.stdout.splitlines():
             if 'not found' in line:
                 raise RuntimeError('Unresolved ELF dependency: ' + line.strip())
@@ -578,6 +630,11 @@ def package_display(libraries, multiarch):
     if (appdir / 'usr/lib/libEGL.so.1').is_file():
         libraries.system('libEGL_mesa.so.0')
         dri_roots = (
+            *(
+                Path(path) / 'dri'
+                for path in os.environ.get('SHIRAZ_SYSTEM_LIBRARY_PATH', '').split(':')
+                if path
+            ),
             Path('/usr/lib') / multiarch / 'dri',
             Path('/lib') / multiarch / 'dri',
             Path('/usr/lib/dri'),
@@ -739,7 +796,9 @@ def build(args):
     share.mkdir(parents=True)
     binaries = appdir / 'usr/bin'
     binaries.mkdir(parents=True)
-    copy_file(ROOT / 'build/shiraz-app', binaries / 'shiraz-app')
+    launcher = ROOT / 'build/shiraz-appimage-run'
+    require_rust_launcher(launcher, architecture, version)
+    copy_file(launcher, binaries / 'shiraz-app')
     copy_file(ROOT / 'packaging/AppRun', appdir / 'AppRun')
     (appdir / 'AppRun').chmod(0o755)
     libraries = Libraries(appdir)
@@ -878,8 +937,15 @@ def build(args):
     copy_file(runtime, installer / 'runtime')
     package_bionic_libc(libraries)
     notices(share, libraries)
+    rust_notices(
+        ROOT / 'rust/Cargo.toml',
+        ['shiraz-appimage-run'],
+        share / 'licenses/Rust-AppImage.txt',
+        target=f'{architecture}-unknown-linux-gnu',
+    )
     provenance = {
         'format': 'Shiraz AppImage v1',
+        'launcher': 'shiraz-appimage-run',
         'version': version,
         'apk_sha256': report['apk_sha256'],
         'package': package,

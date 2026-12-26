@@ -40,7 +40,7 @@ def license_texts(archive, package, checksum):
     return texts
 
 
-def rust_notices(manifest, programs, dest):
+def rust_notices(manifest, programs, dest, *, target=None):
     """Only include registry dependencies of the binaries in this target."""
     cmd = [
         os.environ.get('CARGO', 'cargo'),
@@ -50,7 +50,7 @@ def rust_notices(manifest, programs, dest):
         '--manifest-path',
         str(manifest),
         '--target',
-        f'{platform.machine()}-unknown-linux-musl',
+        target or f'{platform.machine()}-unknown-linux-musl',
         '--edges',
         'normal',
         '--prefix',

@@ -3,16 +3,19 @@ package android.graphics;
 
 /** Bounded CPU shader composition in device coordinates. */
 public class ComposeShader extends Shader {
- final Shader destination,source;final PorterDuff.Mode mode;
+ final Shader destination,source;final int mode;
  public ComposeShader(Shader a,Shader b,PorterDuff.Mode mode){
   if(a==null||b==null||mode==null)throw new NullPointerException("shaders/mode");
-  destination=a;source=b;this.mode=mode;
+  destination=a;source=b;this.mode=mode.ordinal();
  }
- public ComposeShader(Shader a,Shader b,Xfermode mode){this(a,b,mode(mode));}
- private static PorterDuff.Mode mode(Xfermode value){
-  if(value==null)return PorterDuff.Mode.SRC_OVER;
+ public ComposeShader(Shader a,Shader b,Xfermode mode){
+  if(a==null||b==null)throw new NullPointerException("shaders");
+  destination=a;source=b;this.mode=mode(mode);
+ }
+ private static int mode(Xfermode value){
+  if(value==null)return PorterDuff.Mode.SRC_OVER.ordinal();
   if(!(value instanceof PorterDuffXfermode))throw new UnsupportedOperationException("ComposeShader transfer mode");
-  return ((PorterDuffXfermode)value).mode;
+  return ((PorterDuffXfermode)value).nativeMode;
  }
  Bitmap raster(int width,int height,float[] matrix,boolean filter,int color){return raster(this,width,height,matrix,filter,color,0,new long[]{0});}
  private static Bitmap raster(Shader shader,int width,int height,float[] matrix,boolean filter,int color,int depth,long[] budget){
@@ -27,7 +30,7 @@ public class ComposeShader extends Shader {
    Bitmap a=raster(group.destination,width,height,child,filter,color,depth+1,budget);
    try{
     Bitmap b=raster(group.source,width,height,child,filter,color,depth+1,budget);
-    try{int[] coverage=new int[width*height];java.util.Arrays.fill(coverage,-1);shiraz.runtime.NativeBitmap.composite(a.pixels,b.pixels,coverage,group.mode.ordinal());}
+    try{int[] coverage=new int[width*height];java.util.Arrays.fill(coverage,-1);shiraz.runtime.NativeBitmap.composite(a.pixels,b.pixels,coverage,group.mode);}
     finally{b.recycle();}
     return a;
    }catch(RuntimeException|Error failure){a.recycle();throw failure;}

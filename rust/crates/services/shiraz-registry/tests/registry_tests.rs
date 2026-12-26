@@ -519,6 +519,26 @@ fn test_enroll_upgrade_rejections_retire_and_uid_monotonicity() {
         Err(RegistryError::Format(_))
     ));
 
+    let lease = reg.lease("test.app.one", &r2.apk_sha256).unwrap();
+    assert!(matches!(
+        reg.retire_when_idle(
+            "test.app.one",
+            &r2.apk_sha256,
+            i64::from(r2.uid),
+            || panic!("active app removed")
+        ),
+        Err(RegistryError::LockBusy(_))
+    ));
+    drop(lease);
+    assert!(
+        reg.retire_when_idle(
+            "test.app.one",
+            &r1.apk_sha256,
+            i64::from(r2.uid),
+            || panic!("replacement removed")
+        )
+        .is_err()
+    );
     // Retire retains APK, reserves UID, next enroll gets strictly greater UID
     assert!(
         reg.retire("test.app.one", &r2.apk_sha256, i64::from(r2.uid))

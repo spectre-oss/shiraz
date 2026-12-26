@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Native `SHIRAZ01` AppImage launcher replacing `packaging/app_run.cpp`.
 
+mod host_mesa;
 mod offline;
 mod overlay;
 
@@ -13,7 +14,7 @@ use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use shiraz_desktop::{DesktopInstallOptions, install_desktop_app};
+use shiraz_desktop::{DesktopInstallOptions, install::install_packaged_app};
 use shiraz_platform::abi::{HostOs, current_machine, host_page_size, native_abi};
 use shiraz_platform::lock::{atomic_write_private, ensure_private_dir};
 use shiraz_platform::paths::resolve_non_strict;
@@ -56,7 +57,7 @@ Usage: AppRun [--width N] [--height N] [--frames N]
               [--snapshot /absolute/new.ppm] [--data-dir /absolute/directory]
               [--appdir /absolute/AppDir]
               [--sandbox | --no-sandbox] [--no-internet]
-              [--version] [--diagnose] [--json] [--help]
+              [--version] [--launcher-version] [--diagnose] [--json] [--help]
        AppRun install  (extract runtime and register a per-user desktop launcher)
 Runs this packaged APK using standalone ART and Shiraz.
 Linux Landlock filesystem sandboxing is enabled by default outside Flatpak;
@@ -846,6 +847,7 @@ fn migrate_legacy_launcher(data_dir: &Path, package: &str) {
 
 fn install_desktop_from_appdir(
     root: &Path,
+    payload_root: &Path,
     facts: &LaunchFacts,
     opts: &CliOptions,
 ) -> Result<(), String> {
@@ -890,6 +892,10 @@ fn install_desktop_from_appdir(
             .tempdir_in(&base)
             .map_err(|err| format!("Cannot create install staging dir: {err}"))?;
         copy_appdir_recursive(&canonical_root, stage.path(), &canonical_root)?;
+        if payload_root != root {
+            overlay::install_payload(payload_root, stage.path())
+                .map_err(|err| format!("Cannot install application payload: {err}"))?;
+        }
         fs::rename(stage.path(), &target)
             .map_err(|err| format!("Cannot finalize installed runtime: {err}"))?;
         let _ = stage.keep();
@@ -917,10 +923,9 @@ fn install_desktop_from_appdir(
     install_opts.allow_network = !opts.no_internet;
     install_opts.applications_dir = Some(data.join("applications"));
     install_opts.executable = Some(installed_apprun.to_string_lossy().into_owned());
-    install_opts.extra_prefix_args = Some(Vec::new());
     install_opts.shiraz_version = Some(facts.version.clone());
 
-    let result = install_desktop_app(&install_opts)
+    let result = install_packaged_app(&install_opts)
         .map_err(|err| format!("Desktop installation failed: {err}"))?;
     migrate_legacy_launcher(&data, &facts.package);
     println!(
@@ -1056,6 +1061,7 @@ fn redirect_stdio_to_logs(work: &Path) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 fn apply_appimage_sandbox(
     root: &Path,
+    payload_root: &Path,
     data: &Path,
     cache: &Path,
     snapshot: &str,
@@ -1069,11 +1075,26 @@ fn apply_appimage_sandbox(
         }
     };
     add_existing(&mut ro, root);
+    if payload_root != root {
+        add_existing(&mut ro, payload_root);
+    }
+    if let Some(input) = std::env::var_os("SHIRAZ_LIVE_INPUT") {
+        let path = Path::new(&input);
+        if path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            add_existing(&mut ro, path);
+        }
+    }
     for sys_path in LINUX_RO_SYSTEM_PATHS {
         add_existing(&mut ro, Path::new(sys_path));
     }
     let mut rw = Vec::new();
     add_existing(&mut rw, data);
+    for node in shiraz_sandbox::linux_landlock::render_nodes() {
+        add_existing(&mut rw, &node);
+    }
+    for path in ["/dev/null", "/dev/zero"] {
+        add_existing(&mut rw, Path::new(path));
+    }
     add_existing(&mut rw, cache);
     add_existing(&mut rw, Path::new("/tmp"));
     add_existing(&mut rw, Path::new("/dev/shm"));
@@ -1100,6 +1121,8 @@ fn apply_appimage_sandbox(
 #[allow(clippy::too_many_arguments)]
 fn configure_runtime_env(
     root: &Path,
+    native_dir: &Path,
+    host_mesa: Option<&host_mesa::HostMesa>,
     usr: &Path,
     share: &Path,
     lib: &Path,
@@ -1148,7 +1171,17 @@ fn configure_runtime_env(
     let mesa_vendor = usr.join("share/glvnd/egl_vendor.d/50_mesa.json");
     let force_sw_gl =
         std::env::var_os("SHIRAZ_FORCE_SOFTWARE_GL").as_deref() == Some(OsStr::new("1"));
-    if mesa_vendor.is_file() && (!in_flatpak || force_sw_gl) {
+    if let Some(host) = host_mesa {
+        if std::env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_none() {
+            set_env(
+                "__EGL_VENDOR_LIBRARY_FILENAMES",
+                &host.vendor.to_string_lossy(),
+            );
+        }
+        if std::env::var_os("LIBGL_DRIVERS_PATH").is_none() {
+            set_env("LIBGL_DRIVERS_PATH", &host.drivers.to_string_lossy());
+        }
+    } else if mesa_vendor.is_file() && (!in_flatpak || force_sw_gl) {
         if std::env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_none() {
             set_env(
                 "__EGL_VENDOR_LIBRARY_FILENAMES",
@@ -1195,7 +1228,7 @@ fn configure_runtime_env(
     if facts.digitalis {
         set_env(
             "BERBERIS_GUEST_LD_LIBRARY_PATH",
-            &usr.join("android-lib").to_string_lossy(),
+            &native_dir.to_string_lossy(),
         );
         set_env(
             "SHIRAZ_ANDROID_FONT_DIR",
@@ -1209,10 +1242,7 @@ fn configure_runtime_env(
         set_env("SHIRAZ_ANDROID_RELEASE", "8.1");
         unset_env("BIONIC_LD_LIBRARY_PATH");
     } else if facts.native {
-        set_env(
-            "BIONIC_LD_LIBRARY_PATH",
-            &usr.join("android-lib").to_string_lossy(),
-        );
+        set_env("BIONIC_LD_LIBRARY_PATH", &native_dir.to_string_lossy());
         set_env(
             "SHIRAZ_ANDROID_FONT_DIR",
             &share.join("fonts").to_string_lossy(),
@@ -1238,8 +1268,8 @@ fn configure_runtime_env(
     Ok(())
 }
 
-fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
-    if root.to_string_lossy().contains(':') {
+fn launch_app(root: &Path, payload_root: &Path, opts: &CliOptions) -> Result<(), String> {
+    if root.to_string_lossy().contains(':') || payload_root.to_string_lossy().contains(':') {
         return Err("AppDir path cannot contain a colon (Java classpath separator)".to_owned());
     }
     let usr = root.join("usr");
@@ -1247,8 +1277,21 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
     let lib = usr.join("lib");
     let art = usr.join("art");
 
-    let facts_text = read_limited_text(&share.join("launch.properties"), 16_384)?;
+    let app = payload_root.join("usr/share/shiraz");
+    let facts_text = read_limited_text(&app.join("launch.properties"), 16_384)?;
     let facts = parse_launch_properties(&facts_text)?;
+    let native_dir = if facts.digitalis && payload_root.join("usr/android-lib-arm64").is_dir() {
+        payload_root.join("usr/android-lib-arm64")
+    } else {
+        payload_root.join("usr/android-lib")
+    };
+    let version = share.join("VERSION");
+    if version.is_file() && read_limited_text(&version, 64)?.trim() != facts.version {
+        return Err(
+            "Application and runtime versions differ. Rebuild with the matching Shiraz base."
+                .to_owned(),
+        );
+    }
     let in_flatpak = is_in_flatpak();
 
     if opts.version {
@@ -1256,7 +1299,7 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
         return Ok(());
     }
     if opts.install {
-        return install_desktop_from_appdir(root, &facts, opts);
+        return install_desktop_from_appdir(root, payload_root, &facts, opts);
     }
 
     let mut boot_parts = Vec::with_capacity(BOOT_JARS.len());
@@ -1289,10 +1332,10 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
         active_loader.clone(),
         art.join("bin/dalvikvm"),
         usr.join("bin/dex2oat"),
-        share.join("original.apk"),
+        app.join("original.apk"),
         share.join("shiraz-framework.jar"),
         share.join("framework-res.apk"),
-        share.join("application.properties"),
+        app.join("application.properties"),
         share.join("fonts.conf"),
         share.join("cacerts.jks"),
         share.join("espeak-ng-data/phondata"),
@@ -1300,6 +1343,12 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
         require_file(&required)?;
     }
 
+    let browser_runtime = opts.no_sandbox
+        && std::env::var_os("SHIRAZ_BROWSER_RUNTIME").as_deref() == Some(OsStr::new("1"));
+    if !browser_runtime {
+        // SAFETY: this launcher runs single-threaded until exec.
+        unsafe { std::env::remove_var("SHIRAZ_BROWSER_RUNTIME") };
+    }
     let mode = parse_art_mode()?;
     if mode == "jit" {
         require_file(&lib.join("libart-compiler.so"))?;
@@ -1342,9 +1391,9 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
         return Err("Packaged Digitalis ARM64 translation requires an x86_64 host".to_owned());
     }
     if facts.digitalis {
-        let android_lib = usr.join("android-lib");
+        let android_lib = &native_dir;
         if !android_lib.is_dir()
-            || fs::read_dir(&android_lib)
+            || fs::read_dir(android_lib)
                 .map_err(|err| format!("Cannot read android-lib: {err}"))?
                 .next()
                 .is_none()
@@ -1359,9 +1408,9 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
             require_file(&req)?;
         }
     } else if facts.native {
-        let android_lib = usr.join("android-lib");
+        let android_lib = &native_dir;
         if !android_lib.is_dir()
-            || fs::read_dir(&android_lib)
+            || fs::read_dir(android_lib)
                 .map_err(|err| format!("Cannot read android-lib: {err}"))?
                 .next()
                 .is_none()
@@ -1380,6 +1429,28 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    let host_mesa = if !in_flatpak
+        && std::env::var_os("SHIRAZ_FORCE_SOFTWARE_GL").as_deref() != Some(OsStr::new("1"))
+        && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").as_deref() != Some(OsStr::new("1"))
+        && !shiraz_sandbox::linux_landlock::render_nodes().is_empty()
+    {
+        host_mesa::HostMesa::detect()
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    let host_mesa: Option<host_mesa::HostMesa> = None;
+    let library_path = if let Some(host) = &host_mesa {
+        let mut paths = host.search.clone();
+        paths.push(lib.clone());
+        std::env::join_paths(paths)
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        library_path
+    };
     let effective_library_path = if facts.digitalis {
         format!("{}:{library_path}", digitalis_dir.display())
     } else {
@@ -1402,7 +1473,10 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
     let data = absolute_canonical(&data, "data directory")?;
     let cache = absolute_canonical(&cache, "cache directory")?;
     let state = absolute_canonical(&state, "state directory")?;
-    if data.starts_with(root) || cache.starts_with(root) || state.starts_with(root) {
+    if [&data, &cache, &state]
+        .iter()
+        .any(|path| path.starts_with(root) || path.starts_with(payload_root))
+    {
         return Err("Writable directories must be outside AppDir".to_owned());
     }
 
@@ -1410,7 +1484,7 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
         let req = absolute_canonical(Path::new(&opts.snapshot), "snapshot")?;
         let is_ppm = req.extension() == Some(OsStr::new("ppm"));
         let already_exists = fs::symlink_metadata(&req).is_ok();
-        if !is_ppm || req.starts_with(root) || already_exists {
+        if !is_ppm || req.starts_with(root) || req.starts_with(payload_root) || already_exists {
             return Err("Snapshot must be a new .ppm file outside AppDir".to_owned());
         }
         if !req.parent().is_some_and(Path::is_dir) {
@@ -1467,14 +1541,14 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
             .map_err(|err| format!("Cannot create run subdir {child}: {err}"))?;
     }
 
-    let mut metadata = read_limited_text(&share.join("application.properties"), 4 * 1024 * 1024)?;
+    let mut metadata = read_limited_text(&app.join("application.properties"), 4 * 1024 * 1024)?;
     if !metadata.is_empty() && !metadata.ends_with('\n') {
         metadata.push('\n');
     }
     for (k, v) in [
         (
             "sourceDir",
-            share.join("original.apk").to_string_lossy().into_owned(),
+            app.join("original.apk").to_string_lossy().into_owned(),
         ),
         ("dataDir", data.to_string_lossy().into_owned()),
         ("firstInstallTime", first_install.to_string()),
@@ -1485,7 +1559,7 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
     if facts.native {
         metadata.push_str(&format!(
             "nativeLibraryDir={}\n",
-            properties_escape(&usr.join("android-lib").to_string_lossy())
+            properties_escape(&native_dir.to_string_lossy())
         ));
     }
     let properties = work.join("application.properties");
@@ -1494,6 +1568,8 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
 
     configure_runtime_env(
         root,
+        &native_dir,
+        host_mesa.as_ref(),
         &usr,
         &share,
         &lib,
@@ -1538,7 +1614,7 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
             "libshiraz-android-fonts.so:libshiraz-android-process.so".to_owned(),
         );
     }
-    if (facts.aot || runtime_base_aot) && mode != "interpreter" {
+    if (facts.aot || runtime_base_aot) && (mode != "interpreter" || browser_runtime) {
         let logical = BOOT_JARS
             .iter()
             .map(|j| format!("/shiraz/boot/{j}"))
@@ -1561,12 +1637,16 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
     }
 
     let java_lib_path = if facts.native {
-        format!("{}:{}", lib.display(), usr.join("android-lib").display())
+        format!("{}:{}", lib.display(), native_dir.display())
     } else {
         lib.to_string_lossy().into_owned()
     };
     args.extend([
-        format!("-Xcompiler:{}", usr.join("bin/dex2oat").display()),
+        if browser_runtime {
+            "-Xcompiler:none".to_owned()
+        } else {
+            format!("-Xcompiler:{}", usr.join("bin/dex2oat").display())
+        },
         format!("-Djava.library.path={java_lib_path}"),
         format!(
             "-Dshiraz.frameworkResources={}",
@@ -1586,7 +1666,7 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
         format!(
             "{}:{}",
             share.join("shiraz-framework.jar").display(),
-            share.join("original.apk").display()
+            app.join("original.apk").display()
         ),
         "shiraz.runtime.ActivityRunner".to_owned(),
         facts.package.clone(),
@@ -1610,13 +1690,15 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
     );
 
     #[cfg(unix)]
-    redirect_stdio_to_logs(&logs)?;
+    if !browser_runtime {
+        redirect_stdio_to_logs(&logs)?;
+    }
 
     std::env::set_current_dir(&data).map_err(|err| format!("enter app data directory: {err}"))?;
 
     #[cfg(target_os = "linux")]
     if !in_flatpak && !opts.no_sandbox {
-        apply_appimage_sandbox(root, &data, &cache, &snapshot)?;
+        apply_appimage_sandbox(root, payload_root, &data, &cache, &snapshot)?;
     }
 
     #[cfg(unix)]
@@ -1639,87 +1721,6 @@ fn launch_app(root: &Path, opts: &CliOptions) -> Result<(), String> {
     }
 }
 
-fn merge_overlay_into_temp(
-    base_root: &Path,
-    extracted_overlay: &Path,
-    merged_dir: &Path,
-) -> Result<(), String> {
-    #[cfg(unix)]
-    fn mirror_entries(src: &Path, dst: &Path) -> Result<(), String> {
-        fs::create_dir_all(dst)
-            .map_err(|err| format!("Cannot create overlay dir {}: {err}", dst.display()))?;
-        for entry_res in fs::read_dir(src)
-            .map_err(|err| format!("Cannot read base AppDir {}: {err}", src.display()))?
-        {
-            let entry = entry_res.map_err(|err| format!("AppDir entry error: {err}"))?;
-            let src_path = entry.path();
-            let dst_path = dst.join(entry.file_name());
-            let meta = fs::symlink_metadata(&src_path)
-                .map_err(|err| format!("Cannot stat {}: {err}", src_path.display()))?;
-            if meta.is_dir() && !meta.file_type().is_symlink() {
-                mirror_entries(&src_path, &dst_path)?;
-            } else if meta.file_type().is_symlink() {
-                let target = fs::read_link(&src_path)
-                    .map_err(|err| format!("Cannot read symlink {}: {err}", src_path.display()))?;
-                std::os::unix::fs::symlink(&target, &dst_path)
-                    .map_err(|err| format!("Cannot symlink {}: {err}", dst_path.display()))?;
-            } else {
-                std::os::unix::fs::symlink(&src_path, &dst_path)
-                    .map_err(|err| format!("Cannot link {}: {err}", dst_path.display()))?;
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    fn apply_overlay(src: &Path, dst: &Path) -> Result<(), String> {
-        fs::create_dir_all(dst)
-            .map_err(|err| format!("Cannot create overlay dir {}: {err}", dst.display()))?;
-        for entry_res in fs::read_dir(src)
-            .map_err(|err| format!("Cannot read overlay {}: {err}", src.display()))?
-        {
-            let entry = entry_res.map_err(|err| format!("Overlay entry error: {err}"))?;
-            let src_path = entry.path();
-            let dst_path = dst.join(entry.file_name());
-            let meta = fs::symlink_metadata(&src_path)
-                .map_err(|err| format!("Cannot stat {}: {err}", src_path.display()))?;
-            if meta.is_dir() && !meta.file_type().is_symlink() {
-                apply_overlay(&src_path, &dst_path)?;
-            } else {
-                if fs::symlink_metadata(&dst_path).is_ok() {
-                    fs::remove_file(&dst_path)
-                        .map_err(|err| format!("Cannot replace {}: {err}", dst_path.display()))?;
-                }
-                if meta.file_type().is_symlink() {
-                    let target = fs::read_link(&src_path).map_err(|err| {
-                        format!("Cannot read symlink {}: {err}", src_path.display())
-                    })?;
-                    std::os::unix::fs::symlink(&target, &dst_path)
-                        .map_err(|err| format!("Cannot symlink {}: {err}", dst_path.display()))?;
-                } else {
-                    std::os::unix::fs::symlink(&src_path, &dst_path).map_err(|err| {
-                        format!("Cannot link overlay {}: {err}", dst_path.display())
-                    })?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    {
-        mirror_entries(base_root, merged_dir)?;
-        apply_overlay(extracted_overlay, merged_dir)?;
-        Ok(())
-    }
-
-    #[cfg(not(unix))]
-    {
-        let _ = (base_root, extracted_overlay, merged_dir);
-        Err("SHIRAZ01 AppDir overlay merging requires Unix".to_owned())
-    }
-}
-
 fn run() -> Result<(), String> {
     #[cfg(unix)]
     // SAFETY: `umask` sets the calling process file-creation mask and cannot fail.
@@ -1728,6 +1729,18 @@ fn run() -> Result<(), String> {
     }
 
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args == ["--launcher-version"] {
+        // Also lets the base builder reject a stale binary without executing
+        // a launcher from the supplied tarball.
+        print!(
+            "{}",
+            concat!(
+                "Shiraz Rust AppImage launcher ",
+                include_str!("../../../../VERSION")
+            )
+        );
+        return Ok(());
+    }
     let opts = parse_args(&raw_args)?;
     if opts.help {
         print!("{HELP_TEXT}");
@@ -1739,27 +1752,21 @@ fn run() -> Result<(), String> {
         return run_diagnose(&root, packaged_layout, &opts);
     }
 
-    // If an appended SHIRAZ01 overlay exists on APPIMAGE, verify and cache it atomically,
-    // then layer it over a temporary merged view of the mounted AppDir.
-    if let Some(appimage) = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty())
+    // Keep the mounted runtime and the content-addressed APK payload separate.
+    // Landlock follows links to the original files. A temporary symlink farm would
+    // grant access to neither source, and exec would leave it behind after exit.
+    let payload_root = if let Some(appimage) =
+        std::env::var_os("APPIMAGE").filter(|v| !v.is_empty())
         && let Some((footer, payload)) = overlay::read_verified_payload(Path::new(&appimage))
             .map_err(|err| format!("SHIRAZ01 overlay verification failed: {err}"))?
     {
         let cache_base = resolve_xdg("XDG_CACHE_HOME", ".cache")?.join("shiraz-apps/overlays");
-        let extracted = overlay::extract_overlay_atomic(&payload, &cache_base, &footer.sha256)
-            .map_err(|err| format!("SHIRAZ01 overlay extraction failed: {err}"))?;
-        let merged_parent = resolve_xdg("XDG_CACHE_HOME", ".cache")?.join("shiraz-apps/merged");
-        ensure_private_dir(&merged_parent)
-            .map_err(|err| format!("Cannot create overlay merge dir: {err}"))?;
-        let merged = tempfile::Builder::new()
-            .prefix("run-")
-            .tempdir_in(&merged_parent)
-            .map_err(|err| format!("Cannot create temp merged AppDir: {err}"))?;
-        merge_overlay_into_temp(&root, &extracted, merged.path())?;
-        return launch_app(merged.path(), &opts);
-    }
-
-    launch_app(&root, &opts)
+        overlay::extract_overlay_atomic(&payload, &cache_base, &footer.sha256)
+            .map_err(|err| format!("SHIRAZ01 overlay extraction failed: {err}"))?
+    } else {
+        root.clone()
+    };
+    launch_app(&root, &payload_root, &opts)
 }
 
 fn main() -> ExitCode {

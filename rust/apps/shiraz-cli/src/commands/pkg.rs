@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Packaging subcommands (`pkg appimage`, `pkg flatpak`, `pkg deb`).
 
-use std::path::PathBuf;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
-use shiraz_pkg::appimage::{AppImageBuildOptions, build_appimage_from_base};
+use shiraz_pkg::appimage::{AppImageBuildOptions, build_appimage_from_base, rust_base_identity};
 use shiraz_pkg::deb::{DebConfig, build_deb_file};
 use shiraz_pkg::flatpak::{FlatpakBuildOptions, build_flatpak_from_base};
 
@@ -39,11 +40,11 @@ pub struct AppimageArgs {
         help = "Enable Digitalis ARM64-on-x86_64 native bridge metadata and payload directory"
     )]
     pub digitalis: bool,
-    #[arg(long, help = "Target architecture (default: host arch)")]
+    #[arg(long, help = "Target architecture (default: bundled CPU)")]
     pub arch: Option<String>,
     #[arg(long, help = "Display name override")]
     pub name: Option<String>,
-    #[arg(long, help = "Shiraz version string override")]
+    #[arg(long, help = "Bundled Shiraz version for unmarked bases")]
     pub version: Option<String>,
 }
 
@@ -97,13 +98,40 @@ fn default_host_arch() -> String {
     }
 }
 
+fn appimage_target(
+    base: &Path,
+    arch: Option<String>,
+    version: Option<String>,
+) -> CliResult<(String, String)> {
+    let mut image = std::fs::File::open(base)?;
+    let len = image.metadata()?.len();
+    image.seek(SeekFrom::Start(len.saturating_sub(128)))?;
+    let mut tail = Vec::new();
+    image.take(128).read_to_end(&mut tail)?;
+    if let Some((cpu, release)) = rust_base_identity(&tail)? {
+        if arch.as_deref().is_some_and(|a| a != cpu)
+            || version.as_deref().is_some_and(|v| v != release)
+        {
+            return Err(CliError::Message(format!(
+                "AppImage base contains Shiraz {release} for {cpu}. Remove conflicting --arch or --version."
+            )));
+        }
+        Ok((cpu.to_owned(), release.to_owned()))
+    } else {
+        // Locally generated bases from before the tag require an explicit
+        // version. Never inherit VERSION from an unrelated checkout.
+        let version = version.ok_or_else(|| CliError::Message(
+            "Missing Rust runtime identity. Download the latest Shiraz Browser Base or specify --version for an unmarked Rust base.".to_owned()))?;
+        Ok((arch.unwrap_or_else(default_host_arch), version))
+    }
+}
+
 pub fn cmd_pkg(args: PkgArgs) -> CliResult<i32> {
     match args.command {
         PkgCommand::Appimage(sub) => {
-            let (root, _) = resolve_shiraz_paths();
-            let version = sub.version.unwrap_or_else(|| read_shiraz_version(&root));
+            let (architecture, version) = appimage_target(&sub.base, sub.arch, sub.version)?;
             let options = AppImageBuildOptions {
-                architecture: sub.arch.unwrap_or_else(default_host_arch),
+                architecture,
                 version,
                 name: sub.name,
                 digitalis: sub.digitalis,

@@ -1,7 +1,7 @@
 # Shiraz browser AppImage & Flatpak builder
 
 Each generic x86_64 or ARM64 (aarch64) base contains the Shiraz runtime but no APK:
-- **AppImage base (`Shiraz-Browser-Base-<ver>-<arch>.AppImage`)**: the Go/WASM module parses the APK's Android binary manifest, generates Shiraz launch metadata, and appends an application overlay footer to the base AppImage.
+- **AppImage base (`Shiraz-Browser-Base-<ver>-<arch>.AppImage`)** includes the Rust launcher, framework and ART runtime from the same release. The WebAssembly builder and `shiraz pkg appimage` both append the APK and its launch metadata. The Rust launcher verifies the payload and opens it with the bundled Linux loader.
 - **Flatpak base (`Shiraz-Flatpak-Base-<ver>-<arch>.flatpak-base`)**: contains a pre-compressed OSTree static-delta runtime part (`Part 0`) and subtree checksum index for `org.freedesktop.Platform/<arch>/24.08`. The Go/WASM module hashes only the APK, native libraries, desktop entry, icon, and Flatpak metadata into an uncompressed overlay part (`Part 1`) and emits a standard single-file `.flatpak` bundle installable with `flatpak install --user`.
 
 ## Build the bases once on Linux
@@ -14,10 +14,20 @@ For an **AppImage** base:
 ```sh
 make appimage APK=/path/to/app.apk AOT=0
 python3 scripts/make_runtime_template.py build/appimage/PACKAGE.AppDir build/runtime-template.tar.gz
-cd go-wasm/launcher
-go build -o ../../build/shiraz-payload-launcher .
-cd ../..
-python3 scripts/make_browser_base.py build/runtime-template.tar.gz build/shiraz-payload-launcher dist/Shiraz-Browser-Base-$(cat VERSION)-$(uname -m).AppImage
+python3 scripts/make_browser_base.py build/runtime-template.tar.gz dist/Shiraz-Browser-Base-$(cat VERSION)-$(uname -m).AppImage
+```
+
+Rebuild the template after updating Shiraz. The base builder rejects a launcher
+or framework from another version. The Rust CLI reads the bundled CPU and
+release from the base, even when your checkout has received another update.
+Choose the latest base for your target CPU. A conflicting `--version` or
+`--arch` stops packaging before the output changes.
+
+```sh
+shiraz pkg appimage --base "dist/Shiraz-Browser-Base-$(cat VERSION)-$(uname -m).AppImage" \
+  --apk /path/to/app.apk --output dist/Example.AppImage
+dist/Example.AppImage --launcher-version
+dist/Example.AppImage --version
 ```
 
 For a **Flatpak** base (or a direct native CLI Flatpak bundle):

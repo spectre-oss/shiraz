@@ -47,24 +47,31 @@ public final class HostAppInstaller {
  public interface RemovalResult {void complete(boolean removed);}
  public static boolean handlesRemoval(Intent intent){return intent!=null&&intent.getComponent()==null&&("android.intent.action.DELETE".equals(intent.getAction())||"android.intent.action.UNINSTALL_PACKAGE".equals(intent.getAction()))&&intent.getData()!=null&&"package".equals(intent.getData().getScheme());}
  public static void confirmRemoval(final android.app.Activity activity,Intent intent,final RemovalResult result){
-  final String pkg=intent.getData().getSchemeSpecificPart();final Properties facts=metadata(pkg);
-  if(facts==null||pkg.equals(activity.getPackageName()))throw new ActivityNotFoundException("Installed package cannot be removed here");
+  final String pkg=intent.getData().getSchemeSpecificPart();
+  final boolean system=usesSystemInstaller();
+  final Properties facts=system?null:metadata(pkg);
+  if(!valid(pkg)||(!system&&facts==null)||pkg.equals(activity.getPackageName()))throw new ActivityNotFoundException("Installed package cannot be removed here");
   final android.app.AlertDialog dialog=new android.app.AlertDialog(activity);
-  String label=facts.getProperty("label",pkg);if(label.startsWith("@")||label.trim().isEmpty())label=pkg;
+  String label=system?pkg:facts.getProperty("label",pkg);if(label.startsWith("@")||label.trim().isEmpty())label=pkg;
   dialog.setTitle("Uninstall "+label+"?");
   dialog.setMessage("The installed app will be removed. Saved app data is kept.");
   dialog.setButton(android.content.DialogInterface.BUTTON_NEGATIVE,"Cancel",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int which){result.complete(false);}});
   dialog.setOnCancelListener(new android.content.DialogInterface.OnCancelListener(){public void onCancel(android.content.DialogInterface d){result.complete(false);}});
   final Runnable uninstall=new Runnable(){public void run(){
    final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
-   Thread worker=new Thread(new Runnable(){public void run(){boolean success=false;String why=null;try{remove(activity,pkg);success=true;}catch(IOException error){why=error.getMessage();System.err.println("SHIRAZ_UNINSTALL_FAILED "+error.getClass().getSimpleName());}final boolean removed=success;final String reason=why!=null&&!why.isEmpty()?why:"The app could not be removed. See the installation log for details.";main.post(new Runnable(){public void run(){if(removed)activity.sendBroadcast(new Intent("android.intent.action.PACKAGE_REMOVED").setData(android.net.Uri.parse("package:"+pkg)).putExtra("android.intent.extra.REPLACING",false).putExtra("android.intent.extra.DATA_REMOVED",false));else{android.app.AlertDialog failure=new android.app.AlertDialog(activity);failure.setTitle("Uninstall failed");failure.setMessage(reason);failure.setButton(android.content.DialogInterface.BUTTON_POSITIVE,"OK",(android.content.DialogInterface.OnClickListener)null);failure.show();}result.complete(removed);}});}},"Shiraz uninstall");worker.setDaemon(true);worker.start();
+   Thread worker=new Thread(new Runnable(){public void run(){boolean success=false,cancel=false;String why=null;try{remove(activity,pkg);success=true;}catch(IOException error){cancel=error instanceof InstallException&&((InstallException)error).status==android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED;why=error.getMessage();System.err.println("SHIRAZ_UNINSTALL_FAILED "+error.getClass().getSimpleName());}final boolean removed=success,cancelled=cancel;final String reason=why!=null&&!why.isEmpty()?why:"The app could not be removed. See the installation log for details.";main.post(new Runnable(){public void run(){if(removed)activity.sendBroadcast(new Intent("android.intent.action.PACKAGE_REMOVED").setData(android.net.Uri.parse("package:"+pkg)).putExtra("android.intent.extra.REPLACING",false).putExtra("android.intent.extra.DATA_REMOVED",false));else if(!cancelled){android.app.AlertDialog failure=new android.app.AlertDialog(activity);failure.setTitle("Uninstall failed");failure.setMessage(reason);failure.setButton(android.content.DialogInterface.BUTTON_POSITIVE,"OK",(android.content.DialogInterface.OnClickListener)null);failure.show();}result.complete(removed);}});}},"Shiraz uninstall");worker.setDaemon(true);worker.start();
   }};
-  // Under the macOS launcher the launcher itself asks the user; one question is enough.
-  if(LauncherInbox.active()){uninstall.run();return;}
+  // The host displays an independent approval dialog for broker requests.
+  if(system||LauncherInbox.active()){uninstall.run();return;}
   dialog.setButton(android.content.DialogInterface.BUTTON_POSITIVE,"Uninstall",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int which){uninstall.run();}});
   dialog.show();
  }
+ public static void requestSystemRemoval(Context context,String pkg)throws IOException{
+  if(!usesSystemInstaller()||!valid(pkg)||pkg.equals(context.getPackageName()))throw new IOException("Invalid removal target");
+  changeWithBroker(context,null,pkg);
+ }
  private static void remove(Context context,String pkg)throws IOException{
+  if(usesSystemInstaller()){requestSystemRemoval(context,pkg);return;}
   if(LauncherInbox.active()){LauncherInbox.remove(pkg,context.getPackageName());return;}
   String root=System.getenv("SHIRAZ_APPDIR");if(root==null)throw new IOException("Uninstall requires packaged runtime");
   File template=new File(root),tools=new File(template,"usr/share/shiraz/installer"),state=new File(base("XDG_STATE_HOME",".local/state"),"shiraz");state.mkdirs();
@@ -80,12 +87,16 @@ public final class HostAppInstaller {
   public final int status;
   InstallException(int status,String message){super(message);this.status=status;}
  }
- private static String installWithBroker(Context context,File apk,String expected)throws IOException{
+ private static String changeWithBroker(Context context,File apk,String expected)throws IOException{
+  final boolean removal=apk==null;
+  if(removal&&expected==null)throw new IOException("Missing removal target");
   ServiceBrokerClient broker=RuntimeBroker.client();
   if(broker==null)throw new IOException("No system package installer");
   if(expected!=null&&!valid(expected))throw new IOException("Invalid package name");
-  try(android.os.ParcelFileDescriptor channel=broker.openPackageInstall(expected)){
-   try(android.os.ParcelFileDescriptor input=android.os.ParcelFileDescriptor.open(apk,android.os.ParcelFileDescriptor.MODE_READ_ONLY)){
+  try(android.os.ParcelFileDescriptor channel=broker.openPackageChange(expected,removal)){
+   if(removal){
+    NativeIpc.send(channel.getFd(),"{\"op\":\"commit\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8),new int[0]);
+   }else try(android.os.ParcelFileDescriptor input=android.os.ParcelFileDescriptor.open(apk,android.os.ParcelFileDescriptor.MODE_READ_ONLY)){
     NativeIpc.send(channel.getFd(),"{\"op\":\"commit\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8),new int[]{input.getFd()});
    }
    try(NativeIpc.Packet reply=NativeIpc.receive(channel.getFd())){
@@ -109,6 +120,7 @@ public final class HostAppInstaller {
     }
     if(status>0&&status<=7)throw new InstallException(status,message==null?"Installation failed":message);
     if(status!=0||!valid(pkg)||(expected!=null&&!expected.equals(pkg)))throw new IOException("Unexpected installation result");
+    if(removal)return pkg;
     // The registry has already committed. A failing observer must not turn
     // that success into a failed session or trigger a second installation.
     try {
@@ -122,7 +134,8 @@ public final class HostAppInstaller {
   }
  }
  public static String install(Context context,File apk,String expected)throws IOException {
-  if(usesSystemInstaller())return installWithBroker(context,apk,expected);
+  if(apk==null)throw new IOException("Missing APK");
+  if(usesSystemInstaller())return changeWithBroker(context,apk,expected);
   if(HostOs.darwin()){
    if(!LauncherInbox.active())throw new IOException("Installing apps needs the Shiraz launcher");
    String pkg=LauncherInbox.install(apk,expected,context.getPackageName(),15*60*1000L);

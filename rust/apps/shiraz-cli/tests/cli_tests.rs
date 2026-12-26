@@ -256,6 +256,60 @@ fn signer_rejects_overflowing_signing_block_pair_length_cleanly() {
 }
 
 #[test]
+fn appimage_uses_bundled_version_and_cpu_before_reading_the_apk() {
+    let dir = TempDir::new().unwrap();
+    let tmp = dir.path();
+    std::fs::write(tmp.join("VERSION"), "0.0.0\n").unwrap();
+    let mut base = vec![0u8; 360];
+    base[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    base[18..20].copy_from_slice(&183u16.to_le_bytes());
+    base.extend_from_slice(b"\0SHIRAZ-RUST-BASE-1 aarch64 2.0.6\n");
+    std::fs::write(tmp.join("base"), &base).unwrap();
+    let package = |args: &[&str]| {
+        Command::new(cli_bin())
+            .current_dir(tmp)
+            .env("SHIRAZ_HOME", tmp)
+            .args([
+                "pkg",
+                "appimage",
+                "--base",
+                "base",
+                "--apk",
+                "app.apk",
+                "--output",
+                "run.AppImage",
+            ])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [["--arch", "x86_64"], ["--version", "2.0.7"]] {
+        let result = package(&args);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("2.0.6 for aarch64"));
+        assert!(!tmp.join("run.AppImage").exists());
+    }
+    build_apk(&tmp.join("app.apk"), "org.cli.test", "CliTest");
+    let result = package(&[]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let image = std::fs::read(tmp.join("run.AppImage")).unwrap();
+    assert!(image.starts_with(&base));
+    assert!(image.ends_with(b"SHIRAZ01"));
+    for bad in [&image[..], &base[..base.len() - 1], &base[..360]] {
+        std::fs::write(tmp.join("base"), bad).unwrap();
+        assert!(!package(&[]).status.success());
+        assert_eq!(std::fs::read(tmp.join("run.AppImage")).unwrap(), image);
+    }
+    base[18..20].copy_from_slice(&62u16.to_le_bytes());
+    std::fs::write(tmp.join("base"), base).unwrap();
+    assert!(!package(&[]).status.success());
+}
+
+#[test]
 fn cli_version_help_and_error_exit_codes() {
     let tmp = TempDir::new().unwrap();
     let apk = tmp.path().join("app.apk");

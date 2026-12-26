@@ -99,12 +99,42 @@ impl PackageRegistry {
         caller_sha256: &str,
         package: &str,
     ) -> Result<bool> {
+        self.declares_store_permission(
+            caller_uid,
+            caller_sha256,
+            package,
+            "android.permission.REQUEST_INSTALL_PACKAGES",
+        )
+    }
+
+    /// The caller can request a host prompt, never grant itself consent.
+    pub fn can_request_package_removal(
+        &self,
+        caller_uid: i64,
+        caller_sha256: &str,
+        package: &str,
+    ) -> Result<bool> {
+        self.declares_store_permission(
+            caller_uid,
+            caller_sha256,
+            package,
+            "android.permission.REQUEST_DELETE_PACKAGES",
+        )
+    }
+
+    fn declares_store_permission(
+        &self,
+        caller_uid: i64,
+        caller_sha256: &str,
+        package: &str,
+        permission: &str,
+    ) -> Result<bool> {
         self.with_tx(|tx| {
             let caller = authenticate_caller_tx(tx, caller_uid, caller_sha256)?;
             Ok(caller.package == package
                 && manifest_items(&caller.manifest, "permissions")
                     .iter()
-                    .any(|p| p.as_str() == Some("android.permission.REQUEST_INSTALL_PACKAGES")))
+                    .any(|p| p.as_str() == Some(permission)))
         })
     }
 

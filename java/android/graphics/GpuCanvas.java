@@ -76,7 +76,7 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
     paintValues[3] = p.getStrokeJoin().ordinal();
     paintValues[4] = p.isAntiAlias() ? 1 : 0;
     paintValues[5] =
-        transfer == null ? 3 : ((PorterDuffXfermode)transfer).mode.ordinal();
+        transfer == null ? 3 : ((PorterDuffXfermode)transfer).nativeMode;
     paintValues[6] = ColorFilter.shirazColor(filter);
     paintValues[7] = ColorFilter.shirazMode(filter);
     paintValues[8] = tx;

@@ -522,18 +522,20 @@ public class Resources {
             if (filename.endsWith(".xml") || compiledXml) drawable=shiraz.runtime.DrawableXml.inflate(this,theme,encoded);
             else {
                 if(image==null){
-                    android.graphics.Bitmap decoded=android.graphics.BitmapFactory.decodeResourceBytes(this,value,encoded,null);
+                    android.graphics.Bitmap decoded=android.graphics.BitmapFactory.shirazDrawableSource(this,value,encoded);
                     if(decoded==null)throw new NotFoundException("Cannot decode image drawable");
                     image=new DrawableImage(decoded,encoded.length);
                 }
                 android.graphics.Bitmap bitmap=image.bitmap;
-                drawablePixels+=image.pixels;
+                // Charge the full logical raster to the inflation budget even
+                // when the GPU can sample a smaller immutable source.
+                drawablePixels+=(long)bitmap.getScaledWidth(metrics.densityDpi)*bitmap.getScaledHeight(metrics.densityDpi);
                 if(drawablePixels>16L*1024*1024) {
                     if(encoded!=null)bitmap.recycle();
                     throw new IllegalArgumentException("Drawable inflation pixel budget");
                 }
                 if(encoded!=null)rememberImage(key,image);
-                drawable=bitmap.getNinePatchChunk()==null?new android.graphics.drawable.BitmapDrawable(this,bitmap):new android.graphics.drawable.NinePatchDrawable(this,bitmap,bitmap.getNinePatchChunk(),null,filename);
+                drawable=bitmap.getNinePatchChunk()==null?android.graphics.drawable.BitmapDrawable.shirazResource(this,bitmap):new android.graphics.drawable.NinePatchDrawable(this,bitmap,bitmap.getNinePatchChunk(),null,filename);
             }
         } else throw new NotFoundException("Resource is not a drawable");
         drawable.setChangingConfigurations(drawable.getChangingConfigurations()|flags); return drawable;

@@ -18,7 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('template', type=Path)
-    parser.add_argument('launcher', type=Path)
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     output = args.output.resolve()
@@ -27,9 +26,9 @@ def main():
     architecture = platform.machine()
     if architecture not in ('x86_64', 'aarch64'):
         parser.error('unsupported build architecture')
-    from build_appimage import elf, require_architecture
+    from build_appimage import elf, require_architecture, require_rust_launcher
 
-    require_architecture(args.launcher, architecture)
+    version = (ROOT / 'VERSION').read_text().strip()
     tools = ROOT / '.deps/appimage-tools' / architecture
     if not all((tools / name).is_file() for name in ('appimagetool', 'runtime')):
         parser.error('packaging tools missing')
@@ -44,10 +43,13 @@ def main():
         for binary in appdir.rglob('*'):
             if binary.is_file() and elf(binary):
                 require_architecture(binary, architecture)
-        shutil.copy2(args.launcher, appdir / 'usr/bin/shiraz-payload-launcher')
-        (appdir / 'AppRun').write_text(
-            '#!/bin/sh\nappdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1\nexec "$appdir/usr/bin/shiraz-payload-launcher" "$@"\n'
-        )
+        if (appdir / 'usr/share/shiraz/VERSION').read_text().strip() != version:
+            parser.error('runtime template version differs from this checkout')
+        require_rust_launcher(appdir / 'usr/bin/shiraz-app', architecture, version)
+        # Both packaging paths use the same Rust entry point and private loader.
+        # Never execute an extracted host-linked payload helper.
+        (appdir / 'AppRun').unlink(missing_ok=True)
+        shutil.copyfile(ROOT / 'packaging/AppRun', appdir / 'AppRun')
         (appdir / 'AppRun').chmod(0o755)
         (appdir / '.DirIcon').symlink_to('shiraz-icon.svg')
         (appdir / 'shiraz.desktop').write_text(
@@ -58,7 +60,7 @@ def main():
             os.environ,
             ARCH=architecture,
             APPIMAGE_EXTRACT_AND_RUN='1',
-            VERSION=(ROOT / 'VERSION').read_text().strip(),
+            VERSION=version,
         )
         subprocess.run(
             [
@@ -71,6 +73,10 @@ def main():
             check=True,
             env=env,
         )
+        # A builder can run in a different checkout from the base. Read this
+        # bounded suffix without mounting, extracting or executing the AppImage.
+        with temp_output.open('ab') as image:
+            image.write(f'\x00SHIRAZ-RUST-BASE-1 {architecture} {version}\n'.encode('ascii'))
         temp_output.chmod(0o755)
         temp_output.replace(output)
     digest = hashlib.sha256(output.read_bytes()).hexdigest()

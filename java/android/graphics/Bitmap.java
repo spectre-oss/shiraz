@@ -88,6 +88,32 @@ public final class Bitmap implements android.os.Parcelable {
         return gpu;
     }
     long shirazGpuTarget(){long result=shirazGpuImage();changed();gpuDirty=true;return result;}
+    // Full-surface copies and clears replace every pixel. Avoid uploading
+    // the initial Java array and converting a texture into a render target.
+    private long overwriteTarget() {
+        requireLive();
+        if (!mutable) throw new IllegalStateException("Bitmap is immutable");
+        if (gpu != 0 && gpuThread != Thread.currentThread() && gpuDirty)
+            throw new IllegalStateException("GPU screen bitmap used outside its render thread");
+        if (gpu != 0 && (!gpuDirty || !shiraz.runtime.NativeGpu.valid(gpu))) {
+            releaseGpu();
+            gpu = 0;
+            gpuDirty = false;
+        }
+        if (gpu == 0) {
+            gpu = shiraz.runtime.NativeGpu.createTarget(width,height,pixels);
+            gpuLease = new GpuLease(gpu);
+            gpuThread = Thread.currentThread();
+        }
+        changed();
+        gpuDirty = true;
+        return gpu;
+    }
+    public void shirazClearScreen(int color) {
+        if (config == Config.ARGB_8888 && shiraz.runtime.NativeGpu.available())
+            shiraz.runtime.NativeGpu.clear(overwriteTarget(),logicalColor(color));
+        else eraseColor(color);
+    }
     public void shirazPrepareNativePixels(){requireLive();cpuWrite();}
     public boolean shirazHasGpu(){return gpu!=0&&gpuDirty;}
     private GpuLease gpuLease;
@@ -305,7 +331,7 @@ public final class Bitmap implements android.os.Parcelable {
         boolean onGpu=gpuDirty&&config==this.config&&config==Config.ARGB_8888;
         if(!onGpu)cpuRead();
         Bitmap copy=new Bitmap(width,height,onGpu?new int[pixels.length]:pixels.clone());
-        if(onGpu)shiraz.runtime.NativeGpu.copyInto(gpu,copy.shirazGpuTarget());
+        if(onGpu)shiraz.runtime.NativeGpu.copyInto(gpu,copy.overwriteTarget());
         copy.config=config;copy.hasAlpha=config!=Config.RGB_565&&hasAlpha;copy.opacityDirty=false;copy.premultiplied=(!onGpu&&config==Config.ARGB_8888)?premultiplied:true;
         if(this.config==Config.ALPHA_8||config==Config.ALPHA_8)for(int i=0;i<copy.pixels.length;i++)copy.pixels[i]&=0xff000000;
         else if(this.config==Config.RGB_565||config==Config.RGB_565)for(int i=0;i<copy.pixels.length;i++)copy.pixels[i]=copy.logicalColor(logicalColor(copy.pixels[i]));
@@ -315,7 +341,7 @@ public final class Bitmap implements android.os.Parcelable {
     public void shirazCopyPixelsInto(Bitmap destination) {
         requireLive();
         if(destination==null)throw new NullPointerException("destination");
-        if(gpuDirty){destination.requireLive();if(!destination.mutable)throw new IllegalStateException("Bitmap is immutable");if(width!=destination.width||height!=destination.height||config!=destination.config)throw new IllegalArgumentException("Bitmap dimensions");shiraz.runtime.NativeGpu.copyInto(gpu,destination.shirazGpuTarget());return;}
+        if(gpuDirty){destination.requireLive();if(!destination.mutable)throw new IllegalStateException("Bitmap is immutable");if(width!=destination.width||height!=destination.height||config!=destination.config)throw new IllegalArgumentException("Bitmap dimensions");shiraz.runtime.NativeGpu.copyInto(gpu,destination.overwriteTarget());return;}
         destination.requireMutable();
         if(width!=destination.width||height!=destination.height||config!=destination.config)
             throw new IllegalArgumentException("Bitmap buffer shape/config mismatch");

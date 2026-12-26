@@ -864,12 +864,10 @@ def main():
     args = parser.parse_args()
     (ROOT / '.deps').mkdir(exist_ok=True)
     lock = (ROOT / '.deps/runtime-build.lock').open('a')
-    try:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        parser.exit(
-            1, 'Another Shiraz runtime bootstrap owns the build lock. Wait for it to finish.\n'
-        )
+    # Parallel Make targets (e.g. speech and network for an AppImage) share
+    # these source trees and the install prefix. Queue each stage until the
+    # previous process closes the descriptor, including on build failure.
+    fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
     sources()
     if args.stage == 'sources':
         return

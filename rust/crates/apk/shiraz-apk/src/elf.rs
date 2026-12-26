@@ -96,6 +96,21 @@ struct SectionHeader {
 
 /// Inspect a 32-bit or 64-bit little-endian ELF shared library.
 pub fn inspect_elf(data: &[u8]) -> Result<ElfReport> {
+    inspect_elf_with_path(data, None)
+}
+
+/// Read a host library's dynamic search path without loading any of its code.
+/// Keep host paths out of the APK inventory and its serialized format.
+pub fn dynamic_search_path(data: &[u8]) -> Result<Option<String>> {
+    let mut path = None;
+    inspect_elf_with_path(data, Some(&mut path))?;
+    Ok(path)
+}
+
+fn inspect_elf_with_path(
+    data: &[u8],
+    mut search: Option<&mut Option<String>>,
+) -> Result<ElfReport> {
     if data.len() < 20
         || &data[..4] != b"\x7fELF"
         || !matches!(data[4], 1 | 2)
@@ -191,23 +206,26 @@ pub fn inspect_elf(data: &[u8]) -> Result<ElfReport> {
                 if shndx == 0 && (bind == 1 || bind == 2) && st_name != 0 {
                     undefined_symbols.insert(read_strtab_string(strings, st_name)?);
                 }
-            } else if bits == 64 {
-                let tag = read_i64(data, entry)?;
-                let val = read_u64(data, entry + 8)?;
+            } else {
+                let (tag, val) = if bits == 64 {
+                    (read_i64(data, entry)?, read_u64(data, entry + 8)?)
+                } else {
+                    (
+                        i64::from(read_i32(data, entry)?),
+                        u64::from(read_u32(data, entry + 4)?),
+                    )
+                };
                 if tag == 0 {
                     break;
                 }
                 if tag == 1 {
                     needed.insert(read_strtab_string(strings, usize_from_u64(val)?)?);
-                }
-            } else {
-                let tag = read_i32(data, entry)?;
-                let val = read_u32(data, entry + 4)?;
-                if tag == 0 {
-                    break;
-                }
-                if tag == 1 {
-                    needed.insert(read_strtab_string(strings, val as usize)?);
+                } else if matches!(tag, 15 | 29)
+                    && let Some(path) = search.as_deref_mut()
+                    && (tag == 29 || path.is_none())
+                {
+                    // DT_RUNPATH supersedes DT_RPATH, independent of tag order.
+                    *path = Some(read_strtab_string(strings, usize_from_u64(val)?)?);
                 }
             }
             entry += sec.entsize;

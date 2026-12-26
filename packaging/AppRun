@@ -6,4 +6,7 @@ case "$(uname -m)" in
     aarch64) loader=ld-linux-aarch64.so.1 ;;
     *) echo "Unsupported Shiraz CPU architecture" >&2; exit 126 ;;
 esac
+# /proc/self/exe identifies the bundled dynamic loader when it is invoked
+# explicitly. The Rust launcher needs the actual mount point, including on NixOS.
+export SHIRAZ_APPDIR="$appdir"
 exec "$appdir/usr/lib/$loader" --library-path "$appdir/usr/lib" "$appdir/usr/bin/shiraz-app" "$@"

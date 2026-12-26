@@ -397,18 +397,18 @@ public class Canvas {
             shadow(paint,draw);Paint clean=new Paint(paint);clean.clearShadowLayer();draw.draw(this,clean,false);return true;
         }
         if(paint.getXfermode()==null)return false;
-        PorterDuff.Mode mode=((PorterDuffXfermode)paint.getXfermode()).mode;
-        if(mode==PorterDuff.Mode.SRC_OVER)return false;if(mode==PorterDuff.Mode.DST)return true;
+        int mode=((PorterDuffXfermode)paint.getXfermode()).nativeMode;
+        if(mode==PorterDuff.Mode.SRC_OVER.ordinal())return false;if(mode==PorterDuff.Mode.DST.ordinal())return true;
         Bitmap dst=target();if((long)dst.width*dst.height>16L*1024*1024)throw new IllegalArgumentException("Transfer surface exceeds 16M pixels");
         Bitmap src=Bitmap.createBitmap(dst.width,dst.height,Bitmap.Config.ARGB_8888),mask=null;
         try{mask=Bitmap.createBitmap(dst.width,dst.height,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(src);c.state=new State(state);Paint p=new Paint(paint);p.setXfermode(null);draw.draw(c,p,false);
             c=new Canvas(mask);c.state=new State(state);p.setColor(Color.WHITE);p.setColorFilter(null);draw.draw(c,p,true);
-            shiraz.runtime.NativeBitmap.composite(dst.pixels,src.pixels,mask.pixels,mode.ordinal());return true;
+            shiraz.runtime.NativeBitmap.composite(dst.pixels,src.pixels,mask.pixels,mode);return true;
         }finally{src.recycle();if(mask!=null)mask.recycle();}
     }
     private void shadow(Paint paint,TransferDraw draw){
         axisAligned();
-        int color=paint.getShadowLayerColor();int alpha=color>>>24;if(alpha==255)alpha=paint.getAlpha();int mode=paint.getXfermode()==null?PorterDuff.Mode.SRC_OVER.ordinal():((PorterDuffXfermode)paint.getXfermode()).mode.ordinal();if(state.left==state.right||state.top==state.bottom||mode==PorterDuff.Mode.DST.ordinal()||alpha==0&&mode==PorterDuff.Mode.SRC_OVER.ordinal())return;color=(color&0xffffff)|(alpha<<24);
+        int color=paint.getShadowLayerColor();int alpha=color>>>24;if(alpha==255)alpha=paint.getAlpha();int mode=paint.getXfermode()==null?PorterDuff.Mode.SRC_OVER.ordinal():((PorterDuffXfermode)paint.getXfermode()).nativeMode;if(state.left==state.right||state.top==state.bottom||mode==PorterDuff.Mode.DST.ordinal()||alpha==0&&mode==PorterDuff.Mode.SRC_OVER.ordinal())return;color=(color&0xffffff)|(alpha<<24);
         float sigma=paint.getShadowLayerRadius()*.57735f+.5f;float sx=sigma*state.sx,sy=sigma*state.sy;
         if(!Float.isFinite(sx)||!Float.isFinite(sy)||sx>512||sy>512)throw new IllegalArgumentException("Scaled shadow radius bound");
         int rx=(int)Math.round((Math.sqrt(1+4*sx*sx)-1)/2),ry=(int)Math.round((Math.sqrt(1+4*sy*sy)-1)/2);int pad=3*Math.max(rx,ry)+2;Bitmap dst=target();long w=(long)state.right-state.left+2*pad,h=(long)state.bottom-state.top+2*pad;
@@ -581,9 +581,7 @@ public class Canvas {
     }
     public void drawColor(final int color,final PorterDuff.Mode mode) {
         if(mode==null)throw new NullPointerException("mode");
-        if(clipped(new ClipDraw(){public void draw(){drawColor(color,mode);}}))return;
-        Paint paint=new Paint();paint.setColor(color);paint.setXfermode(new PorterDuffXfermode(mode));
-        if(!transfer(paint,new TransferDraw(){public void draw(Canvas canvas,Paint value,boolean mask){canvas.drawColor(value.getColor());}}))drawColor(color);
+        drawColor(color, BlendMode.fromLegacy(mode));
     }
     public void drawRect(RectF rect,Paint paint){if(rect==null)throw new NullPointerException("rect");drawRect(rect.left,rect.top,rect.right,rect.bottom,paint);}
     public void drawRect(Rect rect,Paint paint){if(rect==null)throw new NullPointerException("rect");drawRect(rect.left,rect.top,rect.right,rect.bottom,paint);}
@@ -699,11 +697,19 @@ public class Canvas {
     }
     public void drawColor(int color, BlendMode mode) {
         if (mode == null) throw new NullPointerException("mode");
-        drawColor(color, mode.legacy());
+        if (clipped(new ClipDraw(){public void draw(){drawColor(color,mode);}})) return;
+        Paint paint = new Paint();
+        paint.setColor(color);
+        paint.setBlendMode(mode);
+        if (!transfer(paint, new TransferDraw() {
+            public void draw(Canvas canvas, Paint value, boolean mask) {
+                canvas.drawColor(value.getColor());
+            }
+        })) drawColor(color);
     }
     public void drawColor(long color, BlendMode mode) {
         if (mode == null) throw new NullPointerException("mode");
-        drawColor(SweepGradient.packedColorToArgb(color), mode.legacy());
+        drawColor(SweepGradient.packedColorToArgb(color), mode);
     }
     public void drawPaint(Paint paint) {
         if (paint == null) throw new NullPointerException("paint");

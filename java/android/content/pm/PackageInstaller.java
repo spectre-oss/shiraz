@@ -29,6 +29,34 @@ public final class PackageInstaller {
  }
  private final Context context;private int next=1;private final Map<Integer,Session> sessions=new LinkedHashMap<>();
  public PackageInstaller(Context context){this.context=context;}
+ /** Removal is authenticated and confirmed outside the requesting application. */
+ public void uninstall(final String pkg,final IntentSender receiver) {
+  if(pkg==null||receiver==null)throw new NullPointerException("package/status receiver");
+  new Thread(new Runnable(){public void run(){
+   int status=STATUS_SUCCESS;
+   String message="Uninstalled";
+   try{
+    if(!shiraz.runtime.HostAppInstaller.usesSystemInstaller()){
+     status=STATUS_FAILURE_BLOCKED;message="No system uninstaller";
+    }else{
+     shiraz.runtime.HostAppInstaller.requestSystemRemoval(context,pkg);
+     try{context.sendBroadcast(new Intent("android.intent.action.PACKAGE_REMOVED")
+         .setData(android.net.Uri.parse("package:"+pkg))
+         .putExtra("android.intent.extra.REPLACING",false)
+         .putExtra("android.intent.extra.DATA_REMOVED",false));}
+     catch(RuntimeException ignored){}
+    }
+   }catch(shiraz.runtime.HostAppInstaller.InstallException failure){
+    status=failure.status;message=failure.getMessage();
+   }catch(IOException|RuntimeException failure){
+    status=STATUS_FAILURE;message="Uninstall failed";
+   }
+   Intent result=new Intent().putExtra(EXTRA_STATUS,status).putExtra(EXTRA_STATUS_MESSAGE,message)
+     .putExtra(EXTRA_PACKAGE_NAME,pkg);
+   try{receiver.sendIntent(context,0,result,null,null);}
+   catch(IntentSender.SendIntentException|RuntimeException ignored){}
+  }},"Shiraz uninstall").start();
+ }
  public synchronized int createSession(SessionParams params) throws IOException {
   if(params==null||params.mode!=SessionParams.MODE_FULL_INSTALL)throw new IOException("Only full APK installation is supported");
   if(sessions.size()>=16)throw new IOException("Installation session limit");

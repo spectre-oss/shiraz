@@ -5,7 +5,14 @@ import android.content.res.Resources;
 
 /** Density-aware bitmap bounds rendering; tiling and nine-patch drawing are separate. */
 public class BitmapDrawable extends Drawable {
-    private final Bitmap bitmap;
+    private Bitmap bitmap;
+    private int rasterDensity;
+    public static BitmapDrawable shirazResource(Resources resources, Bitmap source) {
+        BitmapDrawable result = new BitmapDrawable(resources, source);
+        if (source.getDensity() > 0 && source.getDensity() != result.targetDensity)
+            result.rasterDensity = result.targetDensity;
+        return result;
+    }
     private android.content.res.ColorStateList tint;
     private PorterDuff.Mode tintMode=PorterDuff.Mode.SRC_IN;
     public void setTintList(android.content.res.ColorStateList value){tint=value;refreshTintOwner();}
@@ -35,10 +42,16 @@ public class BitmapDrawable extends Drawable {
         if (resources != null) targetDensity=resources.getDisplayMetrics().densityDpi;
         this.bitmap = bitmap;
     }
-    public void setTargetDensity(int value) { if (value < 0 || value > 65535) throw new IllegalArgumentException("target density"); value=value == 0 ? 160 : value; if (value != targetDensity) { targetDensity=value; invalidateSelf(); } }
+    public void setTargetDensity(int value) { if (value < 0 || value > 65535) throw new IllegalArgumentException("target density"); value=value == 0 ? 160 : value; if (value != targetDensity) { if(rasterDensity!=0)getBitmap(); targetDensity=value; invalidateSelf(); } }
     public void setTargetDensity(android.util.DisplayMetrics value) { setTargetDensity(value.densityDpi); }
     public void setTargetDensity(Canvas value) { setTargetDensity(value.getDensity()); }
-    public final Bitmap getBitmap() { return bitmap; }
+    public final Bitmap getBitmap() {
+        if (rasterDensity != 0) {
+            bitmap = BitmapFactory.shirazScaleResource(bitmap, rasterDensity);
+            rasterDensity = 0;
+        }
+        return bitmap;
+    }
     public final Paint getPaint() { return paint; }
     public void setFilterBitmap(boolean value) { if (value != paint.isFilterBitmap()) { paint.setFilterBitmap(value); invalidateSelf(); } }
     public boolean isFilterBitmap() { return paint.isFilterBitmap(); }
@@ -53,5 +66,16 @@ public class BitmapDrawable extends Drawable {
     // ARGB bitmap mutability prevents an opacity promise without scanning/caching pixels.
     public int getOpacity() { return bitmap == null || getAlpha() == 0 && paint.getColorFilter() == null ? PixelFormat.TRANSPARENT : PixelFormat.TRANSLUCENT; }
     public boolean onLayoutDirectionChanged(int value) { invalidateSelf(); return true; }
-    public void draw(Canvas canvas) { if (bitmap != null && !getBounds().isEmpty()) { android.view.Gravity.apply(gravity,getIntrinsicWidth(),getIntrinsicHeight(),getBounds(),destination,getLayoutDirection()); Paint drawing=paint;if(paint.getColorFilter()==null&&tint!=null&&tintMode!=null){drawing=new Paint(paint);drawing.setColorFilter(new PorterDuffColorFilter(tint.getColorForState(getState(),tint.getDefaultColor()),tintMode));}canvas.drawBitmap(bitmap,null,destination,drawing); } }
+    public void draw(Canvas canvas) {
+        if (bitmap == null || getBounds().isEmpty()) return;
+        android.view.Gravity.apply(gravity,getIntrinsicWidth(),getIntrinsicHeight(),getBounds(),destination,getLayoutDirection());
+        Paint drawing=paint;
+        if(paint.getColorFilter()==null&&tint!=null&&tintMode!=null){
+            drawing=new Paint(paint);
+            drawing.setColorFilter(new PorterDuffColorFilter(tint.getColorForState(getState(),tint.getDefaultColor()),tintMode));
+        }
+        Bitmap image = rasterDensity!=0 && (!canvas.isHardwareAccelerated() || !drawing.isFilterBitmap())
+                ? getBitmap() : bitmap;
+        canvas.drawBitmap(image,null,destination,drawing);
+    }
 }

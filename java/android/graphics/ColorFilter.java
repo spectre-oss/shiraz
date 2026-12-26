@@ -11,7 +11,7 @@ public class ColorFilter {
             return;
         }
         if (value instanceof BlendModeColorFilter) {
-            ((BlendModeColorFilter) value).mMode.legacy();
+            ((BlendModeColorFilter) value).mMode.nativeMode();
             return;
         }
         throw new UnsupportedOperationException("This color filter is not implemented");
@@ -24,7 +24,7 @@ public class ColorFilter {
             return -2;
         }
         if (value instanceof BlendModeColorFilter) {
-            return ((BlendModeColorFilter) value).mMode.legacy().ordinal();
+            return ((BlendModeColorFilter) value).mMode.nativeMode();
         }
         return ((PorterDuffColorFilter) value).mode.ordinal();
     }

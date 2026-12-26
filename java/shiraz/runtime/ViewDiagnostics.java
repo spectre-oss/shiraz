@@ -9,6 +9,45 @@ import java.util.IdentityHashMap;
 public final class ViewDiagnostics {
  private ViewDiagnostics(){}
  private static final boolean TRACE="1".equals(System.getenv("SHIRAZ_TRACE_INPUT"));
+ // Find an explicitly requested control in a live layout without printing
+ // labels, descriptions, editable values or pixels from the user's screen.
+ private static final String[] CONTROLS=controlSelectors(System.getenv("SHIRAZ_PROFILE_CONTROLS"));
+ private static String[] controlSelectors(String selectors){
+  if(selectors==null||selectors.length()>1024||selectors.isEmpty())return new String[0];
+  String[] names=selectors.split("\\|",17);
+  return names.length>16?new String[0]:names;
+ }
+ private static int controlPasses;
+ static void controls(View root){
+  if(CONTROLS.length==0||controlPasses>=32)return;
+  controlPasses++;
+  try{
+   findControls(root,0,new int[]{2048});
+  }catch(RuntimeException ignored){
+   // A custom view's getter must not cause a profiled app to exit.
+  }
+ }
+ private static void findControls(View v,int depth,int[] budget){
+  if(v==null||depth>64||budget[0]--<=0||v.getVisibility()!=View.VISIBLE||v.getAlpha()<=0)return;
+  if(v instanceof android.widget.EditText)return;
+  if(v instanceof android.widget.TextView){
+   android.widget.TextView text=(android.widget.TextView)v;
+   if(text.getTransformationMethod() instanceof android.text.method.PasswordTransformationMethod)return;
+   CharSequence label=text.getText();
+   for(int index=0;index<CONTROLS.length;index++){
+    String name=CONTROLS[index];
+    if(!name.isEmpty()&&label!=null&&name.contentEquals(label)){
+     android.graphics.Rect r=new android.graphics.Rect();
+     if(v.getGlobalVisibleRect(r))System.err.println("SHIRAZ_CONTROL index="+index+
+      " left="+r.left+" top="+r.top+" right="+r.right+" bottom="+r.bottom);
+    }
+   }
+  }
+  if(v instanceof ViewGroup){
+   ViewGroup group=(ViewGroup)v;
+   for(int i=0;i<group.getChildCount()&&budget[0]>0;i++)findControls(group.getChildAt(i),depth+1,budget);
+  }
+ }
  private static final boolean DRAW_TRACE="1".equals(System.getenv("SHIRAZ_TRACE_FRAMES"));
  private static int draws,layoutRequests;
  private static final boolean MEASURE_TRACE="1".equals(System.getenv("SHIRAZ_TRACE_PREDRAW"));

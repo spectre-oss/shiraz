@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! `SHIRAZ01` footer inspection, SHA-256 verification, and atomic overlay extraction.
 //!
-//! Footer wire format (48 bytes at EOF, matching `go-wasm/launcher/main.go`):
+//! Footer wire format (48 bytes at EOF, shared by the Rust and browser builders):
 //! - `[0..32]`: SHA-256 digest of the raw gzip-compressed tar payload bytes
 //! - `[32..40]`: little-endian `u64` payload byte length (`1..=1 GiB`)
 //! - `[40..48]`: ASCII magic `SHIRAZ01`
@@ -22,6 +22,8 @@ pub const FOOTER_LEN: usize = 48;
 pub const FOOTER_MAGIC: &[u8; 8] = b"SHIRAZ01";
 pub const MAX_PAYLOAD_SIZE: u64 = 1 << 30;
 pub const MAX_ENTRY_SIZE: u64 = 512 << 20;
+const MAX_EXTRACTED_BYTES: u64 = 1 << 30;
+const MAX_NATIVE_COUNT: usize = 64;
 
 const REQUIRED_ENTRIES: [&str; 3] = [
     "usr/share/shiraz/original.apk",
@@ -235,19 +237,25 @@ pub fn sanitize_overlay_path(raw: &str) -> Result<String> {
     Ok(parts.join("/"))
 }
 
-/// Returns `true` if `clean_path` matches the `SHIRAZ01` allowlist from `go-wasm/launcher/main.go`.
+/// Accept the application data produced by both builders. No runtime, launcher
+/// or framework file can be replaced by an application payload.
 pub fn is_permitted_overlay_path(clean_path: &str) -> bool {
     if matches!(
         clean_path,
         "usr/share/shiraz/original.apk"
             | "usr/share/shiraz/launch.properties"
             | "usr/share/shiraz/application.properties"
+            | "usr/share/shiraz/bundle.json"
+            | "usr/share/shiraz/files.sha256.json"
             | "shiraz.desktop"
             | ".DirIcon"
     ) {
         return true;
     }
-    if let Some(rest) = clean_path.strip_prefix("usr/android-lib/") {
+    if let Some(rest) = clean_path
+        .strip_prefix("usr/android-lib/")
+        .or_else(|| clean_path.strip_prefix("usr/android-lib-arm64/"))
+    {
         return !rest.is_empty()
             && !rest.contains('/')
             && !rest.contains('\\')
@@ -346,6 +354,8 @@ pub fn extract_overlay_into(payload: &[u8], dest: &Path) -> Result<Vec<String>> 
 
     let mut seen = BTreeSet::new();
     let mut extracted = Vec::new();
+    let mut remaining = MAX_EXTRACTED_BYTES;
+    let mut libraries = 0;
 
     for entry_res in entries {
         let entry = entry_res.map_err(|err| OverlayError::InvalidArchive(err.to_string()))?;
@@ -388,18 +398,39 @@ pub fn extract_overlay_into(payload: &[u8], dest: &Path) -> Result<Vec<String>> 
                     .header()
                     .size()
                     .map_err(|err| OverlayError::InvalidArchive(err.to_string()))?;
-                if declared_size > MAX_ENTRY_SIZE {
+                let limit = match name.as_str() {
+                    "usr/share/shiraz/original.apk" => MAX_ENTRY_SIZE,
+                    "usr/share/shiraz/application.properties" => 4 << 20,
+                    "usr/share/shiraz/launch.properties" => 16_384,
+                    "usr/share/shiraz/bundle.json" | "usr/share/shiraz/files.sha256.json" => {
+                        1 << 20
+                    }
+                    "shiraz.desktop" => 65_536,
+                    ".DirIcon" => return Err(OverlayError::PathRejected(name)),
+                    _ => {
+                        libraries += 1;
+                        if libraries > MAX_NATIVE_COUNT {
+                            return Err(OverlayError::SizeLimit(
+                                "too many native libraries".to_owned(),
+                            ));
+                        }
+                        256 << 20
+                    }
+                };
+                if declared_size > limit || declared_size > remaining {
                     return Err(OverlayError::SizeLimit(format!(
-                        "{name} is {declared_size} bytes (max {MAX_ENTRY_SIZE})"
+                        "{name} is {declared_size} bytes (max {})",
+                        limit.min(remaining)
                     )));
                 }
+                remaining -= declared_size;
                 let mut out = open_exclusive_private_file(&dst)?;
-                let mut limited = entry.take(MAX_ENTRY_SIZE + 1);
+                let mut limited = entry.take(declared_size + 1);
                 let written = std::io::copy(&mut limited, &mut out)?;
-                if written > MAX_ENTRY_SIZE {
+                if written != declared_size {
                     let _ = std::fs::remove_file(&dst);
                     return Err(OverlayError::SizeLimit(format!(
-                        "{name} exceeded {MAX_ENTRY_SIZE} bytes during extraction"
+                        "{name} length changed during extraction"
                     )));
                 }
                 out.flush()?;
@@ -449,7 +480,54 @@ fn dir_has_required_entries(dir: &Path) -> bool {
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return false;
     }
-    REQUIRED_ENTRIES.iter().all(|rel| dir.join(rel).is_file())
+    REQUIRED_ENTRIES.iter().all(|rel| {
+        ensure_no_symlink_parents(dir, rel).is_ok()
+            && dir.join(rel).symlink_metadata().is_ok_and(|m| m.is_file())
+    })
+}
+
+/// Materialize the APK only for an explicit desktop installation. An installed
+/// AppDir has to remain usable after the AppImage is unmounted or evicted.
+pub fn install_payload(payload: &Path, stage: &Path) -> Result<()> {
+    for subdir in [
+        "",
+        "usr/share/shiraz",
+        "usr/android-lib",
+        "usr/android-lib-arm64",
+    ] {
+        let parent = payload.join(subdir);
+        if !parent.exists() {
+            continue;
+        }
+        if !subdir.is_empty() {
+            ensure_no_symlink_parents(payload, &format!("{subdir}/item"))?;
+        }
+        for item in std::fs::read_dir(&parent)? {
+            let item = item?;
+            let name = Path::new(subdir).join(item.file_name());
+            let relative = name.to_str().ok_or_else(|| {
+                OverlayError::PathRejected("non-UTF-8 application filename".to_owned())
+            })?;
+            // The base already supplies its own .DirIcon symlink.
+            if relative == ".DirIcon" || relative == "usr" {
+                continue;
+            }
+            if !is_permitted_overlay_path(relative) || !item.file_type()?.is_file() {
+                return Err(OverlayError::PathRejected(relative.to_owned()));
+            }
+            ensure_no_symlink_parents(stage, relative)?;
+            let dest = stage.join(&name);
+            if dest.symlink_metadata().is_ok() {
+                if relative != "shiraz.desktop" || !dest.symlink_metadata()?.is_file() {
+                    return Err(OverlayError::PathRejected(relative.to_owned()));
+                }
+                std::fs::remove_file(&dest)?;
+            }
+            let mut out = open_exclusive_private_file(&dest)?;
+            std::io::copy(&mut File::open(item.path())?, &mut out)?;
+        }
+    }
+    Ok(())
 }
 
 /// Atomically extracts `payload` into a private `0o700` directory under `cache_parent`,

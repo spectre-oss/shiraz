@@ -159,6 +159,32 @@ impl Default for AppImageBuildOptions {
     }
 }
 
+/// Return the bundled CPU and Shiraz version without executing the base.
+/// The suffix is a compatibility check. It conveys no trust in the image.
+pub fn rust_base_identity(bytes: &[u8]) -> Result<Option<(&str, &str)>> {
+    const MARKER: &[u8] = b"\0SHIRAZ-RUST-BASE-1 ";
+    let tail = &bytes[bytes.len().saturating_sub(128)..];
+    if tail.ends_with(FOOTER_MAGIC) {
+        return Err(PkgError::InvalidInput(
+            "expected an empty base, found an assembled AppImage".into(),
+        ));
+    }
+    let Some(offset) = tail.windows(MARKER.len()).rposition(|w| w == MARKER) else {
+        return Ok(None);
+    };
+    let invalid = || PkgError::InvalidInput("invalid Rust AppImage base identity".into());
+    let (arch, version) = std::str::from_utf8(&tail[offset + MARKER.len()..])
+        .ok()
+        .and_then(|line| line.strip_suffix('\n'))
+        .and_then(|line| line.split_once(' '))
+        .ok_or_else(invalid)?;
+    target_abi_and_machine(arch)?;
+    if version.len() > 63 || !is_valid_semver(version) {
+        return Err(invalid());
+    }
+    Ok(Some((arch, version)))
+}
+
 /// Encode the canonical 48-byte `SHIRAZ01` footer for `payload`.
 ///
 /// Layout:
@@ -555,6 +581,18 @@ pub fn assemble_appimage_from_apk(
     apk_bytes: &[u8],
     options: &AppImageBuildOptions,
 ) -> Result<(Vec<u8>, Shiraz01Footer, AppImageMetadata)> {
+    if let Some((arch, version)) = rust_base_identity(base_image)? {
+        let (_, machine) = target_abi_and_machine(arch)?;
+        if arch != options.architecture
+            || version != options.version
+            || base_image.get(..6) != Some(b"\x7fELF\x02\x01")
+            || base_image.get(18..20) != Some(&machine.to_le_bytes())
+        {
+            return Err(PkgError::InvalidInput(format!(
+                "AppImage base contains Shiraz {version} for {arch}. Use the matching version and architecture."
+            )));
+        }
+    }
     if !is_valid_semver(&options.version) {
         return Err(PkgError::InvalidInput(format!(
             "invalid semver version: {}",

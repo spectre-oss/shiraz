@@ -538,6 +538,7 @@ fn make_blend(mode: i32) -> Result<BlendMode, String> {
         15 => Ok(BlendMode::Screen),
         16 => Ok(BlendMode::Plus),
         17 => Ok(BlendMode::Overlay),
+        18 => Ok(BlendMode::Multiply),
         _ => Err("GPU blend mode".into()),
     }
 }
@@ -2565,6 +2566,13 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiply_is_distinct_from_legacy_modulation() {
+        assert_eq!(make_blend(14).unwrap(), BlendMode::Modulate);
+        assert_eq!(make_blend(18).unwrap(), BlendMode::Multiply);
+        assert!(make_blend(19).is_err());
+    }
 
     #[test]
     fn decode_gpu_shadow_filters_invalid_and_invisible() {

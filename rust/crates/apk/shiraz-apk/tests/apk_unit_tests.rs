@@ -441,6 +441,26 @@ fn test_attributes_table_exact_count_and_entries() {
 }
 
 #[test]
+fn host_search_path_reads_both_elf_widths_without_polluting_needed() {
+    use shiraz_apk::elf::dynamic_search_path;
+    for (bits, stride) in [(32, 8), (64, 16)] {
+        let mut bytes = elf_fixture(bits);
+        assert_eq!(dynamic_search_path(&bytes).unwrap(), None);
+        let offset = bytes.len() - 2 * stride;
+        for tag in [15, 29] {
+            bytes[offset] = tag;
+            assert_eq!(
+                dynamic_search_path(&bytes).unwrap().as_deref(),
+                Some("libandroid.so")
+            );
+            assert!(inspect_elf(&bytes).unwrap().needed.is_empty());
+        }
+        bytes[offset + stride / 2] = 255;
+        assert!(dynamic_search_path(&bytes).is_err());
+    }
+}
+
+#[test]
 fn test_elf_32_64_and_rejections() {
     for bits in [32u8, 64u8] {
         let rep = inspect_elf(&elf_fixture(bits)).expect("valid elf");

@@ -23,6 +23,9 @@ require(path.join(__dirname, 'wasm_exec.js'));
   if (result.architecture !== architecture || result.package !== 'org.shiraz.fixture' || result.bytes.length <= base.length) {
     throw new Error('assembled AppImage is missing the fixture payload');
   }
+  if (process.env.SHIRAZ_APPIMAGE_OUT) {
+    fs.writeFileSync(process.env.SHIRAZ_APPIMAGE_OUT, result.bytes, {mode: 0o755});
+  }
   console.log(`Browser kit assembled AppImage ${result.package}: ${result.bytes.length} bytes, SHA-256 ${result.sha256}`);
 
   const requireFlatpak = process.env.SHIRAZ_VERIFY_FLATPAK === '1';

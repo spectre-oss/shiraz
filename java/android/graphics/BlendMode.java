@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package android.graphics;
-/** Modern blend identifiers. The legacy compositor supports the Porter-Duff subset. */
+/** Modern blend identifiers. Native transfer IDs preserve the original Porter-Duff ordinals. */
 public enum BlendMode {
     CLEAR, SRC, DST, SRC_OVER, DST_OVER, SRC_IN, DST_IN, SRC_OUT, DST_OUT,
     SRC_ATOP, DST_ATOP, XOR, PLUS, MODULATE, SCREEN, OVERLAY, DARKEN, LIGHTEN,
     COLOR_DODGE, COLOR_BURN, HARD_LIGHT, SOFT_LIGHT, DIFFERENCE, EXCLUSION,
     MULTIPLY, HUE, SATURATION, COLOR, LUMINOSITY;
+    int nativeMode(){
+        // PorterDuff.MULTIPLY is MODULATE. Modern MULTIPLY preserves either
+        // input outside their overlap and needs its own native transfer ID.
+        return this == MULTIPLY ? 18 : legacy().ordinal();
+    }
     PorterDuff.Mode legacy(){
         switch(this){
             case PLUS:return PorterDuff.Mode.ADD;

@@ -44,6 +44,7 @@ struct Surface {
     std::array<jint, 12> paintValues{};
     std::array<float, 6> paintScalars{};
     jweak backing = nullptr;
+    uint32_t readGeneration = 0;
     bool written = false;
     uint64_t used = 0;
 };
@@ -178,8 +179,8 @@ SkBlendMode blend(int mode) {
         SkBlendMode::kDstOver, SkBlendMode::kSrcIn,   SkBlendMode::kDstIn,    SkBlendMode::kSrcOut,
         SkBlendMode::kDstOut,  SkBlendMode::kSrcATop, SkBlendMode::kDstATop,  SkBlendMode::kXor,
         SkBlendMode::kDarken,  SkBlendMode::kLighten, SkBlendMode::kModulate, SkBlendMode::kScreen,
-        SkBlendMode::kPlus,    SkBlendMode::kOverlay};
-    if (mode < 0 || mode >= 18)
+        SkBlendMode::kPlus,    SkBlendMode::kOverlay, SkBlendMode::kMultiply};
+    if (mode < 0 || static_cast<size_t>(mode) >= std::size(modes))
         throw std::invalid_argument("GPU blend mode");
     return modes[mode];
 }
@@ -445,6 +446,21 @@ jlong JNICALL Java_shiraz_runtime_NativeGpu_create(JNIEnv* e, jclass, jint w, ji
     }
     CATCH return 0;
 }
+JNI(createTarget)
+jlong JNICALL Java_shiraz_runtime_NativeGpu_createTarget(JNIEnv* e, jclass, jint w, jint h,
+                                                         jintArray backing) {
+    TRY {
+        if (!backing || w <= 0 || h <= 0 || int64_t(w) * h != e->GetArrayLength(backing))
+            throw std::invalid_argument("GPU target backing dimensions");
+        ownerEnv = e;
+        auto id = allocate(w, h, nullptr);
+        // Keep the CPU mirror for context teardown even when its initial
+        // contents will be replaced by a full clear or GPU copy.
+        resource(id).backing = e->NewWeakGlobalRef(backing);
+        return id;
+    }
+    CATCH return 0;
+}
 JNI(release)
 void JNICALL Java_shiraz_runtime_NativeGpu_release(JNIEnv*, jclass, jlong h) {
     std::lock_guard<std::mutex> lock(releaseMutex);
@@ -462,7 +478,15 @@ CATCH
 }
 JNI(read)
 void JNICALL Java_shiraz_runtime_NativeGpu_read(JNIEnv* e, jclass, jlong h,
-                                                jintArray array){TRY{auto s = surface(h).target;
+                                                jintArray array){TRY{auto& current = surface(h);
+auto s = current.target;
+const bool mirror = current.backing && e->IsSameObject(current.backing, array);
+// Repeated getPixel calls on the same Bitmap share one readback.
+// Skia invalidates generationID on every canvas write, including
+// further draws made with an existing Java Canvas.
+const auto generation = s->generationID();
+if (mirror && generation && current.readGeneration == generation)
+    return;
 int w = s->width(), height = s->height();
 if (!array || e->GetArrayLength(array) != w * height)
     throw std::invalid_argument("GPU read size");
@@ -474,6 +498,8 @@ if (!s->readPixels(SkImageInfo::Make(w, height, kBGRA_8888_SkColorType, kUnpremu
                    data.data(), w * 4, 0, 0))
     throw std::runtime_error("GPU read failed");
 e->SetIntArrayRegion(array, 0, w* height, data.data());
+if (mirror && !e->ExceptionCheck())
+    current.readGeneration = generation;
 }
 CATCH
 }

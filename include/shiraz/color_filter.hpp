@@ -4,6 +4,7 @@
 #include <cstdint>
 
 namespace shiraz {
+inline constexpr int kMultiplyMode = 18;
 // Straight packed ARGB at the boundary. Products retain precision until the
 // final unpremultiplication; integer intermediates are bounded below 2^34.
 // Mode numbers are Shiraz enum ordinals, not Android's native mode IDs.
@@ -85,6 +86,8 @@ inline std::uint32_t filter_color(std::uint32_t source, std::uint32_t destinatio
                 blend = std::min(s, d) * 255;
             else if (mode == 13)
                 blend = std::max(s, d) * 255;
+            else if (mode == kMultiplyMode)
+                blend = s * d;
             else if (mode == 15)
                 blend = s * 255 + d * 255 - s * d;
             else

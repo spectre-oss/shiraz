@@ -185,7 +185,22 @@ public final class GpuCanvasSmoke {
     public boolean onFrame(){
      if(frame==0){retainedChildren();interleavedLayers();retainedArguments();}
      if(bitmap==null)bitmap=Bitmap.createBitmap(surface.getWidth(),surface.getHeight(),Bitmap.Config.ARGB_8888);
-     bitmap.eraseColor(Color.WHITE);Canvas canvas=Canvas.shirazScreen(bitmap);
+     bitmap.shirazClearScreen(Color.WHITE);Canvas canvas=Canvas.shirazScreen(bitmap);
+     if(frame==0){
+      Bitmap copy=Bitmap.createBitmap(bitmap.getWidth(),bitmap.getHeight(),Bitmap.Config.ARGB_8888);
+      try {
+       copy.eraseColor(Color.BLUE);
+       bitmap.shirazCopyPixelsInto(copy);
+       check(copy.getPixel(0,0)==Color.WHITE,"whole-target copy");
+       Canvas reused=Canvas.shirazScreen(copy);
+       for(int color:new int[]{Color.GREEN,Color.RED,Color.BLUE}){
+        reused.drawColor(color);
+        check(copy.getPixel(0,0)==color&&copy.getPixel(1,1)==color,"readback after canvas mutation");
+       }
+       copy.shirazClearScreen(Color.BLACK);
+       check(copy.getPixel(0,0)==Color.BLACK&&bitmap.getPixel(0,0)==Color.WHITE,"independent target clear");
+      }finally{copy.recycle();}
+     }
      check(canvas.isHardwareAccelerated()=="gpu".equals(System.getenv("EXPECT_CANVAS")),"backend selection");
      int broad=canvas.save();check(canvas.clipRect(-Float.MAX_VALUE,0,Float.MAX_VALUE,5),"Unbounded horizontal clip");canvas.drawColor(Color.MAGENTA);canvas.restoreToCount(broad);
      check(bitmap.getPixel(2,2)==Color.MAGENTA&&bitmap.getPixel(2,8)==Color.WHITE,"Large clip preserves bounded axis");

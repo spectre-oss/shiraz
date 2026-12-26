@@ -19,7 +19,14 @@ use crate::ipc::{
 use crate::server::{BrokerInner, ServiceBroker};
 use crate::{BrokerError, Result};
 
-type InstallHandler = dyn Fn(&Identity, &str, File) -> Value + Send + Sync;
+/// Operation fixed by the authenticated broker request. A removal never
+/// accepts a file descriptor, a path or a guest-supplied consent bit.
+pub enum PackageChange {
+    Install(File),
+    Remove,
+}
+
+type InstallHandler = dyn Fn(&Identity, &str, PackageChange) -> Value + Send + Sync;
 
 pub(crate) struct Installer {
     handler: Arc<InstallHandler>,
@@ -31,6 +38,16 @@ impl ServiceBroker {
     pub fn set_package_installer(
         &self,
         handler: impl Fn(&Identity, &str, File) -> Value + Send + Sync + 'static,
+    ) -> Result<()> {
+        self.set_package_manager(move |caller, package, request| match request {
+            PackageChange::Install(apk) => handler(caller, package, apk),
+            PackageChange::Remove => json!({"status":2,"message":"Removal unavailable"}),
+        })
+    }
+
+    pub fn set_package_manager(
+        &self,
+        handler: impl Fn(&Identity, &str, PackageChange) -> Value + Send + Sync + 'static,
     ) -> Result<()> {
         self.inner
             .installer
@@ -46,8 +63,11 @@ pub(crate) fn open(
     inner: &Arc<BrokerInner>,
     identity: &Identity,
     expected: &str,
+    removal: bool,
 ) -> Result<OwnedFd> {
-    if !expected.is_empty() && (!is_valid_java_name(expected) || expected.len() > 1024) {
+    if (removal && (expected.is_empty() || expected == identity.package))
+        || (!expected.is_empty() && (!is_valid_java_name(expected) || expected.len() > 1024))
+    {
         return Err(BrokerError::InvalidArgument(
             "Invalid expected package".to_owned(),
         ));
@@ -56,13 +76,22 @@ pub(crate) fn open(
         .installer
         .get()
         .ok_or_else(|| BrokerError::ServiceUnavailable("No system package installer".to_owned()))?;
-    if !inner.registry.can_request_package_install(
-        i64::from(identity.uid),
-        &identity.sha256,
-        &identity.package,
-    )? {
+    let allowed = if removal {
+        inner.registry.can_request_package_removal(
+            i64::from(identity.uid),
+            &identity.sha256,
+            &identity.package,
+        )?
+    } else {
+        inner.registry.can_request_package_install(
+            i64::from(identity.uid),
+            &identity.sha256,
+            &identity.package,
+        )?
+    };
+    if !allowed {
         return Err(BrokerError::Permission(
-            "Install permission not requested".to_owned(),
+            "Required package permission not requested".to_owned(),
         ));
     }
     let permit = Arc::clone(&installer.slot)
@@ -80,21 +109,27 @@ pub(crate) fn open(
         else {
             return;
         };
-        if request != json!({"op":"commit"}) || files.len() != 1 {
-            let _ =
-                write_frame_async(&host, &json!({"status":4,"message":"Expected one APK"})).await;
+        if request != json!({"op":"commit"}) || files.len() != usize::from(!removal) {
+            let _ = write_frame_async(
+                &host,
+                &json!({"status":4,"message":"Invalid package request"}),
+            )
+            .await;
             return;
         }
-        let apk = File::from(files.remove(0));
         let result = tokio::task::spawn_blocking(move || {
             let _permit = permit;
+            if removal {
+                return handler(&caller, &expected, PackageChange::Remove);
+            }
+            let apk = File::from(files.remove(0));
             if !apk
                 .metadata()
                 .is_ok_and(|info| info.is_file() && (1..=1 << 30).contains(&info.len()))
             {
                 return json!({"status":4,"message":"Invalid APK descriptor or size"});
             }
-            handler(&caller, &expected, apk)
+            handler(&caller, &expected, PackageChange::Install(apk))
         })
         .await
         .unwrap_or_else(|_| json!({"status":1,"message":"System installation failed"}));

@@ -184,10 +184,9 @@ jobs:
           nix develop -c bash -euo pipefail -c '
             python3 scripts/make_runtime_template.py \
               build/appimage/org.shiraz.fixture.AppDir build/runtime-template.tar.gz
-            (cd go-wasm/launcher && go build -o ../../build/shiraz-payload-launcher .)
             version=$(cat VERSION)
             python3 scripts/make_browser_base.py \
-              build/runtime-template.tar.gz build/shiraz-payload-launcher \
+              build/runtime-template.tar.gz \
               "dist/Shiraz-Browser-Base-${version}-${SHIRAZ_ARCH}.AppImage"
             python3 scripts/make_flatpak_base.py \
               build/flatpak/io.github.spectre_oss.shiraz.org_shiraz_fixture.stage \
@@ -211,8 +210,17 @@ jobs:
           test -s go-wasm/shiraz-assemble.wasm
           (cd dist && sha256sum -c "Shiraz-Browser-Base-${version}-${SHIRAZ_ARCH}.AppImage.sha256")
           (cd dist && sha256sum -c "Shiraz-Flatpak-Base-${version}-${SHIRAZ_ARCH}.flatpak-base.sha256")
-          SHIRAZ_VERIFY_FLATPAK=1 SHIRAZ_FLATPAK_OUT="$TMPDIR/wasm-fixture.flatpak" \
+          SHIRAZ_APPIMAGE_OUT="$TMPDIR/wasm-fixture.AppImage" \
+            SHIRAZ_VERIFY_FLATPAK=1 SHIRAZ_FLATPAK_OUT="$TMPDIR/wasm-fixture.flatpak" \
             nix develop -c node --max-old-space-size=4096 go-wasm/verify_kit.cjs
+          "dist/${{ matrix.cli }}" pkg appimage \
+            --base "dist/Shiraz-Browser-Base-${version}-${SHIRAZ_ARCH}.AppImage" \
+            --apk build/apk-fixture/fixture.apk --output "$TMPDIR/cli-fixture.AppImage"
+          for builder in wasm cli; do
+            image="$TMPDIR/$builder-fixture.AppImage"
+            APPIMAGE_EXTRACT_AND_RUN=1 "$image" --launcher-version | grep -Fx "Shiraz Rust AppImage launcher $version"
+            APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version | grep -Fx "Shiraz $version (org.shiraz.fixture)"
+          done
           python3 scripts/flatpak_smoke.py --require-install \
             --app-id io.github.spectre_oss.shiraz.org_shiraz_fixture \
             "dist/Shiraz-CI-Fixture-Shiraz-${version}-${SHIRAZ_ARCH}.flatpak"

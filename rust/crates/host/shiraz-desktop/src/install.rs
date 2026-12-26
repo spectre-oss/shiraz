@@ -215,6 +215,16 @@ fn build_run_args(
 
 /// Installs a native OS desktop launcher (`Linux`, `Darwin`, or `Windows`) for an APK.
 pub fn install_desktop_app(opts: &DesktopInstallOptions) -> Result<DesktopInstallResult> {
+    install_app(opts, false)
+}
+
+/// Register a self-contained AppRun. Its APK is implicit, and its offline
+/// switch differs from the CLI's `run <APK> --no-network` interface.
+pub fn install_packaged_app(opts: &DesktopInstallOptions) -> Result<DesktopInstallResult> {
+    install_app(opts, true)
+}
+
+fn install_app(opts: &DesktopInstallOptions, packaged: bool) -> Result<DesktopInstallResult> {
     let pkg = validate_desktop_package(&opts.package_name)?;
     let display_label = sanitize_label(&opts.label, pkg);
     let safe_name = safe_filename(&display_label, pkg);
@@ -245,7 +255,27 @@ pub fn install_desktop_app(opts: &DesktopInstallOptions) -> Result<DesktopInstal
         .extra_prefix_args
         .clone()
         .unwrap_or_else(|| vec!["run".to_owned()]);
-    let run_args = build_run_args(&apk, opts.sandbox, opts.allow_network, &prefix)?;
+    let run_args = if packaged {
+        if !opts.allow_network && !opts.sandbox {
+            return Err(DesktopError::InvalidArgument(
+                "Offline AppRun requires sandboxing".to_owned(),
+            ));
+        }
+        let mut args = vec![
+            if opts.sandbox {
+                "--sandbox"
+            } else {
+                "--no-sandbox"
+            }
+            .to_owned(),
+        ];
+        if !opts.allow_network {
+            args.push("--no-internet".to_owned());
+        }
+        args
+    } else {
+        build_run_args(&apk, opts.sandbox, opts.allow_network, &prefix)?
+    };
     let mut cmd_parts = Vec::with_capacity(1 + run_args.len());
     cmd_parts.push(exe);
     cmd_parts.extend(run_args);

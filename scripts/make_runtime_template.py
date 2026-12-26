@@ -12,6 +12,7 @@ EXCLUDE = {
     'usr/share/shiraz/application.properties',
     'usr/share/shiraz/bundle.json',
     'usr/share/shiraz/files.sha256.json',
+    'usr/bin/shiraz-payload-launcher',
     'shiraz-icon.png',
     '.DirIcon',
     'shiraz.desktop',
@@ -33,7 +34,9 @@ def main():
     with tarfile.open(args.output, 'w:gz') as archive:
         for entry in sorted(appdir.rglob('*')):
             relative = entry.relative_to(appdir).as_posix()
-            if relative in EXCLUDE or relative.startswith('usr/android-lib/'):
+            if relative in EXCLUDE or relative.startswith(
+                ('usr/android-lib/', 'usr/android-lib-arm64/')
+            ):
                 continue
             if relative.startswith('usr/share/shiraz/installer/'):
                 continue

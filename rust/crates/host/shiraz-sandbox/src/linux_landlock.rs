@@ -3,6 +3,33 @@
 
 use crate::error::Result;
 
+/// Render nodes allow 3D without granting mode setting or access to input devices.
+/// A bind mount can have a regular-file directory entry while the mounted node
+/// itself is a device. Inspect the latter without following symbolic links.
+#[cfg(target_os = "linux")]
+pub fn render_nodes() -> Vec<std::path::PathBuf> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let Ok(devices) = std::fs::read_dir("/dev/dri") else {
+        return Vec::new();
+    };
+    devices
+        .flatten()
+        .filter_map(|device| {
+            let name = device.file_name();
+            let suffix = name.to_str()?.strip_prefix("renderD")?;
+            if suffix.is_empty() || !suffix.bytes().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            let path = device.path();
+            let meta = path.symlink_metadata().ok()?;
+            (meta.file_type().is_char_device()
+                && libc::major(meta.rdev()) == 226
+                && libc::minor(meta.rdev()).to_string() == suffix)
+                .then_some(path)
+        })
+        .collect()
+}
+
 /// Returns the active Linux kernel Landlock ABI version (`> 0`), or `0` if unsupported.
 pub fn landlock_abi_version() -> i32 {
     #[cfg(target_os = "linux")]

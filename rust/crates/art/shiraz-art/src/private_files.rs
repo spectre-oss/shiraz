@@ -289,18 +289,13 @@ impl PrivateFiles {
         for path in ["/dev/null", "/dev/zero"] {
             rw.push(path.to_owned());
         }
-        if let Ok(devices) = fs::read_dir("/dev/dri") {
-            for device in devices.flatten() {
-                if device.file_name().to_string_lossy().starts_with("renderD")
-                    && device.file_type()?.is_char_device()
-                {
-                    rw.push(device.path().display().to_string());
-                    if let Some(controller) =
-                        platform_drm_controller(Path::new("/sys"), Path::new(&device.file_name()))
-                    {
-                        ro.push(controller.display().to_string());
-                    }
-                }
+        for node in shiraz_sandbox::linux_landlock::render_nodes() {
+            rw.push(node.display().to_string());
+            if let Some(name) = node.file_name()
+                && let Some(controller) =
+                    platform_drm_controller(Path::new("/sys"), Path::new(name))
+            {
+                ro.push(controller.display().to_string());
             }
         }
         if let Ok(devices) = fs::read_dir("/sys/devices") {

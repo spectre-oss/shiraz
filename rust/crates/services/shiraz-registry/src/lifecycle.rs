@@ -386,6 +386,32 @@ impl PackageRegistry {
     /// Revokes an enrolled generation, permanently reserves its UID, removes owned permissions
     /// and persisted jobs, and reconciles authenticator/sync-adapter owners while retaining APKs.
     pub fn retire(&self, package: &str, expected_sha256: &str, expected_uid: i64) -> Result<bool> {
+        self.retire_generation(package, expected_sha256, expected_uid)
+    }
+
+    /// Serialize desktop cleanup with enrollment. Do not remove the icon for
+    /// a different generation installed while the user was reading the prompt.
+    pub fn retire_when_idle(
+        &self,
+        package: &str,
+        expected_sha256: &str,
+        expected_uid: i64,
+        after_retire: impl FnOnce(),
+    ) -> Result<bool> {
+        let _lock = self.generation_lock(package, true)?;
+        let retired = self.retire_generation(package, expected_sha256, expected_uid)?;
+        if retired {
+            after_retire();
+        }
+        Ok(retired)
+    }
+
+    fn retire_generation(
+        &self,
+        package: &str,
+        expected_sha256: &str,
+        expected_uid: i64,
+    ) -> Result<bool> {
         if !is_valid_java_name(package) {
             return Err(RegistryError::Format("Invalid package identity".to_owned()));
         }

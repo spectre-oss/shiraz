@@ -120,7 +120,12 @@ public final class LayerSmoke {
         }
         paint.setBlendMode(BlendMode.MODULATE);paint.setColor(0x80ff0000);Bitmap pixels=Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888);pixels.eraseColor(0x800000ff);new Canvas(pixels).drawRect(0,0,1,1,paint);
         if(pixels.getPixel(0,0)!=0x40000000)throw new AssertionError("Premultiplied modulation pixels");
-        paint.setBlendMode(BlendMode.SRC_OVER);try{paint.setBlendMode(BlendMode.MULTIPLY);throw new AssertionError("Unsupported multiply accepted as modulation");}catch(UnsupportedOperationException expected){}if(paint.getBlendMode()!=BlendMode.SRC_OVER)throw new AssertionError("Failed blend changed state");
+        paint.setBlendMode(BlendMode.MULTIPLY);
+        if(new Paint(paint).getBlendMode()!=BlendMode.MULTIPLY)throw new AssertionError("Multiply metadata");
+        pixels.eraseColor(0x800000ff);new Canvas(pixels).drawRect(0,0,1,1,paint);
+        if(pixels.getPixel(0,0)!=0xc0550055)throw new AssertionError("Multiply keeps non-overlapping color");
+        pixels.eraseColor(0);new Canvas(pixels).drawColor(0x805abcde,BlendMode.MULTIPLY);
+        if(pixels.getPixel(0,0)!=0x805abcde)throw new AssertionError("Multiply over transparent destination");
         paint.setBlendMode(null);if(paint.getBlendMode()!=null||paint.getXfermode()!=null)throw new AssertionError("Clear blend");pixels.eraseColor(Color.BLUE);new Canvas(pixels).drawRect(0,0,1,1,paint);if(pixels.getPixel(0,0)!=0xff80007f)throw new AssertionError("Cleared blend restores source-over");pixels.recycle();
     }
     public static void main(String[] args){blendModes();opticalInsets();customDrawableTint();largeClippedShape();

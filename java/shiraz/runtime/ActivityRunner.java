@@ -320,6 +320,7 @@ public final class ActivityRunner {
         DedicatedProcess.run(new DedicatedProcess.Task(){public void run() throws Throwable {
             HostTlsProvider.install();
             android.os.Looper.prepareMainLooper();
+            AnimationProfile.startSampling(args);
             boolean profile="1".equals(System.getenv("SHIRAZ_PROFILE_METHODS"));
             if(profile){
                 if(args.length!=9)throw new IllegalArgumentException("Profiling requires normal activity arguments");
@@ -346,7 +347,7 @@ public final class ActivityRunner {
                     }
                 }
             }
-            finally { try{RuntimeBroker.close();}finally{if(profile)dalvik.system.VMDebug.stopMethodTracing();} }
+            finally { AnimationProfile.stopSampling();try{RuntimeBroker.close();}finally{if(profile)dalvik.system.VMDebug.stopMethodTracing();} }
         }},new DedicatedProcess.Task(){public void run() throws Throwable {
             android.app.ActivityThread.shirazClear();
             DesktopFilePicker.shutdown();
@@ -813,6 +814,7 @@ public final class ActivityRunner {
                                 if(profileMotion)dispatchDone=dispatched;
                                 android.view.Choreographer.getInstance().shirazDoFrame(System.nanoTime(),traversal);
                                 if(traceFrames)System.err.println("SHIRAZ_FRAME_TIMING dispatch_ms="+(dispatched-frameStart)/1000000+" traversal_ms="+(System.nanoTime()-dispatched)/1000000);
+                                if(profileMotion)AnimationProfile.sampleFrame(launch!=null);
                                 return keepFrame;
                             }
                             private boolean renderFrame(){
@@ -871,6 +873,7 @@ public final class ActivityRunner {
                                     view.layout(0,0,width,height); rendered=view;
                                     view.getViewTreeObserver().dispatchOnGlobalLayout();
                                     }finally{ViewDiagnostics.layoutPass(false);}
+                                    if(profileMotion)ViewDiagnostics.controls(view);
                                     if(dumpAfterLayout){dumpAfterLayout=false;ViewDiagnostics.dump(view,System.err);DialogOverlay.dumpVisible(System.err);}
                                 }
                                 // A newly laid-out window needs an initial keyboard target.
@@ -907,7 +910,7 @@ public final class ActivityRunner {
                                     long drawStart=measureFrames?System.nanoTime():0;
                                     if(redraw || view.shirazIsInvalidated()){
                                     observer.dispatchOnDraw();
-                                    Bitmap content=navigation.drawingSurface(bitmap[0]);content.eraseColor(0);
+                                    Bitmap content=navigation.drawingSurface(bitmap[0]);content.shirazClearScreen(0);
                                     Canvas canvas = Canvas.shirazScreen(content);
                                     view.shirazDrawWithAlpha(canvas);
                                     DialogOverlay.draw(canvas,width,height);

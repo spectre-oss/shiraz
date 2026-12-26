@@ -242,6 +242,76 @@ fn package_install_requires_declaration_and_a_separate_single_use_channel() {
     rt.block_on(broker.close()).unwrap();
 }
 
+#[test]
+fn removal_is_bound_to_the_caller_permission_and_the_requested_target() {
+    use shiraz_broker::install::PackageChange;
+    let (dir, registry) = setup_registry();
+    let (_, hash) = enroll_apk(
+        &registry,
+        dir.path(),
+        "org.example.store",
+        SIGNER_A,
+        r#"<uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/><application/>"#,
+        &[],
+    );
+    let (_, other) = enroll_apk(
+        &registry,
+        dir.path(),
+        "org.example.other",
+        SIGNER_A,
+        r#"<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/><application/>"#,
+        &[],
+    );
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let broker = ServiceBroker::new(registry, rt.handle().clone());
+    let store = broker
+        .open_session("org.example.store", &hash, None, None)
+        .unwrap();
+    let other = broker
+        .open_session("org.example.other", &other, None, None)
+        .unwrap();
+    broker
+        .set_package_manager(|caller, pkg, change| {
+            assert!(matches!(change, PackageChange::Remove));
+            assert_eq!(caller.package, "org.example.store");
+            assert_eq!(pkg, "org.example.target");
+            json!({"status":3})
+        })
+        .unwrap();
+    let req = json!({"op":"open_package_removal","package":"org.example.target"});
+    for (client, body) in [
+        (&other, req.clone()),
+        (
+            &store,
+            json!({"op":"open_package_removal","package":"org.example.store"}),
+        ),
+        (&store, json!({"op":"open_package_removal","package":""})),
+        (
+            &store,
+            json!({"op":"open_package_removal","package":"org.example.target","approved":true}),
+        ),
+        (
+            &store,
+            json!({"op":"open_package_install","package":"org.example.target"}),
+        ),
+    ] {
+        let (reply, fds) = broker_call(client, &body);
+        assert!(fds.is_empty() && reply["ok"] != true);
+    }
+    let (_, mut fds) = broker_call(&store, &req);
+    let channel = StdUnixStream::from(fds.pop().unwrap());
+    let (reply, files) = broker_call(&channel, &json!({"op":"commit"}));
+    assert_eq!(reply, json!({"status":3}));
+    assert!(files.is_empty());
+    assert!(read_packet_sync(&channel, Some(Duration::from_secs(1)), 0).is_err());
+    drop((store, other));
+    rt.block_on(broker.close()).unwrap();
+}
+
 // The control acknowledgement opens a channel. It doesn't mean the worker
 // has accepted the ticket yet. Releasing the lease before its service reply
 // would revoke the pending ticket and race the restart under test.

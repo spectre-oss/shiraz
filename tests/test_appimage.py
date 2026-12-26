@@ -17,6 +17,41 @@ spec.loader.exec_module(packaging)
 
 
 class AppImageTests(unittest.TestCase):
+    def test_rust_launcher_must_match_architecture_and_version_without_execution(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / 'shiraz-app'
+            header = bytearray(64)
+            header[:6] = b'\x7fELF\x02\x01'
+            struct.pack_into('<H', header, 18, 183)
+            path.write_bytes(header + b'Shiraz Rust AppImage launcher 2.3.40\n')
+            packaging.require_rust_launcher(path, 'aarch64', '2.3.40')
+            for architecture, version in [('x86_64', '2.3.40'), ('aarch64', '2.3.4')]:
+                with self.assertRaises(RuntimeError):
+                    packaging.require_rust_launcher(path, architecture, version)
+            path.write_bytes(header)
+            with self.assertRaises(RuntimeError):
+                packaging.require_rust_launcher(path, 'aarch64', '2.3.40')
+
+    def test_art_fallback_only_for_known_nix_art_layout(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            store = root / 'store'
+            runtime = store / 'runtime'
+            host = runtime / 'context/art_standalone/out/host/linux-x86/lib64'
+            host.mkdir(parents=True)
+            (host / 'libjavacore.so').touch()
+            linked = root / 'linked'
+            linked.symlink_to(host)
+            self.assertIsNone(packaging.nix_art_libraries(linked, store))
+            deps = runtime / '.local/lib-nix'
+            deps.mkdir(parents=True)
+            self.assertEqual(packaging.nix_art_libraries(linked, store), deps)
+            self.assertIsNone(packaging.nix_art_libraries(linked, root / 'other'))
+            self.assertIsNone(packaging.nix_art_libraries(runtime, store))
+            deps.rmdir()
+            deps.symlink_to(root)
+            self.assertIsNone(packaging.nix_art_libraries(linked, store))
+
     @unittest.skipUnless(
         sys.platform.startswith('linux') and shutil.which('cc'),
         'Linux /proc mappings and native fixture compiler required',
@@ -153,7 +188,9 @@ assert str(Path(sys.argv[1]).resolve()) in Path('/proc/self/maps').read_text()
             source.write_bytes(b'\x7fELFcaller')
             libraries = packaging.Libraries(root / 'AppDir')
             libraries.env['LD_LIBRARY_PATH'] = str(local)
-            result = SimpleNamespace(stdout='libdep.so.0 => /system/libdep.so.0 (0x123)\n')
+            result = SimpleNamespace(
+                returncode=0, stdout='libdep.so.0 => /system/libdep.so.0 (0x123)\n'
+            )
             with (
                 patch.object(packaging.subprocess, 'run', return_value=result),
                 patch.object(libraries, 'add') as add,
@@ -177,7 +214,7 @@ assert str(Path(sys.argv[1]).resolve()) in Path('/proc/self/maps').read_text()
             with patch.dict('os.environ', SHIRAZ_SYSTEM_LIBRARY_PATH=str(system)):
                 libraries = packaging.Libraries(root / 'AppDir')
                 libraries.env['LD_LIBRARY_PATH'] = str(build)
-                result = SimpleNamespace(stdout=f'libEGL.so.1 => {alias} (0x123)\n')
+                result = SimpleNamespace(returncode=0, stdout=f'libEGL.so.1 => {alias} (0x123)\n')
                 with patch.object(packaging.subprocess, 'run', return_value=result):
                     libraries.scan(caller)
                     libraries.system('libEGL.so.1')
@@ -196,7 +233,9 @@ assert str(Path(sys.argv[1]).resolve()) in Path('/proc/self/maps').read_text()
             source.write_bytes(b'\x7fELFcaller')
             with patch.dict('os.environ', SHIRAZ_SYSTEM_LIBRARY_PATH=str(system)):
                 libraries = packaging.Libraries(root / 'AppDir')
-            result = SimpleNamespace(stdout='libudev.so.1 => /other-system/libudev.so.1 (0x123)\n')
+            result = SimpleNamespace(
+                returncode=0, stdout='libudev.so.1 => /other-system/libudev.so.1 (0x123)\n'
+            )
             with (
                 patch.object(packaging.subprocess, 'run', return_value=result),
                 patch.object(libraries, 'add') as add,
@@ -216,7 +255,7 @@ assert str(Path(sys.argv[1]).resolve()) in Path('/proc/self/maps').read_text()
                 libraries.add(first, 'libdep.so.0')
             caller = root / 'caller.so'
             caller.write_bytes(b'\x7fELFcaller')
-            result = SimpleNamespace(stdout=f'libdep.so.0 => {second} (0x123)\n')
+            result = SimpleNamespace(returncode=0, stdout=f'libdep.so.0 => {second} (0x123)\n')
             with patch.object(packaging.subprocess, 'run', return_value=result):
                 libraries.scan(caller)
             self.assertEqual((libraries.directory / 'libdep.so.0').read_bytes(), b'one')

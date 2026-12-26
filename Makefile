@@ -1037,7 +1037,7 @@ uri-matcher-smoke: build framework
 line-smoke: build framework
 	python3 scripts/line_smoke.py
 
-.PHONY: appimage osmand-appimage flatpak flatpak-smoke packaging-tools
+.PHONY: appimage osmand-appimage appimage-launcher flatpak flatpak-smoke packaging-tools
 packaging-tools:
 	python3 scripts/bootstrap_patchelf.py
 appimage osmand-appimage flatpak: packaging-tools
@@ -1046,13 +1046,26 @@ OSMAND_APK := context/apks/net.osmand.plus_$(if $(filter aarch64,$(HOST_ARCH)),5
 build/shiraz-app: packaging/app_run.cpp packaging/desktop_install.h packaging/offline.h native/sandbox_linux.cpp include/shiraz/sandbox.hpp include/shiraz/pipewire_socket.hpp
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) packaging/app_run.cpp native/sandbox_linux.cpp -o $@
-appimage: build framework build/shiraz-app build/libEGL_shim.so
+# Resolve the whole locked workspace on each invocation so a framework or
+# launcher change cannot silently reuse the old C++ executable. Only discard
+# the scratch target created here. Respect an explicit shared Cargo cache.
+appimage-launcher:
+	@mkdir -p build
+	@set -eu; target="$(CARGO_TARGET_DIR)"; \
+	if test -z "$$target"; then \
+		target=$$(mktemp -d "$$PWD/build/appimage-cargo.XXXXXXXX"); \
+		trap 'rm -rf -- "$$target"' EXIT; \
+	fi; \
+	$(CARGO) build --release --locked --manifest-path "$(RUST_MANIFEST)" \
+		--target-dir "$$target" -p shiraz-appimage-run; \
+	install -m755 "$$target/release/shiraz-appimage-run" build/shiraz-appimage-run
+appimage: build framework appimage-launcher build/libEGL_shim.so
 	@test -n "$(APK)" || { echo 'Usage: make appimage APK=/absolute/path/app.apk [NAME=Title] [AOT=0]'; exit 1; }
 	python3 scripts/build_appimage.py --apk "$(APK)" $(if $(NAME),--name "$(NAME)",) $(if $(filter 0,$(AOT)),--no-aot,)
 flatpak: build framework build/shiraz-app build/libEGL_shim.so
 	@test -n "$(APK)" || { echo 'Usage: make flatpak APK=/absolute/path/app.apk [NAME=Title] [APP_ID=id] [AOT=0] [NO_INTERNET=1]'; exit 1; }
 	python3 scripts/build_flatpak.py --apk "$(APK)" $(if $(NAME),--name "$(NAME)",) $(if $(APP_ID),--app-id "$(APP_ID)",) $(if $(filter 0,$(AOT)),--no-aot,) $(if $(filter 1,$(NO_INTERNET)),--no-internet,)
-osmand-appimage: build framework build/shiraz-app build/libEGL_shim.so
+osmand-appimage: build framework appimage-launcher build/libEGL_shim.so
 	python3 scripts/build_appimage.py --apk "$(if $(APK),$(APK),$(OSMAND_APK))" $(if $(filter 0,$(AOT)),--no-aot,)
 
 test: build/shiraz-app

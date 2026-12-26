@@ -161,6 +161,22 @@ fn conflicting_no_sandbox_and_no_internet_fails_with_clear_error() {
 }
 
 #[test]
+fn launcher_version_matches_the_repository_without_a_payload() {
+    let output = Command::new(bin())
+        .arg("--launcher-version")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        concat!(
+            "Shiraz Rust AppImage launcher ",
+            include_str!("../../../../VERSION")
+        )
+    );
+}
+
+#[test]
 fn install_subcommand_registers_desktop_entry_via_shiraz_desktop() {
     let appdir = tempfile::tempdir().expect("temp appdir");
     let share = appdir.path().join("usr/share/shiraz");
@@ -215,6 +231,15 @@ version=2.0.1
         launcher.display()
     );
     let contents = std::fs::read_to_string(&launcher).expect("read desktop file");
+    let exec = contents
+        .lines()
+        .find(|line| line.starts_with("Exec="))
+        .unwrap();
+    assert!(exec.contains("AppRun"), "{exec}");
+    assert!(
+        !exec.contains("original.apk") && !exec.contains(" run "),
+        "{exec}"
+    );
     assert!(contents.contains("Name=Install Test App"));
     assert!(contents.contains("X-Shiraz-Package=com.example.installtest"));
     assert!(
