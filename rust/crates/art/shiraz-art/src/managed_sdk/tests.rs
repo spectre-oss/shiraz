@@ -253,21 +253,76 @@ fn only_an_explicit_check_adds_a_request_to_the_guest() {
 #[test]
 fn aot_sdk_matches_default_launch_and_repairs_modified_cache() {
     let (root, jar) = mock_framework();
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&jar)
+        .unwrap();
+    let mut extra = zip::ZipWriter::new_append(file).unwrap();
+    extra
+        .start_file(
+            "shiraz/runtime/example.bin",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+    extra.write_all(b"example data").unwrap();
+    drop(extra.finish().unwrap());
+    let original = fs::read(&jar).unwrap();
     let cache = root.path().join("aot");
     prepare_aot_sdk(&cache, root.path()).unwrap();
-    let dex = cache.join("stage").join(shiraz_aot::sdk_overlay_name());
+    let bundle = cache.join("stage").join(shiraz_aot::sdk_overlay_name());
     let launch = stage(root.path(), SdkLevel::default(), &jar).unwrap();
-    let expected = fs::read(&launch).unwrap();
-    assert_eq!(dex.file_name(), launch.file_name());
-    assert_eq!(fs::read(&dex).unwrap(), expected);
-    fs::remove_file(&dex).unwrap();
+    let expected = fs::read(&bundle).unwrap();
+    let mut contents = zip::ZipArchive::new(std::io::Cursor::new(&expected)).unwrap();
+    assert_eq!(contents.len(), 3);
+    for (name, bytes) in [
+        ("classes.dex", fs::read(launch).unwrap()),
+        ("classes2.dex", read_jar(&jar).unwrap()),
+        ("shiraz/runtime/example.bin", b"example data".to_vec()),
+    ] {
+        let mut entry = contents.by_name(name).unwrap();
+        assert_eq!(entry.data_start() % 4, 0);
+        assert_eq!(entry.compression(), zip::CompressionMethod::Stored);
+        let mut actual = Vec::new();
+        entry.read_to_end(&mut actual).unwrap();
+        assert_eq!(actual, bytes);
+    }
+    assert_eq!(
+        fs::metadata(&bundle).unwrap().permissions().mode() & 0o777,
+        0o400
+    );
+    assert_eq!(fs::read(&jar).unwrap(), original);
+    assert_eq!(bundle_framework(&jar).unwrap(), expected);
+    fs::remove_file(&bundle).unwrap();
     let other = root.path().join("unrelated");
     fs::write(&other, b"preserve me").unwrap();
-    std::os::unix::fs::symlink(&other, &dex).unwrap();
+    std::os::unix::fs::symlink(&other, &bundle).unwrap();
     prepare_aot_sdk(&cache, root.path()).unwrap();
     assert_eq!(fs::read(&other).unwrap(), b"preserve me");
-    assert_eq!(fs::read(&dex).unwrap(), expected);
-    assert!(!dex.is_symlink());
+    assert_eq!(fs::read(&bundle).unwrap(), expected);
+    assert!(!bundle.is_symlink());
+}
+
+#[test]
+fn secondary_framework_dex_cannot_replace_the_compiled_bundle() {
+    let (root, jar) = mock_framework();
+    let cache = root.path().join("aot");
+    prepare_aot_sdk(&cache, root.path()).unwrap();
+    let path = cache.join("stage").join(shiraz_aot::sdk_overlay_name());
+    let good = fs::read(&path).unwrap();
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&jar)
+        .unwrap();
+    let mut extra = zip::ZipWriter::new_append(file).unwrap();
+    extra
+        .start_file("classes2.dex", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    extra.write_all(b"unexpected").unwrap();
+    drop(extra.finish().unwrap());
+    assert!(prepare_aot_sdk(&cache, root.path()).is_err());
+    assert_eq!(fs::read(path).unwrap(), good);
 }
 
 #[test]

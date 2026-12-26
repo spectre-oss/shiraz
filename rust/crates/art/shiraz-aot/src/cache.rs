@@ -166,10 +166,11 @@ pub fn ensure_boot_and_framework_aot_with_runner<R: Dex2OatRunner>(
         std::fs::create_dir_all(&stage).map_err(|err| AotError::io(&stage, err))?;
         let fw_link = stage.join("shiraz-framework.jar");
         atomic_symlink(&fw_link, &fw_jar)?;
-        let odex_path = oat_dir.join("shiraz-framework.odex");
+        let framework_name = crate::fingerprint::framework_name(&stage);
+        let input = stage.join(&framework_name);
+        let odex_path = oat_dir.join(&framework_name).with_extension("odex");
         let env = dex2oat_env(&work, host, root, &physical, base_env)?;
-        let inv =
-            build_framework_invocation(host, &boot_dir, &stage, &fw_link, &odex_path, isa, env);
+        let inv = build_framework_invocation(host, &boot_dir, &stage, &input, &odex_path, isa, env);
         let log_path = work.join("framework.log");
         let code = run_stage("framework", runner, &inv, &log_path, timeout)?;
         if code != Some(0) {

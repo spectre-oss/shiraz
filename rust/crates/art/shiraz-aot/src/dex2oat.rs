@@ -191,6 +191,13 @@ pub fn wrap_dex2oat(cmd: Vec<String>, mut env: BTreeMap<String, String>) -> Dex2
     let Some(loader) = loader else {
         return Dex2OatInvocation { cmd, env };
     };
+    if cmd
+        .first()
+        .is_some_and(|tool| shiraz_platform::nix_env::is_script(Path::new(tool)))
+    {
+        env.remove("LD_PRELOAD");
+        return Dex2OatInvocation { cmd, env };
+    }
 
     let mut lib_path = env.remove("LD_LIBRARY_PATH").unwrap_or_default();
     let loader_dir = match Path::new(&loader).parent() {
@@ -249,21 +256,25 @@ pub fn build_boot_invocation(
     wrap_dex2oat(cmd, env)
 }
 
-// ART verifies the prefix of the class path preceding each DEX. Retain
-// the framework-only prefix for callers without a staged SDK overlay.
-fn class_loader_context(stage: &Path, include_framework: bool) -> String {
-    let sdk = crate::sdk_overlay_name();
-    let mut prefix = Vec::new();
-    if stage.join(&sdk).is_file() {
-        prefix.push(sdk.as_str());
+// ART 10 does not resolve a relative dependency such as
+// framework.jar!classes2.dex against a runtime path with the same suffix.
+// Keep absolute locations for the managed multi-DEX class path. Otherwise
+// ART silently rejects the app OAT on a class loader context mismatch.
+fn add_class_loader_context(cmd: &mut Vec<String>, stage: &Path, include_framework: bool) {
+    let name = crate::fingerprint::framework_name(stage);
+    if include_framework && name == crate::sdk_overlay_name() {
+        cmd.push(format!(
+            "--class-loader-context=PCL[{}]",
+            stage.join(name).display()
+        ));
+    } else {
+        let prefix = if include_framework { name.as_str() } else { "" };
+        cmd.push(format!("--class-loader-context=PCL[{prefix}]"));
+        cmd.push(format!("--classpath-dir={}", stage.display()));
     }
-    if include_framework {
-        prefix.push("shiraz-framework.jar");
-    }
-    format!("--class-loader-context=PCL[{}]", prefix.join(":"))
 }
 
-/// Builds the wrapped `dex2oat` invocation for `shiraz-framework.odex`.
+/// Builds the wrapped dex2oat invocation for the selected framework.
 pub fn build_framework_invocation(
     host: &Path,
     boot_dir: &Path,
@@ -286,13 +297,15 @@ pub fn build_framework_invocation(
             boot_dir.join("boot.art").to_string_lossy()
         ),
         format!("--dex-file={}", fw_link.to_string_lossy()),
-        "--dex-location=shiraz-framework.jar".to_owned(),
+        format!(
+            "--dex-location={}",
+            crate::fingerprint::framework_name(stage_dir)
+        ),
         format!("--oat-file={}", oat_file.to_string_lossy()),
         "--compiler-filter=speed".to_owned(),
         "--host".to_owned(),
-        class_loader_context(stage_dir, false),
-        format!("--classpath-dir={}", stage_dir.to_string_lossy()),
     ]);
+    add_class_loader_context(&mut cmd, stage_dir, false);
     wrap_dex2oat(cmd, env)
 }
 
@@ -323,9 +336,8 @@ pub fn build_warm_pool_invocation(
         format!("--oat-file={}", oat_file.to_string_lossy()),
         "--compiler-filter=speed".to_owned(),
         "--host".to_owned(),
-        class_loader_context(stage_dir, true),
-        format!("--classpath-dir={}", stage_dir.to_string_lossy()),
     ]);
+    add_class_loader_context(&mut cmd, stage_dir, true);
     wrap_dex2oat(cmd, env)
 }
 
@@ -362,8 +374,7 @@ pub fn build_app_invocation(
         format!("--oat-file={}", oat_file.to_string_lossy()),
         format!("--compiler-filter={compiler_filter}"),
         "--host".to_owned(),
-        class_loader_context(stage_dir, true),
-        format!("--classpath-dir={}", stage_dir.to_string_lossy()),
     ]);
+    add_class_loader_context(&mut cmd, stage_dir, true);
     wrap_dex2oat(cmd, env)
 }

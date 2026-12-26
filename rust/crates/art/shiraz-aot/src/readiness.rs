@@ -186,8 +186,12 @@ fn compute_framework_key(
     let boot = compute_boot_key(cache, host, isa)?;
     let stage = cache.join("stage");
     let marker = path_state(&stage.join("framework.fingerprint.json"));
-    let odex = path_state(&stage.join("oat").join(isa).join("shiraz-framework.odex"));
-    let vdex = path_state(&stage.join("oat").join(isa).join("shiraz-framework.vdex"));
+    let output = stage
+        .join("oat")
+        .join(isa)
+        .join(crate::fingerprint::framework_name(&stage));
+    let odex = path_state(&output.with_extension("odex"));
+    let vdex = path_state(&output.with_extension("vdex"));
     let fw_jar = link_state(&root.join("build").join("shiraz-framework.jar"));
     if marker.target.is_none()
         || odex.target.is_none()
@@ -341,8 +345,12 @@ pub fn framework_aot_ready(cache_root: Option<&Path>, root: &Path, host: &Path) 
 fn evaluate_framework_ready(cache: &Path, root: &Path, host: &Path, isa: &str) -> Option<bool> {
     let stage = cache.join("stage");
     let marker = stage.join("framework.fingerprint.json");
-    let odex = stage.join("oat").join(isa).join("shiraz-framework.odex");
-    let vdex = stage.join("oat").join(isa).join("shiraz-framework.vdex");
+    let output = stage
+        .join("oat")
+        .join(isa)
+        .join(crate::fingerprint::framework_name(&stage));
+    let odex = output.with_extension("odex");
+    let vdex = output.with_extension("vdex");
     let fw_jar = root.join("build").join("shiraz-framework.jar");
 
     let boot_fp = build_boot_fingerprint(host, isa).ok()?;

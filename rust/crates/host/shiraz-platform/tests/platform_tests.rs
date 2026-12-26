@@ -317,6 +317,23 @@ fn advisory_locks_and_atomic_files() {
 }
 
 #[test]
+fn nix_loader_leaves_executable_wrappers_to_the_kernel() {
+    use shiraz_platform::nix_env::is_script;
+    let dir = tempfile::tempdir().unwrap();
+    let tool = dir.path().join("tool");
+    assert!(!is_script(dir.path()));
+    assert!(!is_script(&tool));
+    for (bytes, expected) in [
+        (b"#!/bin/sh".as_slice(), true),
+        (b"#", false),
+        (b"\x7fELF", false),
+    ] {
+        std::fs::write(&tool, bytes).unwrap();
+        assert_eq!(is_script(&tool), expected);
+    }
+}
+
+#[test]
 fn nix_env_recovery_with_synthetic_host() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("root");

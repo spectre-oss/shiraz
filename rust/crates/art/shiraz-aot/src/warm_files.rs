@@ -69,6 +69,7 @@ pub fn collect_warm_files_with_config(cfg: &WarmCollectConfig<'_>) -> Vec<PathBu
     for name in BOOT_JARS {
         candidates.push(cfg.host.join("framework").join(name));
     }
+    candidates.push(cfg.cache_root.join("stage").join(crate::sdk_overlay_name()));
     candidates.push(cfg.root.join("build").join("shiraz-framework.jar"));
     candidates.push(cfg.root.join("build").join("shiraz-warm-pool.jar"));
     candidates.push(

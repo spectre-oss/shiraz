@@ -105,22 +105,82 @@ fn default_overlay(framework: &[u8]) -> Result<Arc<[u8]>> {
     Ok(dex)
 }
 
-/// Stage the launcher's default SDK before dex2oat fingerprints the framework.
-/// The compiler resolves relative class path entries inside its stage directory.
+// ART verifies the classes in a DEX against its predecessors. The SDK
+// overrides have to win class lookup but also need the rest of the framework
+// to resolve their supertypes. Put both DEX files in one compilation unit.
+// Never rewrite the installed framework or any APK.
+fn bundle_framework(framework: &Path) -> Result<Vec<u8>> {
+    use std::io::{Cursor, Write};
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    let mut source = zip::ZipArchive::new(BufReader::new(File::open(framework)?))?;
+    let dex = read_classes(&mut source)?;
+    let overlay = default_overlay(&dex)?;
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .last_modified_time(zip::DateTime::default())
+        .with_alignment(4);
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    out.start_file("classes.dex", options)?;
+    out.write_all(&overlay)?;
+    out.start_file("classes2.dex", options)?;
+    out.write_all(&dex)?;
+    // Preserve class path resources, including the built-in map. Only the
+    // trusted, single-DEX Shiraz framework is an input to this routine.
+    let mut remaining = LIMIT;
+    for i in 0..source.len() {
+        let entry = source.by_index(i)?;
+        if entry.is_dir() || entry.name() == "classes.dex" {
+            continue;
+        }
+        if entry.name().starts_with("classes") && entry.name().ends_with(".dex") {
+            return Err(ArtError::Format(
+                "Unexpected secondary framework DEX".into(),
+            ));
+        }
+        out.start_file(entry.name(), options)?;
+        let copied = std::io::copy(&mut entry.take(remaining + 1), &mut out)?;
+        remaining = remaining
+            .checked_sub(copied)
+            .ok_or_else(|| ArtError::Format("Framework resources exceed 64 MiB".into()))?;
+    }
+    Ok(out.finish()?.into_inner())
+}
+
+/// Select only the cache entry verified for this framework, boot image and ISA.
+/// Non-default and per-launch SDK variants still use the separate overlay.
+pub(crate) fn compiled_framework(
+    cache: &Path,
+    isa: &str,
+    root: &Path,
+    host: &Path,
+    sdk: SdkLevel,
+) -> Option<PathBuf> {
+    let path = cache.join("stage").join(shiraz_aot::sdk_overlay_name());
+    if sdk == SdkLevel::default()
+        && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
+        && shiraz_aot::framework_aot_ready_for_isa(cache, root, host, isa)
+    {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+/// Stage the default SDK and framework before fingerprinting and compiling.
 pub fn prepare_aot_sdk(cache: &Path, root: &Path) -> Result<()> {
     let framework = root.join("build/shiraz-framework.jar");
-    let overlay = default_overlay(&read_jar(&framework)?)?;
+    let bundle = bundle_framework(&framework)?;
     let _lock = shiraz_aot::acquire_aot_lock(cache)?;
     let stage = cache.join("stage");
     std::fs::create_dir_all(&stage)?;
     let path = stage.join(shiraz_aot::sdk_overlay_name());
     if std::fs::symlink_metadata(&path)
-        .is_ok_and(|meta| meta.is_file() && meta.len() == overlay.len() as u64)
-        && std::fs::read(&path).is_ok_and(|b| b.as_slice() == &*overlay)
+        .is_ok_and(|meta| meta.is_file() && meta.len() == bundle.len() as u64)
+        && std::fs::read(&path).is_ok_and(|b| b == bundle)
     {
         return Ok(());
     }
-    atomic_write_file(&path, &overlay, 0o400, false)?;
+    atomic_write_file(&path, &bundle, 0o400, false)?;
     Ok(())
 }
 
@@ -146,8 +206,12 @@ pub(crate) fn stage_for_launch(
 }
 
 fn read_jar(framework: &Path) -> Result<Vec<u8>> {
-    const LIMIT: u64 = 64 * 1024 * 1024;
     let mut jar = zip::ZipArchive::new(BufReader::new(File::open(framework)?))?;
+    read_classes(&mut jar)
+}
+
+fn read_classes(jar: &mut zip::ZipArchive<BufReader<File>>) -> Result<Vec<u8>> {
+    const LIMIT: u64 = 64 * 1024 * 1024;
     let entry = jar.by_name("classes.dex")?;
     let mut bytes = Vec::new();
     entry.take(LIMIT + 1).read_to_end(&mut bytes)?;

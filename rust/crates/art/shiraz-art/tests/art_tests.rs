@@ -618,11 +618,11 @@ sock.close()
         Some(Arc::new(move |_r, _h, _a, control_fd| {
             Ok((
                 vec![
-                    "/usr/bin/python3".to_owned(),
+                    "python3".to_owned(),
                     script_clone.to_string_lossy().into_owned(),
                     control_fd.to_string(),
                 ],
-                BTreeMap::new(),
+                BTreeMap::from([("PATH".into(), std::env::var("PATH").unwrap())]),
             ))
         })),
     );
@@ -780,7 +780,7 @@ fn test_run_activity_mock_vm_writes_result_json_and_diagnostics() {
     let report = inspect_apk_path(&apk, true).expect("inspect");
 
     let mut env = BTreeMap::new();
-    env.insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+    env.insert("PATH".to_owned(), std::env::var("PATH").unwrap());
     env.insert(
         "XDG_CONFIG_HOME".to_owned(),
         root.join("cfg").to_string_lossy().into_owned(),
@@ -860,12 +860,12 @@ time.sleep(30)
         Some(Arc::new(move |_r, _h, _a, control_fd| {
             Ok((
                 vec![
-                    "/usr/bin/python3".to_owned(),
+                    "python3".to_owned(),
                     script_arg.to_string_lossy().into_owned(),
                     pid_arg.to_string_lossy().into_owned(),
                     control_fd.to_string(),
                 ],
-                BTreeMap::new(),
+                BTreeMap::from([("PATH".into(), std::env::var("PATH").unwrap())]),
             ))
         })),
     );
@@ -1108,12 +1108,12 @@ except OSError:
         Some(Arc::new(move |_r, _h, _a, control_fd| {
             Ok((
                 vec![
-                    "/usr/bin/python3".to_owned(),
+                    "python3".to_owned(),
                     script_arg.to_string_lossy().into_owned(),
                     pid_arg.to_string_lossy().into_owned(),
                     control_fd.to_string(),
                 ],
-                BTreeMap::new(),
+                BTreeMap::from([("PATH".into(), std::env::var("PATH").unwrap())]),
             ))
         })),
     ));
@@ -1431,7 +1431,7 @@ fn test_isolated_service_allowed_and_isolated_data_sandbox_enforced() {
     fs::write(
         &sandbox_exec,
         format!(
-            "#!/bin/sh\nset -e\ncp \"$1\" {:?}\nshift\n\
+            "#!/bin/sh\nset -e\nwhile IFS= read -r line || [ -n \"$line\" ]; do printf '%s\\n' \"$line\"; done <\"$1\" >{:?}\nshift\n\
              if [ \"$1\" = --private-root ]; then\n\
                test -d \"$2\"; shift 2\n\
                while [ \"${{1#--pass-fd=}}\" != \"$1\" ]; do shift; done\n\
@@ -1473,7 +1473,7 @@ fn test_isolated_service_allowed_and_isolated_data_sandbox_enforced() {
     let (brk_a, _brk_b) = UnixStream::pair().expect("pair");
 
     let mut env = BTreeMap::new();
-    env.insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+    env.insert("PATH".to_owned(), std::env::var("PATH").unwrap());
     env.insert(
         "XDG_CONFIG_HOME".to_owned(),
         root.join("cfg").to_string_lossy().into_owned(),

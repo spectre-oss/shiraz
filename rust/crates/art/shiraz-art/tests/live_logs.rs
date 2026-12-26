@@ -24,7 +24,7 @@ fn launch(mode: &str, script: &str, limit: Option<Duration>) -> shiraz_art::Resu
             mode.into(),
         ],
         path,
-        &Default::default(),
+        &std::collections::BTreeMap::from([("PATH".into(), std::env::var("PATH").unwrap())]),
         path,
         limit,
         &[writer.as_raw_fd()],
@@ -49,13 +49,13 @@ fn launch(mode: &str, script: &str, limit: Option<Duration>) -> shiraz_art::Resu
 
 #[test]
 fn isolated_exit_reaps_helpers_without_losing_status_or_output() {
-    let script = "/bin/sleep 6 &\nprintf out; printf err >&2; exit 7\n";
+    let script = "sleep 6 &\nprintf out; printf err >&2; exit 7\n";
     assert_eq!(launch("--isolated-network", script, None).unwrap(), 7);
 }
 
 #[test]
 fn isolated_timeout_includes_descendants() {
-    let script = "/bin/sleep 6 &\nprintf out; printf err >&2; wait\n";
+    let script = "sleep 6 &\nprintf out; printf err >&2; wait\n";
     let result = launch(
         "--socket-pairs-only",
         script,
@@ -74,7 +74,7 @@ fn observed_process_keeps_its_session_and_does_not_wait_for_pipe_eof() {
     // Give the helper an input pipe controlled by the parent. It will
     // finish as soon as the test drops the writer, including on failure.
     let script = format!(
-        "/bin/cat </proc/self/fd/{} &\nprintf end; printf last >&2; exit 0",
+        "cat </proc/self/fd/{} &\nprintf end; printf last >&2; exit 0",
         reader.as_raw_fd()
     );
     std::fs::write(path.join("helper"), script).unwrap();
@@ -99,7 +99,7 @@ fn observed_process_keeps_its_session_and_does_not_wait_for_pipe_eof() {
             "--isolated-network".into(),
         ],
         path,
-        &Default::default(),
+        &std::collections::BTreeMap::from([("PATH".into(), std::env::var("PATH").unwrap())]),
         path,
         None,
         &[reader.as_raw_fd()],

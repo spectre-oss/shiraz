@@ -757,6 +757,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     };
 
     let mut cp_framework = inputs.framework.clone();
+    let mut bundled = false;
     let mut cp_apk = apk.clone();
     let aot_dir_raw = opts
         .environ
@@ -775,7 +776,21 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             Some(&apk),
             Some(&opts.report.apk_sha256),
         );
-        cp_framework = sfw;
+        let sdk_jar = if opts.network_check.is_none()
+            && digitalis.as_ref().is_none_or(|bridge| bridge.vulkan)
+        {
+            crate::managed_sdk::compiled_framework(
+                Path::new(aot_dir_raw),
+                isa,
+                &opts.root,
+                &opts.host,
+                sdk,
+            )
+        } else {
+            None
+        };
+        bundled = sdk_jar.is_some();
+        cp_framework = sdk_jar.unwrap_or(sfw);
         if let Some(chosen) = sapk {
             let app_aot_hit = chosen != apk;
             cp_apk = chosen;
@@ -1062,14 +1077,19 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         }
         None => None,
     };
-    let sdk_dex = crate::managed_sdk::stage_for_launch(
-        &work,
-        sdk,
-        &inputs.framework,
-        digitalis.as_ref(),
-        check_origin.as_deref(),
-    )?;
-    let classpath = format!("{}:{classpath}", sdk_dex.display());
+    let sdk_dex = if bundled {
+        None
+    } else {
+        let dex = crate::managed_sdk::stage_for_launch(
+            &work,
+            sdk,
+            &inputs.framework,
+            digitalis.as_ref(),
+            check_origin.as_deref(),
+        )?;
+        classpath = format!("{}:{classpath}", dex.display());
+        Some(dex)
+    };
 
     #[cfg(target_os = "linux")]
     let snapshot = match (&snapshot, &mut private) {
@@ -1199,7 +1219,9 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         if let Some(bridge) = &digitalis {
             ro_paths.extend(bridge.read_only.iter().cloned());
         }
-        ro_paths.push(sdk_dex.display().to_string());
+        if let Some(dex) = sdk_dex {
+            ro_paths.push(dex.display().to_string());
+        }
         if let Some(path) = boot {
             ro_paths.push(path.display().to_string());
         }

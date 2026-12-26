@@ -206,9 +206,12 @@ fn test_common_flags_env_and_wrap_dex2oat() {
     let mut base = BTreeMap::new();
     base.insert("LD_LIBRARY_PATH".to_owned(), "/usr/lib/extra".to_owned());
     base.insert("LD_PRELOAD".to_owned(), "/tmp/preload.so".to_owned());
+    // A nonexistent loader would trigger automatic discovery on NixOS.
+    let loader = dir.path().join("ld-linux.so");
+    fs::write(&loader, b"stub").unwrap();
     base.insert(
         "SHIRAZ_RUNTIME_LOADER".to_owned(),
-        "/nix/store/abc-glibc/lib/ld-linux-x86-64.so.2".to_owned(),
+        loader.to_string_lossy().into_owned(),
     );
     base.insert(
         "SHIRAZ_PREPEND_LIBRARY_PATH".to_owned(),
@@ -220,19 +223,16 @@ fn test_common_flags_env_and_wrap_dex2oat() {
     assert!(work.join("tmp").is_dir());
 
     let wrapped = wrap_dex2oat(vec!["/opt/art/bin/dex2oat".to_owned()], env);
-    assert_eq!(
-        wrapped.cmd[0],
-        "/nix/store/abc-glibc/lib/ld-linux-x86-64.so.2"
-    );
+    assert_eq!(wrapped.cmd[0], loader.to_string_lossy());
     assert_eq!(wrapped.cmd[1], "--library-path");
     assert!(wrapped.cmd[2].starts_with("/nix/store/mesa/lib:"));
-    assert!(wrapped.cmd[2].ends_with(":/nix/store/abc-glibc/lib"));
+    assert!(wrapped.cmd[2].ends_with(&format!(":{}", dir.path().display())));
     assert!(!wrapped.env.contains_key("LD_LIBRARY_PATH"));
     assert!(!wrapped.env.contains_key("LD_PRELOAD"));
 }
 
 #[test]
-fn sdk_overlay_is_part_of_each_compiler_context_and_cache_identity() {
+fn managed_sdk_is_compiled_with_framework_and_part_of_each_cache_identity() {
     let dir = tempfile::tempdir().unwrap();
     let (root, host) = build_mock_tree(dir.path());
     let cache = dir.path().join("cache");
@@ -269,8 +269,37 @@ fn sdk_overlay_is_part_of_each_compiler_context_and_cache_identity() {
         .flat_map(|call| call.cmd.iter())
         .filter_map(|arg| arg.strip_prefix("--class-loader-context="))
         .collect();
-    let child = format!("PCL[{sdk}:shiraz-framework.jar]");
-    assert_eq!(contexts, [format!("PCL[{sdk}]"), child.clone(), child]);
+    let child = format!("PCL[{}]", stage.join(&sdk).display());
+    for invocation in calls
+        .iter()
+        .filter(|inv| inv.cmd.contains(&format!("--class-loader-context={child}")))
+    {
+        assert!(
+            !invocation
+                .cmd
+                .iter()
+                .any(|a| a.starts_with("--classpath-dir="))
+        );
+    }
+    assert_eq!(contexts, ["PCL[]".to_string(), child.clone(), child]);
+    let framework = calls
+        .iter()
+        .find(|call| call.cmd.contains(&format!("--dex-location={sdk}")))
+        .unwrap();
+    assert!(
+        framework
+            .cmd
+            .contains(&format!("--dex-file={}", stage.join(&sdk).display()))
+    );
+    assert!(framework.cmd.contains(&format!(
+            "--oat-file={}",
+            stage
+                .join("oat")
+                .join(shiraz_aot::art_isa().unwrap())
+                .join(&sdk)
+                .with_extension("odex")
+                .display()
+        )));
     drop(calls);
     assert!(app_aot_ready(&sha, Some(&cache), &root, &host, None));
     fs::write(stage.join(&sdk), b"updated-sdk").unwrap();
@@ -507,8 +536,12 @@ fn test_system_dex2oat_runner_timeout_and_aot_lock() {
     assert!(dir.path().join(".aot.lock").is_file());
 
     let inv = Dex2OatInvocation {
-        cmd: vec!["/bin/sh".to_owned(), "-c".to_owned(), "sleep 2".to_owned()],
-        env: BTreeMap::new(),
+        cmd: vec![
+            "/bin/sh".to_owned(),
+            "-c".to_owned(),
+            "exec sleep 2".to_owned(),
+        ],
+        env: BTreeMap::from([("PATH".into(), std::env::var("PATH").unwrap())]),
     };
     let log_path = dir.path().join("timeout.log");
     let err = SystemDex2OatRunner

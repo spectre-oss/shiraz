@@ -9,6 +9,20 @@ use std::sync::OnceLock;
 use crate::abi::current_machine;
 use crate::paths::resolve_non_strict;
 
+/// Packaged tools may themselves be executable wrappers. Let the kernel
+/// select their interpreter: passing a script to an ELF loader fails with 127.
+pub fn is_script(path: &Path) -> bool {
+    use std::io::Read;
+    if !path.is_file() {
+        return false;
+    }
+    let mut magic = [0; 2];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_ok()
+        && magic == *b"#!"
+}
+
 /// Core runtime shared libraries whose `/nix/store` dirs may be needed after upgrades.
 pub const NIX_CORE_LIB_GLOBS: [(&str, &str); 10] = [
     ("*libglvnd*", "libEGL.so.1"),

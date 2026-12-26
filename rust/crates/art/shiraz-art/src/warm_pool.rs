@@ -300,6 +300,7 @@ pub fn build_standby_command_with_machine(
     }
 
     let mut cp_framework = inputs.framework.clone();
+    let mut bundled = false;
     let warm_jar = root.join("build/shiraz-warm-pool.jar");
     let mut cp_warm_jar = warm_jar.clone();
     let aot_dir_raw = env_for_aot
@@ -311,8 +312,11 @@ pub fn build_standby_command_with_machine(
         && let Ok(isa) = art_isa_for_machine(&machine)
     {
         let (sfw, _) = staged_aot_substitution(aot_dir_raw, isa, &inputs.framework, None, None);
-        cp_framework = sfw;
-        let stage = Path::new(aot_dir_raw).join("stage");
+        let cache = Path::new(aot_dir_raw);
+        let sdk_jar = crate::managed_sdk::compiled_framework(cache, isa, root, host, sdk);
+        bundled = sdk_jar.is_some();
+        cp_framework = sdk_jar.unwrap_or(sfw);
+        let stage = cache.join("stage");
         let staged_wp = stage.join("shiraz-warm-pool.jar");
         if warm_jar.is_file()
             && staged_wp.exists()
@@ -394,10 +398,15 @@ pub fn build_standby_command_with_machine(
     command.push("-cp".to_owned());
     // A standby process owns exactly one SDK. An app requesting a
     // different SDK is launched cold by the session dispatcher.
-    let sdk_dex = crate::managed_sdk::stage(&standby_work, sdk, &inputs.framework)?;
+    let classpath = if bundled {
+        classpath
+    } else {
+        let sdk_dex = crate::managed_sdk::stage(&standby_work, sdk, &inputs.framework)?;
+        format!("{}:{classpath}", sdk_dex.display())
+    };
     env.insert(shiraz_types::android::SdkLevel::ENV.into(), sdk.to_string());
     env.insert("SHIRAZ_ANDROID_RELEASE".into(), sdk.release().to_owned());
-    command.push(format!("{}:{classpath}", sdk_dex.display()));
+    command.push(classpath);
     command.push("shiraz.runtime.WarmPoolRunner".to_owned());
     command.push(control_fd.to_string());
     // Trailing marker so ServiceProcess recognizes the ART command prefix.
@@ -407,6 +416,7 @@ pub fn build_standby_command_with_machine(
         && let Some(loader) = env_in
             .get("SHIRAZ_RUNTIME_LOADER")
             .filter(|s| !s.is_empty())
+        && !shiraz_platform::nix_env::is_script(&inputs.vm)
     {
         let ld_lib = env.remove("LD_LIBRARY_PATH").unwrap_or_default();
         let loader_parent = Path::new(loader)

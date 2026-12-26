@@ -1099,6 +1099,7 @@ pub(crate) fn launch_command_with_boot(
     if let Some(loader) = environ
         .get("SHIRAZ_RUNTIME_LOADER")
         .filter(|s| !s.is_empty())
+        && !shiraz_platform::nix_env::is_script(&spec.vm)
     {
         let ld_lib = env.remove("LD_LIBRARY_PATH").unwrap_or_default();
         let loader_parent = Path::new(loader)
@@ -1331,6 +1332,7 @@ pub fn prepare_direct_activity_ref(
         None
     };
 
+    let mut bundled = false;
     let (inputs_opt, cp_framework, cp_apk, app_aot_ready) = if skip_cold {
         let mut chosen_apk = apk.clone();
         let mut aot_hit = false;
@@ -1364,7 +1366,15 @@ pub fn prepare_direct_activity_ref(
                 Some(&apk),
                 Some(&opts.report.apk_sha256),
             );
-            cp_framework = sfw;
+            let sdk_jar = crate::managed_sdk::compiled_framework(
+                Path::new(aot_dir_raw),
+                isa,
+                opts.root,
+                opts.host,
+                sdk,
+            );
+            bundled = sdk_jar.is_some();
+            cp_framework = sdk_jar.unwrap_or(sfw);
             if let Some(chosen_apk) = sapk {
                 aot_hit = chosen_apk != apk;
                 cp_apk = chosen_apk;
@@ -1535,13 +1545,11 @@ pub fn prepare_direct_activity_ref(
     };
 
     let (command, mut env) = if let Some(inputs) = inputs_opt {
-        let sdk_dex = crate::managed_sdk::stage(&work, sdk, &inputs.framework)?;
-        let mut classpath = format!(
-            "{}:{}:{}",
-            sdk_dex.display(),
-            cp_framework.display(),
-            cp_apk.display()
-        );
+        let mut classpath = format!("{}:{}", cp_framework.display(), cp_apk.display());
+        if !bundled {
+            let sdk_dex = crate::managed_sdk::stage(&work, sdk, &inputs.framework)?;
+            classpath = format!("{}:{classpath}", sdk_dex.display());
+        }
         if has_legacy_http {
             classpath.push(':');
             classpath.push_str(&legacy_http.to_string_lossy());

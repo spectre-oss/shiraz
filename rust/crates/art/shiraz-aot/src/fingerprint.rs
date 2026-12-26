@@ -38,9 +38,23 @@ pub const BUNDLED_TTF_FONTS: [&str; 9] = [
 
 pub const DEFAULT_WARM_MAX_BYTES: usize = 384 * 1024 * 1024;
 
-/// Basename shared by the default launch class path and its dex2oat context.
+/// The managed class path contains both the SDK overrides and their framework.
 pub fn sdk_overlay_name() -> String {
-    format!("sdk-{}.dex", shiraz_types::android::SdkLevel::default())
+    format!(
+        "shiraz-sdk-{}.jar",
+        shiraz_types::android::SdkLevel::default()
+    )
+}
+
+/// Use the same input, dex location, OAT stem and class loader context throughout.
+/// Low-level users without a managed SDK retain the plain framework.
+pub(crate) fn framework_name(stage: &Path) -> String {
+    let bundle = sdk_overlay_name();
+    if std::fs::symlink_metadata(stage.join(&bundle)).is_ok_and(|m| m.is_file()) {
+        bundle
+    } else {
+        "shiraz-framework.jar".into()
+    }
 }
 
 type ShaCacheMap = HashMap<(PathBuf, u64, i128), String>;
@@ -381,7 +395,10 @@ pub(crate) fn staged_framework_fingerprint(
     let name = sdk_overlay_name();
     let overlay = stage.join(&name);
     if overlay.is_file() {
+        // Child OAT files record this cache-local dependency as an absolute
+        // location. Relocating the cache must invalidate those files too.
         value["sdk"] = Value::String(name);
+        value["sdk_location"] = Value::String(overlay.display().to_string());
         value["sdk_sha256"] = Value::String(sha256_file_cached(&overlay)?);
     }
     Ok(value)
