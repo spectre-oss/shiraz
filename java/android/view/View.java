@@ -593,7 +593,22 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
         else if (handler == null) handler = new android.os.Handler(android.os.Looper.getMainLooper());
         return handler;
     }
-    private static final String[] CONSTRUCTOR_ATTRIBUTES={"accessibilityLiveRegion","alpha","autofillHints","background","backgroundTint","backgroundTintMode","clickable","clipToOutline","contentDescription","defaultFocusHighlightEnabled","duplicateParentState","elevation","enabled","fadingEdge","fitsSystemWindows","focusable","focusableInTouchMode","focusedByDefault","foreground","foregroundGravity","foregroundInsidePadding","foregroundTint","foregroundTintMode","hapticFeedbackEnabled","id","importantForAccessibility","importantForAutofill","isScrollContainer","keepScreenOn","keyboardNavigationCluster","layoutDirection","longClickable","minHeight","minWidth","nextClusterForward","nextFocusDown","nextFocusForward","nextFocusLeft","nextFocusRight","nextFocusUp","onClick","outlineProvider","overScrollMode","padding","paddingBottom","paddingEnd","paddingLeft","paddingRight","paddingStart","paddingTop","requiresFadingEdge","rotation","rotationX","rotationY","saveEnabled","scaleX","scaleY","scrollX","scrollY","scrollbars","soundEffectsEnabled","stateListAnimator","tag","textAlignment","tooltipText","transitionName","translationX","translationY","translationZ","visibility"};
+    private static final shiraz.runtime.XmlAttributes.Styleable CONSTRUCTOR_ATTRIBUTES =
+        new shiraz.runtime.XmlAttributes.Styleable(
+            "accessibilityLiveRegion", "alpha", "autofillHints", "background", "backgroundTint",
+            "backgroundTintMode", "clickable", "clipToOutline", "contentDescription", "defaultFocusHighlightEnabled",
+            "duplicateParentState", "elevation", "enabled", "fadingEdge", "fitsSystemWindows",
+            "focusable", "focusableInTouchMode", "focusedByDefault", "foreground", "foregroundGravity",
+            "foregroundInsidePadding", "foregroundTint", "foregroundTintMode", "hapticFeedbackEnabled", "id",
+            "importantForAccessibility", "importantForAutofill", "isScrollContainer", "keepScreenOn", "keyboardNavigationCluster",
+            "layoutDirection", "longClickable", "minHeight", "minWidth", "nextClusterForward",
+            "nextFocusDown", "nextFocusForward", "nextFocusLeft", "nextFocusRight", "nextFocusUp",
+            "onClick", "outlineProvider", "overScrollMode", "padding", "paddingBottom",
+            "paddingEnd", "paddingLeft", "paddingRight", "paddingStart", "paddingTop",
+            "requiresFadingEdge", "rotation", "rotationX", "rotationY", "saveEnabled",
+            "scaleX", "scaleY", "scrollX", "scrollY", "scrollbars",
+            "soundEffectsEnabled", "stateListAnimator", "tag", "textAlignment", "tooltipText",
+            "transitionName", "translationX", "translationY", "translationZ", "visibility");
     public View(Context context) {
         if (context == null) throw new NullPointerException("context");
         this.context = context;

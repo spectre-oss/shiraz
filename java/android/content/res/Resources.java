@@ -13,7 +13,9 @@ public class Resources {
     private final String apkPath;
     private final String[] splitPaths;
     private Resources parent;
-    private Configuration override, parentConfiguration;
+    private Configuration override;
+    private DisplayState parentDisplay, publishedDisplay;
+    private volatile Configuration contextOverride;
     private int depth;
     private java.util.concurrent.atomic.AtomicInteger familySize = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.ArrayList<Resources> children = new java.util.ArrayList<Resources>();
@@ -125,7 +127,7 @@ public class Resources {
             applyConfiguration(override, display);
             mClassLoader = source.mClassLoader;
             assets = shared;
-            parentConfiguration = state.configuration;
+            parentDisplay = state;
             source.attachChild(this);
         } catch (Throwable failure) {
             closeOwned();
@@ -152,6 +154,22 @@ public class Resources {
         Resources owner = facadeOwner();
         if (owner != null) return owner.shirazWithConfiguration(changes);
         return new Resources(this, null, null, changes);
+    }
+    /** createConfigurationContext may share resource state for identical
+     * overrides. Explicit resource constructors always get their own owner.
+     * Never hold a parent's lock while entering an existing child. */
+    public synchronized Resources shirazContextResources(Configuration changes) {
+        if (changes == null) throw new NullPointerException("overrideConfiguration");
+        Resources owner = facadeOwner();
+        if (owner != null) return owner.shirazContextResources(changes);
+        requireOpen();
+        Configuration key = new Configuration(changes);
+        for (Resources child : children) {
+            if (child.handle != 0 && key.equals(child.contextOverride)) return child;
+        }
+        Resources child = new Resources(this, null, null, key);
+        child.contextOverride = key;
+        return child;
     }
     public void shirazClose() {
         if(apkPath==null&&mResourcesImpl!=null)throw new UnsupportedOperationException("A resource facade does not own its resource manager");
@@ -202,7 +220,10 @@ public class Resources {
     }
     // Resource values depend on this manager's configuration, never on a Theme.
     // Keep scalar/bag reference queries separate and bound retained APK strings.
-    private final java.util.LinkedHashMap<Long,android.util.TypedValue> styleCache=new java.util.LinkedHashMap<Long,android.util.TypedValue>(64,.75f,true);
+    // Most constructor queries are negative. Cache those with a sentinel
+    // so they take just one lookup, and keep at most 1 Mi characters.
+    private static final android.util.TypedValue ABSENT_STYLE=new android.util.TypedValue();
+    private final ResourceCache<Long,android.util.TypedValue> styleCache=new ResourceCache<>(4096);
     private final java.util.LinkedHashMap<Long,android.util.TypedValue> valueCache=new java.util.LinkedHashMap<Long,android.util.TypedValue>(64,.75f,true);
     private void resourceValue(int id,int density,boolean resolve,boolean allowBag,android.util.TypedValue out){
         long key=((id&0xffffffffL)<<18)|((long)density<<2)|(resolve?2:0)|(allowBag?1:0);
@@ -337,6 +358,9 @@ public class Resources {
         smallFiles.clear();
         stringValues.clear();
         colorValues.clear();
+        styled.clear();
+        drawableImages.clear();
+        cachedImagePixels=0;
     }
     public ResourcesImpl getImpl(){return mResourcesImpl;}
     public synchronized void setImpl(ResourcesImpl impl){
@@ -434,7 +458,39 @@ public class Resources {
     private final java.util.ArrayList<Integer> drawableStack=new java.util.ArrayList<Integer>();
     private int drawableNodes; private long drawableBytes,drawablePixels;
     public synchronized void shirazClaimDrawableNode() { if(drawableStack.isEmpty()) throw new IllegalStateException("No drawable inflation"); if(++drawableNodes>1024) throw new IllegalArgumentException("Drawable inflation node budget"); }
-    private byte[] drawableFile(android.util.TypedValue value) { byte[] bytes=fileBytes(value); drawableBytes+=bytes.length; if(drawableBytes>32L*1024*1024) throw new IllegalArgumentException("Drawable inflation byte budget"); return bytes; }
+    // Keep only decoded, immutable pixels. Each use gets its own tint, state,
+    // callback and bounds. A live Drawable may outlast this resource cache.
+    private static final long IMAGE_PIXEL_LIMIT=4L*1024*1024;
+    private final java.util.LinkedHashMap<String,DrawableImage> drawableImages=new java.util.LinkedHashMap<>(16,.75f,true);
+    private long cachedImagePixels;
+    private static final class DrawableImage {
+        final android.graphics.Bitmap bitmap;
+        final int length,density,generation;
+        final long pixels,thread;
+        final boolean premultiplied;
+        DrawableImage(android.graphics.Bitmap bitmap,int length){
+            this.bitmap=bitmap;this.length=length;density=bitmap.getDensity();
+            generation=bitmap.getGenerationId();premultiplied=bitmap.isPremultiplied();
+            pixels=(long)bitmap.getWidth()*bitmap.getHeight();thread=Thread.currentThread().getId();
+        }
+        boolean valid(){
+            return thread==Thread.currentThread().getId()&&!bitmap.isRecycled()&&!bitmap.isMutable()
+                &&bitmap.getGenerationId()==generation&&bitmap.getDensity()==density&&bitmap.isPremultiplied()==premultiplied;
+        }
+    }
+    private void rememberImage(String key,DrawableImage image){
+        if(image.pixels>IMAGE_PIXEL_LIMIT||image.bitmap.isMutable())return;
+        DrawableImage previous=drawableImages.put(key,image);
+        cachedImagePixels+=image.pixels-(previous==null?0:previous.pixels);
+        while(drawableImages.size()>48||cachedImagePixels>IMAGE_PIXEL_LIMIT){
+            java.util.Iterator<DrawableImage> it=drawableImages.values().iterator();
+            cachedImagePixels-=it.next().pixels;it.remove();
+        }
+    }
+    private void claimDrawableBytes(int length){
+        drawableBytes+=length;
+        if(drawableBytes>32L*1024*1024)throw new IllegalArgumentException("Drawable inflation byte budget");
+    }
     public android.graphics.drawable.Drawable getDrawable(int id,Theme theme) {
         Resources owner=facadeOwner();if(owner!=null)return owner.getDrawable(id,theme);
         if(theme!=null&&theme.owner()!=this){Theme local=newThemeFor(this);local.setTo(theme);theme=local;}
@@ -453,13 +509,30 @@ public class Resources {
         if (value.type >= 28 && value.type <= 31) drawable=new android.graphics.drawable.ColorDrawable(value.data);
         else if (value.type == 3 && value.string != null) {
             String filename=value.string.toString();
-            byte[] encoded=drawableFile(value);
-            boolean compiledXml=encoded.length>=4 && encoded[0]==3 && encoded[1]==0 && encoded[2]==8 && encoded[3]==0;
+            String key=value.assetCookie+":"+value.density+":"+metrics.densityDpi+":"+filename;
+            DrawableImage image=drawableImages.get(key);
+            byte[] encoded=null;
+            if(image!=null&&image.valid())claimDrawableBytes(image.length);
+            else {
+                image=null;
+                encoded=fileBytes(value);
+                claimDrawableBytes(encoded.length);
+            }
+            boolean compiledXml=encoded!=null && encoded.length>=4 && encoded[0]==3 && encoded[1]==0 && encoded[2]==8 && encoded[3]==0;
             if (filename.endsWith(".xml") || compiledXml) drawable=shiraz.runtime.DrawableXml.inflate(this,theme,encoded);
             else {
-                android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeResourceBytes(this,value,encoded,null);
-                if (bitmap == null) throw new NotFoundException("Cannot decode image drawable");
-                drawablePixels+=(long)bitmap.getWidth()*bitmap.getHeight(); if(drawablePixels>16L*1024*1024) {bitmap.recycle();throw new IllegalArgumentException("Drawable inflation pixel budget");}
+                if(image==null){
+                    android.graphics.Bitmap decoded=android.graphics.BitmapFactory.decodeResourceBytes(this,value,encoded,null);
+                    if(decoded==null)throw new NotFoundException("Cannot decode image drawable");
+                    image=new DrawableImage(decoded,encoded.length);
+                }
+                android.graphics.Bitmap bitmap=image.bitmap;
+                drawablePixels+=image.pixels;
+                if(drawablePixels>16L*1024*1024) {
+                    if(encoded!=null)bitmap.recycle();
+                    throw new IllegalArgumentException("Drawable inflation pixel budget");
+                }
+                if(encoded!=null)rememberImage(key,image);
                 drawable=bitmap.getNinePatchChunk()==null?new android.graphics.drawable.BitmapDrawable(this,bitmap):new android.graphics.drawable.NinePatchDrawable(this,bitmap,bitmap.getNinePatchChunk(),null,filename);
             }
         } else throw new NotFoundException("Resource is not a drawable");
@@ -496,8 +569,15 @@ public class Resources {
         DisplayState(Configuration c,android.util.DisplayMetrics p){configuration=c;physical=p;}
     }
     private synchronized DisplayState displayState(){
-        requireOpen();Configuration c=new Configuration(configuration);
-        android.util.DisplayMetrics p=new android.util.DisplayMetrics();p.setTo(baseMetrics);return new DisplayState(c,p);
+        requireOpen();
+        // Children read these private snapshots at every resource lookup.
+        // Replace the snapshot on configuration changes, never mutate one
+        // that is already in use by another thread.
+        if(publishedDisplay==null){
+            android.util.DisplayMetrics p=new android.util.DisplayMetrics();p.setTo(baseMetrics);
+            publishedDisplay=new DisplayState(new Configuration(configuration),p);
+        }
+        return publishedDisplay;
     }
     /** Host-only resize; applications cannot resize the window through updateConfiguration. */
     public synchronized Configuration shirazPreviewInheritedConfiguration(Configuration rootConfiguration) {
@@ -536,24 +616,27 @@ public class Resources {
         android.util.DisplayMetrics dm=new android.util.DisplayMetrics();dm.setTo(metrics);dm.widthPixels=newWidth;dm.heightPixels=newHeight;
         dm.densityDpi=density;dm.density=density/160f;dm.scaledDensity=dm.density*next.fontScale;dm.xdpi=dm.ydpi=density;
         configure(next,dm);
-        width=newWidth;height=newHeight;configuration=next;metrics=dm;
+        width=newWidth;height=newHeight;configuration=next;metrics=dm;contextOverride=null;
         baseMetrics.widthPixels=newWidth;baseMetrics.heightPixels=newHeight;if(hostDensity)baseMetrics.setTo(dm);
     }
     private void requireOpen() {
         if(handle==0&&apkPath==null&&mResourcesImpl!=null)throw new UnsupportedOperationException("This resource facade operation is not implemented");
         if(handle==0)throw new IllegalStateException("Resources are closed");
         if(parent!=null) {
-            DisplayState state=parent.displayState();Configuration inherited=state.configuration;
-            if(!inherited.equals(parentConfiguration)||width!=state.physical.widthPixels||height!=state.physical.heightPixels) {
-                Configuration next=new Configuration(inherited);next.updateFrom(override);
+            DisplayState state=parent.displayState();
+            if(state!=parentDisplay||width!=state.physical.widthPixels||height!=state.physical.heightPixels) {
+                Configuration next=new Configuration(state.configuration);next.updateFrom(override);
                 android.util.DisplayMetrics dm=new android.util.DisplayMetrics();dm.setTo(metrics);dm.widthPixels=state.physical.widthPixels;dm.heightPixels=state.physical.heightPixels;
                 dm.densityDpi=next.densityDpi;dm.density=next.densityDpi/160f;dm.scaledDensity=dm.density*next.fontScale;dm.xdpi=dm.ydpi=next.densityDpi;
-                configure(next,dm);width=dm.widthPixels;height=dm.heightPixels;configuration=next;metrics=dm;parentConfiguration=inherited;baseMetrics.setTo(state.physical);
+                configure(next,dm);width=dm.widthPixels;height=dm.heightPixels;configuration=next;metrics=dm;parentDisplay=state;baseMetrics.setTo(state.physical);
             }
         }
     }
     public synchronized void updateConfiguration(Configuration changes, android.util.DisplayMetrics display) {
         Resources owner=facadeOwner();if(owner!=null){owner.updateConfiguration(changes,display);return;}
+        // A direct update can change this child's override. Inherited
+        // changes still propagate lazily from the same parent in requireOpen.
+        contextOverride=null;
         applyConfiguration(changes, display);
     }
     // Constructors must not call a subclass override before its fields exist.
@@ -592,7 +675,7 @@ public class Resources {
     private void configure(Configuration c, android.util.DisplayMetrics dm) {
         nativeConfigure(handle, c.locale.toLanguageTag(), new int[]{dm.widthPixels, dm.heightPixels, dm.densityDpi, c.screenWidthDp,
             c.screenHeightDp, c.smallestScreenWidthDp, c.orientation, c.screenLayout, c.uiMode});
-        themeGeneration++;valueCache.clear();styleCache.clear();clearXmlCache();
+        publishedDisplay=null;themeGeneration++;valueCache.clear();styleCache.clear();clearXmlCache();
     }
     public synchronized Theme newTheme() {
         Resources owner=facadeOwner();
@@ -659,21 +742,59 @@ public class Resources {
     public TypedArray obtainAttributes(android.util.AttributeSet set,int[] attrs){return styledAttributes(null,set,attrs,0,0);}
     private boolean styleValue(int style,int attr,android.util.TypedValue out) {
         long key=((long)style<<32)|(attr&0xffffffffL);android.util.TypedValue found=styleCache.get(key);
-        if(found!=null){out.setTo(found);return true;}if(styleCache.containsKey(key))return false;
+        if(found==ABSENT_STYLE)return false;
+        if(found!=null){out.setTo(found);return true;}
         int[] fields=new int[6];String[] text=new String[1];boolean present=nativeStyleValue(handle,style,attr,fields,text);
         if(present)assignValue(out,fields,text[0]);
-        if(text[0]==null||text[0].length()<=1024){android.util.TypedValue copy=null;if(present){copy=new android.util.TypedValue();copy.setTo(out);}styleCache.put(key,copy);if(styleCache.size()>1024)styleCache.remove(styleCache.keySet().iterator().next());}return present;
+        if(!present)styleCache.put(key,ABSENT_STYLE);
+        else if(text[0]==null||text[0].length()<=256){
+            android.util.TypedValue copy=new android.util.TypedValue();
+            copy.setTo(out);styleCache.put(key,copy);
+        }
+        return present;
     }
     private static native boolean nativeStyleValue(long handle,int style,int attr,int[] out,String[] text);
+    // Activity recreation often produces an equivalent Theme. Key by its
+    // immutable style history without retaining that Theme or its Activity.
+    private final ResourceCache<StyleQuery,StyledValues> styled=new ResourceCache<>(1024);
+    // XML cursors can share a document. The runtime exposes mutable node
+    // lists, so a position alone doesn't guarantee identical attributes.
+    // The individual Attribute and Value objects are immutable.
+    private static final class StyledValues {
+        final android.util.TypedValue[] values;
+        final shiraz.runtime.BinaryXml.Attribute[] explicit;
+        final int styleIndex;
+        StyledValues(android.util.TypedValue[] values,shiraz.runtime.BinaryXml.Node node){
+            this.values=values;
+            styleIndex=node==null?-1:node.styleIndex;
+            explicit=node==null?null:node.attributes.toArray(new shiraz.runtime.BinaryXml.Attribute[node.attributes.size()]);
+        }
+        boolean matches(shiraz.runtime.BinaryXml.Node node){
+            if(node==null)return explicit==null;
+            if(explicit==null||node.styleIndex!=styleIndex||node.attributes.size()!=explicit.length)return false;
+            for(int i=0;i<explicit.length;i++)if(explicit[i]!=node.attributes.get(i))return false;
+            return true;
+        }
+        static boolean cacheable(android.util.TypedValue[] values,shiraz.runtime.BinaryXml.Node node){
+            long chars=0;
+            for(android.util.TypedValue item:values)if(item!=null&&item.string!=null)chars+=item.string.length();
+            if(node!=null)for(shiraz.runtime.BinaryXml.Attribute attr:node.attributes){
+                if(attr.name!=null)chars+=attr.name.length();
+                if(attr.namespace!=null)chars+=attr.namespace.length();
+                if(attr.value.text!=null)chars+=attr.value.text.length();
+            }
+            return chars<=2048;
+        }
+    }
     private static final class StyleQuery {
-        final Object source;final int position,defAttr,defRes;final int[] attrs;
-        StyleQuery(shiraz.runtime.CompiledXmlParser parser,int[] attrs,int defAttr,int defRes){
+        final Object source;final int position,defAttr,defRes;final int[] attrs,styles;
+        StyleQuery(shiraz.runtime.CompiledXmlParser parser,int[] attrs,int defAttr,int defRes,int[] styles){
             source=parser==null?null:parser.shirazSourceKey();
             position=parser==null?-1:parser.shirazPosition();
-            this.defAttr=defAttr;this.defRes=defRes;this.attrs=attrs.clone();
+            this.defAttr=defAttr;this.defRes=defRes;this.attrs=attrs.clone();this.styles=styles;
         }
-        public int hashCode(){return System.identityHashCode(source)*31+position*17+defAttr+defRes+java.util.Arrays.hashCode(attrs);}
-        public boolean equals(Object other){if(!(other instanceof StyleQuery))return false;StyleQuery q=(StyleQuery)other;return source==q.source&&position==q.position&&defAttr==q.defAttr&&defRes==q.defRes&&java.util.Arrays.equals(attrs,q.attrs);}
+        public int hashCode(){return System.identityHashCode(source)*31+position*17+defAttr+defRes+java.util.Arrays.hashCode(attrs)+31*java.util.Arrays.hashCode(styles);}
+        public boolean equals(Object other){if(!(other instanceof StyleQuery))return false;StyleQuery q=(StyleQuery)other;return source==q.source&&position==q.position&&defAttr==q.defAttr&&defRes==q.defRes&&java.util.Arrays.equals(attrs,q.attrs)&&java.util.Arrays.equals(styles,q.styles);}
     }
     private TypedArray styledAttributes(Theme base,android.util.AttributeSet set,int[] attrs,int defAttr,int defRes) {
         return styledAttributes(base,set,attrs,defAttr,defRes,this);
@@ -685,17 +806,19 @@ public class Resources {
         if(set!=null&&!(set instanceof shiraz.runtime.CompiledXmlParser))throw new UnsupportedOperationException("Only compiled XML attributes are implemented");
         synchronized(this) {
             requireOpen();
+            shiraz.runtime.BinaryXml.Node node=set==null?null:((shiraz.runtime.CompiledXmlParser)set).shirazNode();
+            if(set!=null&&(node==null||set.getAttributeCount()<0))throw new IllegalStateException("Attributes require an XML start tag");
             StyleQuery query=null;
-            if(base!=null&&attrs.length>=16&&attrs.length<=256){
-                if(base.generation!=themeGeneration)base.invalidate();query=new StyleQuery((shiraz.runtime.CompiledXmlParser)set,attrs,defAttr,defRes);
-                android.util.TypedValue[] cached=base.styled.get(query);
-                if(cached!=null)return new TypedArray(view,base,cached,set==null?"<theme>":set.getPositionDescription());
+            if(base!=null&&attrs.length>=4&&attrs.length<=256&&base.styles.size()<=64
+                &&(node==null||node.attributes.size()<=64)){
+                if(base.generation!=themeGeneration)base.invalidate();
+                query=new StyleQuery((shiraz.runtime.CompiledXmlParser)set,attrs,defAttr,defRes,base.sequence());
+                StyledValues cached=styled.get(query);
+                if(cached!=null&&cached.matches(node))return new TypedArray(view,base,cached.values,set==null?"<theme>":set.getPositionDescription());
             }
             android.util.TypedValue selected=new android.util.TypedValue();
             if(base!=null&&defAttr!=0&&base.resolveAttribute(defAttr,selected,false)&&selected.type==1)defRes=selected.data;
             int xmlStyle=0;
-            shiraz.runtime.BinaryXml.Node node=set==null?null:((shiraz.runtime.CompiledXmlParser)set).shirazNode();
-            if(set!=null&&(node==null||set.getAttributeCount()<0))throw new IllegalStateException("Attributes require an XML start tag");
             if(base!=null&&node!=null&&node.styleIndex>=0) {
                 shiraz.runtime.BinaryXml.Value style=node.attributes.get(node.styleIndex).value;
                 int id=style.data;
@@ -738,11 +861,7 @@ public class Resources {
                 }
                 value.changingConfigurations|=flags;values[i]=value;value=null;
             }
-            if(query!=null){
-                long chars=0;
-                for(android.util.TypedValue item:values)if(item!=null&&item.string!=null)chars+=item.string.length();
-                if(chars<=2048)base.styled.put(query,values);
-            }
+            if(query!=null&&StyledValues.cacheable(values,node))styled.put(query,new StyledValues(values,node));
             return new TypedArray(view,base,values,set==null?"<theme>":set.getPositionDescription());
         }
     }
@@ -751,7 +870,6 @@ public class Resources {
         private final java.util.ArrayList<Integer> styles = new java.util.ArrayList<Integer>();
         private int[] cachedSequence;
         private long generation=-1;
-        private final ResourceCache<StyleQuery,android.util.TypedValue[]> styled=new ResourceCache<>(128);
         // Keep frequently reused attributes when a new query reaches the bound.
         // Theme/configuration changes still invalidate every cached resolution.
         private final java.util.LinkedHashMap<Long,Resolved> resolved=new java.util.LinkedHashMap<Long,Resolved>(32,0.75f,true){
@@ -762,7 +880,7 @@ public class Resources {
             Resolved(int[] fields,String text){value=fields==null?null:new android.util.TypedValue();if(value!=null)assignValue(value,fields,text);}
         }
         private final Resolved missing=new Resolved(null,null);
-        private void invalidate(){cachedSequence=null;resolved.clear();styled.clear();generation=themeGeneration;}
+        private void invalidate(){cachedSequence=null;resolved.clear();generation=themeGeneration;}
         public TypedArray obtainStyledAttributes(int[] attrs){return styledAttributes(this,null,attrs,0,0,resourceView);}
         public TypedArray obtainStyledAttributes(int style,int[] attrs){return styledAttributes(this,null,attrs,0,style,resourceView);}
         public TypedArray obtainStyledAttributes(android.util.AttributeSet set,int[] attrs,int defStyleAttr,int defStyleRes){return styledAttributes(this,set,attrs,defStyleAttr,defStyleRes,resourceView);}

@@ -13,7 +13,7 @@ public final class ConfigurationContext extends ContextWrapper {
  private HostWindowManager windows;
  public ConfigurationContext(Context base,Configuration override) {
   super(base);if(base==null)throw new NullPointerException("base");
-  resources=base.getResources().shirazWithConfiguration(override);
+  resources=base.getResources().shirazContextResources(override);
  }
  @Override public Context createConfigurationContext(Configuration configuration){return new ConfigurationContext(this,configuration);}
  @Override public Resources getResources(){return resources;}

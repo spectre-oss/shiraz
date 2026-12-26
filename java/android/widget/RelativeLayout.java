@@ -9,14 +9,24 @@ public class RelativeLayout extends ViewGroup {
   private int[] rules=new int[22],resolved=new int[22];public boolean alignWithParent;private int x,y,w,h;
   public LayoutParams(int w,int h){super(w,h);}public LayoutParams(ViewGroup.LayoutParams p){super(p);if(p instanceof LayoutParams){rules=((LayoutParams)p).rules.clone();resolved=((LayoutParams)p).resolved.clone();alignWithParent=((LayoutParams)p).alignWithParent;}}
   public LayoutParams(MarginLayoutParams p){this((ViewGroup.LayoutParams)p);}public LayoutParams(LayoutParams p){this((ViewGroup.LayoutParams)p);}
-  public LayoutParams(Context c,AttributeSet attrs){super(c,attrs);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(c,attrs);for(int i=0;i<22;i++)if(a.has(NAMES[i]))rules[i]=(i>=9&&i<=15||i>=20)?(a.bool(NAMES[i],false)?TRUE:0):a.reference(NAMES[i],0);alignWithParent=a.bool("layout_alignWithParentIfMissing",false);}
+  private static final shiraz.runtime.XmlAttributes.Styleable RULE_ATTRIBUTES =
+      new shiraz.runtime.XmlAttributes.Styleable(
+          "layout_toLeftOf", "layout_toRightOf", "layout_above", "layout_below", "layout_alignBaseline",
+          "layout_alignLeft", "layout_alignTop", "layout_alignRight", "layout_alignBottom", "layout_alignParentLeft",
+          "layout_alignParentTop", "layout_alignParentRight", "layout_alignParentBottom", "layout_centerInParent", "layout_centerHorizontal",
+          "layout_centerVertical", "layout_toStartOf", "layout_toEndOf", "layout_alignStart", "layout_alignEnd",
+          "layout_alignParentStart", "layout_alignParentEnd", "layout_alignWithParentIfMissing");
+  public LayoutParams(Context c,AttributeSet attrs){super(c,attrs);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(c,attrs);a.prefetch(RULE_ATTRIBUTES);for(int i=0;i<22;i++)if(a.has(NAMES[i]))rules[i]=(i>=9&&i<=15||i>=20)?(a.bool(NAMES[i],false)?TRUE:0):a.reference(NAMES[i],0);alignWithParent=a.bool("layout_alignWithParentIfMissing",false);}
   private void verb(int v){if(v<0||v>=22)throw new IllegalArgumentException("Relative rule");}
   public void addRule(int v){addRule(v,TRUE);}public void addRule(int v,int anchor){verb(v);rules[v]=anchor;}
   public void removeRule(int v){addRule(v,0);}public int getRule(int v){verb(v);return rules[v];}public int[] getRules(){return rules;}
   @Override public void resolveLayoutDirection(int direction){super.resolveLayoutDirection(direction);resolved=rules.clone();boolean rtl=direction==View.LAYOUT_DIRECTION_RTL;int[] relative={16,17,18,19,20,21},absolute=rtl?new int[]{1,0,7,5,11,9}:new int[]{0,1,5,7,9,11};for(int i=0;i<relative.length;i++)if(rules[relative[i]]!=0)resolved[absolute[i]]=rules[relative[i]];}
  }
  private int gravity=Gravity.TOP|Gravity.START,ignoreGravity=View.NO_ID;
- public RelativeLayout(Context c){this(c,null);}public RelativeLayout(Context c,AttributeSet a){this(c,a,0);}public RelativeLayout(Context c,AttributeSet a,int s){this(c,a,s,0);}public RelativeLayout(Context c,AttributeSet a,int s,int r){super(c,a,s,r);shiraz.runtime.XmlAttributes x=new shiraz.runtime.XmlAttributes(c,a,s,r);setGravity(x.integer("gravity",gravity));ignoreGravity=x.reference("ignoreGravity",View.NO_ID);}
+ private static final shiraz.runtime.XmlAttributes.Styleable CONTAINER_ATTRIBUTES =
+     new shiraz.runtime.XmlAttributes.Styleable(
+         "gravity", "ignoreGravity");
+ public RelativeLayout(Context c){this(c,null);}public RelativeLayout(Context c,AttributeSet a){this(c,a,0);}public RelativeLayout(Context c,AttributeSet a,int s){this(c,a,s,0);}public RelativeLayout(Context c,AttributeSet a,int s,int r){super(c,a,s,r);shiraz.runtime.XmlAttributes x=new shiraz.runtime.XmlAttributes(c,a,s,r);x.prefetch(CONTAINER_ATTRIBUTES);setGravity(x.integer("gravity",gravity));ignoreGravity=x.reference("ignoreGravity",View.NO_ID);}
  public void setGravity(int value){if((value&Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)==0)value|=Gravity.START;if((value&Gravity.VERTICAL_GRAVITY_MASK)==0)value|=Gravity.TOP;gravity=value;requestLayout();}public int getGravity(){return gravity;}
  public void setHorizontalGravity(int v){setGravity((gravity&~Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)|(v&Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK));}public void setVerticalGravity(int v){setGravity((gravity&~Gravity.VERTICAL_GRAVITY_MASK)|(v&Gravity.VERTICAL_GRAVITY_MASK));}public void setIgnoreGravity(int id){ignoreGravity=id;requestLayout();}
  @Override protected LayoutParams generateDefaultLayoutParams(){return new LayoutParams(-2,-2);}@Override protected boolean checkLayoutParams(ViewGroup.LayoutParams p){return p instanceof LayoutParams;}@Override protected ViewGroup.LayoutParams generateLayoutParams(ViewGroup.LayoutParams p){return new LayoutParams(p);}@Override public LayoutParams generateLayoutParams(AttributeSet a){return new LayoutParams(getContext(),a);}

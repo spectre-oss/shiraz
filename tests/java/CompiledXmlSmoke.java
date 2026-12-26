@@ -29,6 +29,21 @@ public final class CompiledXmlSmoke {
    }
   }finally{expected.shirazClose();actual.shirazClose();}
  }
+ private static android.graphics.Bitmap drawableCache(Resources r,int id){
+  android.graphics.drawable.BitmapDrawable a=(android.graphics.drawable.BitmapDrawable)r.getDrawable(id);
+  android.graphics.drawable.BitmapDrawable b=(android.graphics.drawable.BitmapDrawable)r.getDrawable(id);
+  android.graphics.Bitmap pixels=a.getBitmap();
+  if(pixels.isMutable()||pixels!=b.getBitmap()||a==b)throw new AssertionError("Immutable drawable cache");
+  a.setAlpha(17);if(b.getAlpha()!=255)throw new AssertionError("Shared drawable state");
+  int density=pixels.getDensity(),color=pixels.getPixel(0,0);
+  pixels.setDensity(density+1);
+  android.graphics.Bitmap restored=((android.graphics.drawable.BitmapDrawable)r.getDrawable(id)).getBitmap();
+  if(restored==pixels||restored.getDensity()!=density)throw new AssertionError("Density mutation escaped");
+  restored.recycle();
+  android.graphics.Bitmap fresh=((android.graphics.drawable.BitmapDrawable)r.getDrawable(id)).getBitmap();
+  if(fresh==restored||fresh.getPixel(0,0)!=color||pixels.getPixel(0,0)!=color)throw new AssertionError("Recycled drawable cache");
+  return fresh;
+ }
  public static void main(String[] args)throws Exception{
   extensionlessDrawables(args[0],args[1]);
   Facade unattached=new Facade();if(unattached.getImpl()!=null)throw new AssertionError("New facade unexpectedly attached");
@@ -77,6 +92,11 @@ public final class CompiledXmlSmoke {
     catch(Resources.NotFoundException unsupportedFixture){/* Other fixtures may exercise unsupported XML. */}
    }
    if(opened<33)throw new AssertionError("Not enough parseable layouts to exercise XML cache eviction");
+   try(XmlResourceParser again=r.getLayout(layout)){
+    shiraz.runtime.CompiledXmlParser earlier=(shiraz.runtime.CompiledXmlParser)retained;
+    if(earlier.shirazEncodedSize()>8192||earlier.shirazSourceKey()!=((shiraz.runtime.CompiledXmlParser)again).shirazSourceKey())throw new AssertionError("Small document reparsed after inflation");
+    if(again.getEventType()!=org.xmlpull.v1.XmlPullParser.START_DOCUMENT||again==retained)throw new AssertionError("Reused document cursor");
+   }
    while(retained.next()!=org.xmlpull.v1.XmlPullParser.START_TAG){}if(!"FrameLayout".equals(retained.getName()))throw new AssertionError("Cache eviction invalidated an open cursor");
   }
   Resources.Theme theme=r.newTheme();int accent=r.getIdentifier("themeAccent","attr","org.shiraz.fixture");
@@ -122,8 +142,15 @@ public final class CompiledXmlSmoke {
   if(absent.hasValue(191))throw new AssertionError("Mutable attribute key");
   absent.recycle();
   wide[191]=accent;
+  Resources.Theme equivalent=r.newTheme();equivalent.setTo(changingTheme);
+  TypedArray repeated=equivalent.obtainStyledAttributes(wide);
+  if(repeated.getColor(191,0)!=0xff112233)throw new AssertionError("Equivalent style history");
+  repeated.recycle();
+  int png=r.getIdentifier("png_grid","drawable","org.shiraz.fixture");
+  android.graphics.Bitmap oldImage=drawableCache(r,png);
   Configuration nightConfig=new Configuration(originalConfig);nightConfig.uiMode=(nightConfig.uiMode&~Configuration.UI_MODE_NIGHT_MASK)|Configuration.UI_MODE_NIGHT_YES;
   r.updateConfiguration(nightConfig,null);
+  if(((android.graphics.drawable.BitmapDrawable)r.getDrawable(png)).getBitmap()==oldImage||oldImage.isRecycled())throw new AssertionError("Drawable configuration lifetime");
   TypedArray nightValues=changingTheme.obtainStyledAttributes(wide);
   if(nightValues.getColor(191,0)!=0xffabcdef)throw new AssertionError("Night style snapshot");
   nightValues.recycle();

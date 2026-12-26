@@ -71,7 +71,22 @@ public final class Bitmap implements android.os.Parcelable {
     private void cpuRead(){if(gpu!=0&&gpuThread!=Thread.currentThread()){if(gpuDirty)throw new IllegalStateException("GPU screen bitmap used outside its render thread");releaseGpu();gpu=0;}if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}if(gpuDirty){shiraz.runtime.NativeGpu.read(gpu,pixels);opacityDirty=true;}normalizeOpacity();}
     private void cpuWrite(){cpuWrite(false);}
     private void cpuWrite(boolean preservesOpacity){cpuRead();changed();if(gpu!=0){releaseGpu();gpu=0;gpuDirty=false;}if(!preservesOpacity&&!hasAlpha&&config!=Config.ALPHA_8){opacityDirty=true;}}
-    long shirazGpuImage(){requireLive();if(gpu!=0&&gpuThread!=Thread.currentThread()){if(gpuDirty)throw new IllegalStateException("GPU screen bitmap used outside its render thread");releaseGpu();gpu=0;}if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}if(gpu==0){normalizeOpacity();gpu=shiraz.runtime.NativeGpu.create(width,height,pixels);gpuLease=new GpuLease(gpu);gpuThread=Thread.currentThread();}return gpu;}
+    long shirazGpuImage(){
+        requireLive();
+        if(gpu!=0&&gpuThread!=Thread.currentThread()){
+            if(gpuDirty)throw new IllegalStateException("GPU screen bitmap used outside its render thread");
+            releaseGpu();gpu=0;
+        }
+        if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}
+        if(gpu==0){
+            shiraz.runtime.AnimationProfile profile=shiraz.runtime.AnimationProfile.graphics();
+            long start=profile==null?0:System.nanoTime();
+            normalizeOpacity();gpu=shiraz.runtime.NativeGpu.create(width,height,pixels);
+            gpuLease=new GpuLease(gpu);gpuThread=Thread.currentThread();
+            if(profile!=null)profile.upload(width,height,System.nanoTime()-start);
+        }
+        return gpu;
+    }
     long shirazGpuTarget(){long result=shirazGpuImage();changed();gpuDirty=true;return result;}
     public void shirazPrepareNativePixels(){requireLive();cpuWrite();}
     public boolean shirazHasGpu(){return gpu!=0&&gpuDirty;}

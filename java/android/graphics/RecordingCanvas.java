@@ -198,15 +198,49 @@ public final class RecordingCanvas extends Canvas {
         @Override void paint(Canvas target) { target.drawText(text, x, y, paint); }
     }
 
+    private static boolean canRecordShape(Paint paint) {
+        Shader shader = paint.getShader();
+        return shader == null || shader instanceof LinearGradient || shader instanceof RadialGradient;
+    }
+
+    private static Paint shapePaint(Paint source) {
+        Paint copy = new Paint(source);
+        Shader shader = source.getShader();
+        if (shader == null) return copy;
+        // The shader's local matrix can change between recording and replay.
+        Shader snapshot;
+        if (shader instanceof LinearGradient) {
+            LinearGradient g = (LinearGradient) shader;
+            snapshot = new LinearGradient(g.points[0], g.points[1], g.points[2], g.points[3],
+                    g.colors, g.positions, g.tile);
+        } else {
+            RadialGradient g = (RadialGradient) shader;
+            snapshot = new RadialGradient(g.points[0], g.points[1], g.points[2],
+                    g.colors, g.positions, g.tile);
+        }
+        Matrix local = new Matrix();
+        if (shader.getLocalMatrix(local)) snapshot.setLocalMatrix(local);
+        copy.setShader(snapshot);
+        return copy;
+    }
+
+    private static long shaderBytes(Paint paint) {
+        Shader shader = paint.getShader();
+        if (shader == null) return 0;
+        int count = shader instanceof LinearGradient
+                ? ((LinearGradient) shader).colors.length : ((RadialGradient) shader).colors.length;
+        return 128L + 8L * count;
+    }
+
     private static final class Vector extends Draw {
         final Paint paint;
         final Path path;
         Vector(RecordingCanvas recorder, Path path, Paint paint) {
             super(recorder);
             this.path = new Path(path);
-            this.paint = new Paint(paint);
+            this.paint = shapePaint(paint);
         }
-        @Override long bytes() { return super.bytes() + 4L * path.commands().length; }
+        @Override long bytes() { return super.bytes() + 4L * path.commands().length + shaderBytes(paint); }
         @Override void paint(Canvas target) { target.drawPath(path, paint); }
     }
 
@@ -219,8 +253,9 @@ public final class RecordingCanvas extends Canvas {
             this.rect = rect;
             this.rx = rx;
             this.ry = ry;
-            this.paint = new Paint(paint);
+            this.paint = shapePaint(paint);
         }
+        @Override long bytes() { return super.bytes() + shaderBytes(paint); }
         @Override void paint(Canvas target) {
             if (rx == 0 && ry == 0) target.drawRect(rect, paint);
             else target.drawRoundRect(rect, rx, ry, paint);
@@ -234,8 +269,15 @@ public final class RecordingCanvas extends Canvas {
         Image(RecordingCanvas recorder, Bitmap source, Rect region, RectF destination, Paint paint) {
             super(recorder);
             int w = region.width(), h = region.height();
+            shiraz.runtime.AnimationProfile profile = shiraz.runtime.AnimationProfile.graphics();
+            long start = profile == null ? 0 : System.nanoTime();
             pixels = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             source.getPixels(pixels.pixels, 0, w, region.left, region.top, w, h);
+            if (source.getConfig() == Bitmap.Config.ALPHA_8 && paint != null) {
+                int rgb = paint.getColor() & 0x00ffffff;
+                for (int i = 0; i < pixels.pixels.length; ++i) pixels.pixels[i] |= rgb;
+            }
+            if (profile != null) profile.copy(w, h, System.nanoTime() - start);
             this.destination = new RectF(destination);
             this.paint = paint == null ? null : new Paint(paint);
         }
@@ -268,6 +310,8 @@ public final class RecordingCanvas extends Canvas {
         }
         // A list can interleave dozens of tiny labels with child nodes. Keep
         // only non-transparent bounds and reuse the canvas for the next run.
+        shiraz.runtime.AnimationProfile profile = shiraz.runtime.AnimationProfile.graphics();
+        long began = profile == null ? 0 : System.nanoTime();
         int[] pixels = backing.pixels;
         int width = backing.width, height = backing.height;
         int left = width, top = height, right = 0, bottom = 0;
@@ -293,6 +337,7 @@ public final class RecordingCanvas extends Canvas {
         }
         cleanGeneration = backing.getGenerationId();
         if (!more) backing.recycle();
+        if (profile != null) profile.flush(width, height, System.nanoTime() - began);
     }
 
     DisplayList shirazFinish() {
@@ -505,7 +550,8 @@ public final class RecordingCanvas extends Canvas {
         if (region.left < 0 || region.top < 0 || region.right > bitmap.width
                 || region.bottom > bitmap.height) throw new IllegalArgumentException("Bitmap source bounds");
         if (region.isEmpty() || dst.isEmpty()) return;
-        if (bitmap.getConfig() == Bitmap.Config.ARGB_8888
+        Bitmap.Config config = bitmap.getConfig();
+        if ((config == Bitmap.Config.ARGB_8888 || config == Bitmap.Config.RGB_565 || config == Bitmap.Config.ALPHA_8)
                 && (paint == null || paint.getShader() == null)
                 && (long) region.width() * region.height() <= 1024 * 1024) {
             record(new Image(this, bitmap, region, dst, paint));
@@ -562,7 +608,7 @@ public final class RecordingCanvas extends Canvas {
     public final void drawRoundRect(
             float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
         if (paint == null) throw new NullPointerException("paint");
-        if (paint.getShader() != null || !Float.isFinite(rx) || !Float.isFinite(ry)
+        if (!canRecordShape(paint) || !Float.isFinite(rx) || !Float.isFinite(ry)
                 || !Float.isFinite(left) || !Float.isFinite(top)
                 || !Float.isFinite(right) || !Float.isFinite(bottom)) {
             super.drawRoundRect(left, top, right, bottom, rx, ry, paint);
@@ -727,7 +773,7 @@ public final class RecordingCanvas extends Canvas {
     public final void drawPath(Path path, Paint paint) {
         if (path == null || paint == null) throw new NullPointerException("path/paint");
         if (!path.shirazIsFinite()) return;
-        if (paint.getShader() != null || path.commands().length > 65536) {
+        if (!canRecordShape(paint) || path.commands().length > 65536) {
             super.drawPath(path, paint);
             return;
         }
@@ -737,7 +783,7 @@ public final class RecordingCanvas extends Canvas {
     @Override
     public final void drawRect(float left, float top, float right, float bottom, Paint paint) {
         if (paint == null) throw new NullPointerException("paint");
-        if (paint.getShader() != null || !Float.isFinite(left) || !Float.isFinite(top)
+        if (!canRecordShape(paint) || !Float.isFinite(left) || !Float.isFinite(top)
                 || !Float.isFinite(right) || !Float.isFinite(bottom)) {
             super.drawRect(left, top, right, bottom, paint);
             return;

@@ -44,7 +44,11 @@ public class ImageView extends View {
     public ImageView(Context context) { super(context); }
     public ImageView(Context context,AttributeSet attrs) { this(context,attrs,0,0); }
     public ImageView(Context context,AttributeSet attrs,int style) { this(context,attrs,style,0); }
-    public ImageView(Context context,AttributeSet attrs,int style,int resource) {super(context,attrs,style,resource);if(attrs!=null||style!=0||resource!=0){shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs,style,resource);a.reject("baseline baselineAlignBottom");readTint(context,attrs,style,resource,a);if(a.has("src"))setImageDrawable(a.drawable("src"));int scale=a.integer("scaleType",3);if(scale<0||scale>=ScaleType.values().length)throw new IllegalArgumentException("Image scale type");setScaleType(ScaleType.values()[scale]);setAdjustViewBounds(a.bool("adjustViewBounds",false));setCropToPadding(a.bool("cropToPadding",false));setMaxWidth(a.dimension("maxWidth",Integer.MAX_VALUE,false));setMaxHeight(a.dimension("maxHeight",Integer.MAX_VALUE,false));}}
+    private static final shiraz.runtime.XmlAttributes.Styleable IMAGE_ATTRIBUTES =
+        new shiraz.runtime.XmlAttributes.Styleable(
+            "baseline", "baselineAlignBottom", "tint", "tintMode", "src",
+            "scaleType", "adjustViewBounds", "cropToPadding", "maxWidth", "maxHeight");
+    public ImageView(Context context,AttributeSet attrs,int style,int resource) {super(context,attrs,style,resource);if(attrs!=null||style!=0||resource!=0){shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs,style,resource);a.prefetch(IMAGE_ATTRIBUTES);a.reject("baseline baselineAlignBottom");readTint(context,attrs,style,resource,a);if(a.has("src"))setImageDrawable(a.drawable("src"));int scale=a.integer("scaleType",3);if(scale<0||scale>=ScaleType.values().length)throw new IllegalArgumentException("Image scale type");setScaleType(ScaleType.values()[scale]);setAdjustViewBounds(a.bool("adjustViewBounds",false));setCropToPadding(a.bool("cropToPadding",false));setMaxWidth(a.dimension("maxWidth",Integer.MAX_VALUE,false));setMaxHeight(a.dimension("maxHeight",Integer.MAX_VALUE,false));}}
     public final void setColorFilter(int color,PorterDuff.Mode mode) { setColorFilter(new PorterDuffColorFilter(color,mode)); }
     public final void setColorFilter(int color) { setColorFilter(color,PorterDuff.Mode.SRC_ATOP); }
     public final void clearColorFilter() { setColorFilter((ColorFilter)null); }

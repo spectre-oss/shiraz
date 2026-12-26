@@ -19,10 +19,13 @@ public final class ActivityTransitionSmoke {
    frame.eraseColor(Color.RED);motion.start(frame,context,null,false,false,3600);
    check(!motion.hasCachedContent(),"A launch timestamp cannot make an old cached surface current");
    motion.drawingSurface(frame).eraseColor(Color.GREEN);
-   check(motion.composeCached(frame,3670)&&(frame.getPixel(50,50)&0xff00)!=0,"First frame includes time spent in launch and layout");
-   check(!motion.composeCached(frame,3770)&&frame.getPixel(50,50)==Color.GREEN,"Desktop motion completes on its launch deadline");
+   check(motion.composeCached(frame,3670)&&(frame.getPixel(50,50)&0xff00)!=0,"First visible frame begins moving");
+   check(motion.composeCached(frame,3770),"Launch cost cannot consume the transition");
+   check(!motion.composeCached(frame,3835)&&frame.getPixel(50,50)==Color.GREEN,"Completes on the visible timeline");
    motion.start(frame,context,null,false,false,3800);motion.drawingSurface(frame).eraseColor(Color.BLUE);
-   check(!motion.composeCached(frame,3999)&&frame.getPixel(50,50)==Color.BLUE,"Slow first layout reveals incoming page immediately");
+   check(motion.composeCached(frame,3999)&&frame.getPixel(50,50)!=Color.BLUE,"Slow layout cannot skip the whole transition");
+   check(motion.composeCached(frame,4040),"Slow layout still gives multiple visible frames");
+   check(!motion.composeCached(frame,4164)&&frame.getPixel(50,50)==Color.BLUE,"Slow layout keeps the correct destination");
    motion.start(frame,context,null,false,false);motion.drawingSurface(frame).eraseColor(Color.GREEN);motion.composeCached(frame,4000);android.animation.ValueAnimator.setDurationScale(0);check(!motion.composeCached(frame,4010)&&frame.getPixel(50,50)==Color.GREEN,"Disabling motion restores fresh content");android.animation.ValueAnimator.setDurationScale(1);
    int fade=context.getResources().getIdentifier("fade_in","anim","android");check(fade!=0,"Framework custom animation resource");motion.start(frame,context,new int[]{fade,0},false,false);frame.eraseColor(Color.BLUE);check(motion.compose(frame,2400),"Custom app animation is played");motion.close();
    motion.start(frame,context,new int[]{0,0},false,false);check(!motion.isRunning(),"Explicit no-animation override");

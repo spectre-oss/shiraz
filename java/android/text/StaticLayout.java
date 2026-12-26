@@ -52,7 +52,11 @@ public class StaticLayout extends Layout {
         if(b.end-b.start>32768)throw new IllegalArgumentException("StaticLayout text limit");
         boolean bidiText=java.text.Bidi.requiresBidi(b.text.subSequence(b.start,b.end).toString().toCharArray(),0,b.end-b.start);
         Spanned spans=b.text instanceof Spanned?(Spanned)b.text:null;
-        if(bidiText&&spans!=null&&spans.getSpans(b.start,b.end,MetricAffectingSpan.class).length>0)throw new UnsupportedOperationException("Bidirectional metric/replacement spans require styled shaping context");
+        boolean metricSpans=spans!=null&&spans.getSpans(b.start,b.end,MetricAffectingSpan.class).length>0;
+        if(bidiText&&metricSpans)throw new UnsupportedOperationException("Bidirectional metric/replacement spans require styled shaping context");
+        // Paint-only and paragraph spans do not affect horizontal measurement.
+        // Limit the unstyled copy to this bounded slice, even in a large edit.
+        String content=metricSpans?null:b.text.subSequence(b.start,b.end).toString();
         if(bidiText&&b.text.subSequence(b.start,b.end).toString().indexOf('\t')>=0)throw new UnsupportedOperationException("Bidirectional tab stops");
         if(spans!=null)for(android.text.style.ParagraphStyle span:spans.getSpans(b.start,b.end,android.text.style.ParagraphStyle.class)){
             if(span instanceof LineHeightSpan||span instanceof android.text.style.AlignmentSpan)continue;
@@ -68,30 +72,33 @@ public class StaticLayout extends Layout {
             if(from<b.start||to>b.end)throw new UnsupportedOperationException("Partial replacement span slice");
             for(int i=from;i<to;i++)if(b.text.charAt(i)=='\n'||b.text.charAt(i)=='\t')throw new UnsupportedOperationException("Replacement across paragraph or tab");
         }
-        int start=b.start;
+        int start=b.start,paragraph=-1,bidiOrigin=b.start;
+        java.text.Bidi paragraphBidi=null;
+        GreedyBreaks greedy=new GreedyBreaks(content);
         java.util.Map<Integer,Integer> optimal=new java.util.HashMap<Integer,Integer>();
         while(start<=b.end&&lines.size()<b.maxLines){
             if(lines.size()>=4096)throw new IllegalArgumentException("StaticLayout line limit");
-            int paragraph=start;while(paragraph<b.end&&b.text.charAt(paragraph)!='\n')paragraph++;
+            if(start>paragraph){
+                bidiOrigin=paragraph=start;
+                while(paragraph<b.end&&b.text.charAt(paragraph)!='\n')paragraph++;
+                String paragraphText=b.text.subSequence(start,paragraph).toString();
+                boolean rtl=b.direction.isRtl(b.text,start,paragraph-start);
+                paragraphBidi=new java.text.Bidi(paragraphText,rtl?java.text.Bidi.DIRECTION_RIGHT_TO_LEFT:java.text.Bidi.DIRECTION_LEFT_TO_RIGHT);
+            }
             int end=paragraph;
             if(b.breakStrategy!=0&&start<paragraph){
                 if(start==b.start||b.text.charAt(start-1)=='\n')optimal=optimalBreaks(b,start,paragraph);
                 end=optimal.get(start);
-            }else if(getDesiredWidth(b.text,start,end,b.paint)>b.width){
-                ArrayList<Integer> boundaries=new ArrayList<Integer>();boundaries.add(start);
-                for(int at=start;at<paragraph;){at=clusterEnd(b.text,at,paragraph);boundaries.add(at);}
-                int low=0,high=boundaries.size()-1;
-                while(low<high){int mid=(low+high+1)/2;if(getDesiredWidth(b.text,start,boundaries.get(mid),b.paint)<=b.width)low=mid;else high=mid-1;}
-                end=boundaries.get(Math.max(1,low));
+            }else if(start<paragraph){
+                end=greedy.fit(b,start,paragraph);
                 if(end<paragraph)for(int at=end;at>start;){int cp=Character.codePointBefore(b.text,at);if(Character.isWhitespace(cp)&&replacementBoundary(b.text,at)){end=at;break;}at-=Character.charCount(cp);}
             }
-            int paragraphStart=start;while(paragraphStart>b.start&&b.text.charAt(paragraphStart-1)!='\n')paragraphStart--;
-            String paragraphText=b.text.subSequence(paragraphStart,paragraph).toString();
-            boolean rtl=b.direction.isRtl(b.text,paragraphStart,paragraph-paragraphStart);
-            java.text.Bidi bidi=new java.text.Bidi(paragraphText,rtl?java.text.Bidi.DIRECTION_RIGHT_TO_LEFT:java.text.Bidi.DIRECTION_LEFT_TO_RIGHT);
-            Line line=new Line();line.baseLevel=bidi.getBaseLevel();line.levels=shiraz.runtime.TextGeometry.levels(bidi,start-paragraphStart,end-paragraphStart);line.start=start;line.visible=end;line.end=end;
+            Line line=new Line();line.baseLevel=paragraphBidi.getBaseLevel();
+            line.levels=paragraphBidi.isLeftToRight()&&line.baseLevel==0 ? new byte[end-start]
+                : shiraz.runtime.TextGeometry.levels(paragraphBidi,start-bidiOrigin,end-bidiOrigin);
+            line.start=start;line.visible=end;line.end=end;
             if(end==paragraph&&paragraph<b.end)line.end++;
-            line.width=getDesiredWidth(b.text,start,end,b.paint);
+            line.width=content==null?getDesiredWidth(b.text,start,end,b.paint):greedy.width(b,start,end);
             for(int i=start;i<end;i++)if(b.text.charAt(i)=='\t')line.tab=true;
             lines.add(line);
             if(line.end==b.end&&(b.end==b.start||b.text.charAt(b.end-1)!='\n'))break;
@@ -132,29 +139,103 @@ public class StaticLayout extends Layout {
             }
         }
         java.util.IdentityHashMap<LineHeightSpan,Integer> spanOrigins=new java.util.IdentityHashMap<LineHeightSpan,Integer>();
+        shiraz.runtime.AnimationProfile.layout(b.width,lines.size(),b.paint.getTextSize()*b.paint.getTextScaleX());
         int top=0;
+        int paragraphStart=b.start,paragraphEnd=b.start;
+        LineHeightSpan[] heights=null;
+        Paint.FontMetricsInt base=metricSpans?null:b.paint.getFontMetricsInt();
+        TextPaint boundsPaint=new TextPaint(b.paint);
+        android.graphics.Rect ink=new android.graphics.Rect();
         for(int i=0;i<lines.size();i++){
-            Line line=lines.get(i);Paint.FontMetricsInt fm=b.paint.getFontMetricsInt();
-            if(spans!=null)for(int at=line.start;at<line.visible;){int end=spans.nextSpanTransition(at,line.visible,MetricAffectingSpan.class);TextPaint run=runPaint(at,end,false);Paint.FontMetricsInt m=run.getFontMetricsInt();android.text.style.ReplacementSpan replacement=replacement(spans,at,end);if(replacement!=null)replacementSize(replacement,run,b.text,at,end,m);fm.top=Math.min(fm.top,m.top+run.baselineShift);fm.ascent=Math.min(fm.ascent,m.ascent+run.baselineShift);fm.bottom=Math.max(fm.bottom,m.bottom+run.baselineShift);fm.descent=Math.max(fm.descent,m.descent+run.baselineShift);at=end;}
+            Line line=lines.get(i);
+            Paint.FontMetricsInt fm;
+            if(base==null)fm=b.paint.getFontMetricsInt();
+            else{
+                fm=new Paint.FontMetricsInt();
+                fm.top=base.top;fm.bottom=base.bottom;fm.ascent=base.ascent;fm.descent=base.descent;fm.leading=base.leading;
+            }
+            if(metricSpans||(spans!=null&&b.paint.baselineShift!=0))for(int at=line.start;at<line.visible;){
+                int end=spans.nextSpanTransition(at,line.visible,MetricAffectingSpan.class);
+                TextPaint run=runPaint(at,end,false);
+                Paint.FontMetricsInt m=run.getFontMetricsInt();
+                android.text.style.ReplacementSpan replacement=replacement(spans,at,end);
+                if(replacement!=null)replacementSize(replacement,run,b.text,at,end,m);
+                fm.top=Math.min(fm.top,m.top+run.baselineShift);fm.ascent=Math.min(fm.ascent,m.ascent+run.baselineShift);
+                fm.bottom=Math.max(fm.bottom,m.bottom+run.baselineShift);fm.descent=Math.max(fm.descent,m.descent+run.baselineShift);at=end;
+            }
             if(spans!=null){
-                int paragraphStart=line.start,paragraphEnd=line.start;
-                while(paragraphStart>b.start&&b.text.charAt(paragraphStart-1)!='\n')paragraphStart--;
-                while(paragraphEnd<b.end&&b.text.charAt(paragraphEnd)!='\n')paragraphEnd++;
-                if(paragraphEnd<b.end)paragraphEnd++;
-                if(paragraphStart!=paragraphEnd||paragraphStart==0)for(LineHeightSpan span:spans.getSpans(paragraphStart,paragraphEnd,LineHeightSpan.class)){
+                if(line.start>=paragraphEnd){
+                    paragraphStart=paragraphEnd=line.start;
+                    while(paragraphEnd<b.end&&b.text.charAt(paragraphEnd)!='\n')paragraphEnd++;
+                    if(paragraphEnd<b.end)paragraphEnd++;
+                    heights=spans.getSpans(paragraphStart,paragraphEnd,LineHeightSpan.class);
+                }
+                if(paragraphStart!=paragraphEnd||paragraphStart==0)for(LineHeightSpan span:heights){
                     Integer origin=spanOrigins.get(span);
                     if(origin==null){int offset=spans.getSpanStart(span);origin=top;for(int previous=0;previous<i;previous++){Line earlier=lines.get(previous);if(offset<earlier.end){origin=earlier.top;break;}}spanOrigins.put(span,origin);}
                     if(span instanceof LineHeightSpan.WithDensity)((LineHeightSpan.WithDensity)span).chooseHeight(b.text,line.start,line.end,origin,top,fm,b.paint);
                     else span.chooseHeight(b.text,line.start,line.end,origin,top,fm);
                 }
             }
-            String shaped=line.display==null?b.text.subSequence(line.start,line.visible).toString():line.display;if(shaped.indexOf('\t')<0&&(spans==null||spans.getSpans(line.start,line.visible,MetricAffectingSpan.class).length==0)){android.graphics.Rect ink=new android.graphics.Rect();TextPaint boundsPaint=new TextPaint(b.paint);boundsPaint.shirazSetBidiLevels(line.levels);boundsPaint.getTextBounds(shaped,0,shaped.length(),ink);fm.top=Math.min(fm.top,ink.top);fm.ascent=Math.min(fm.ascent,ink.top);fm.bottom=Math.max(fm.bottom,ink.bottom);fm.descent=Math.max(fm.descent,ink.bottom);}
+            if(!line.tab&&(!metricSpans||spans.getSpans(line.start,line.visible,MetricAffectingSpan.class).length==0)){
+                String shaped=line.display!=null?line.display:content!=null?content.substring(line.start-b.start,line.visible-b.start):b.text.subSequence(line.start,line.visible).toString();
+                boundsPaint.shirazSetBidiLevels(line.levels);
+                boundsPaint.getTextBounds(shaped,0,shaped.length(),ink);
+                fm.top=Math.min(fm.top,ink.top);fm.ascent=Math.min(fm.ascent,ink.top);
+                fm.bottom=Math.max(fm.bottom,ink.bottom);fm.descent=Math.max(fm.descent,ink.bottom);
+            }
             boolean first=i==0,last=i==lines.size()-1;
             if(first&&b.pad)topPadding=fm.top-fm.ascent;
             if(last&&b.pad)bottomPadding=fm.bottom-fm.descent;
             int ascent=first&&b.pad?fm.top:fm.ascent,descent=last&&b.pad?fm.bottom:fm.descent;
             int extra=last?0:Math.max(ascent-descent,Math.round((fm.descent-fm.ascent)*(b.mult-1)+b.add));
             line.top=top;line.descent=descent+extra;top+=descent-ascent+extra;line.bottom=top;
+        }
+    }
+    // Probe out to the first non-fitting cluster range before binary search.
+    // Shaping the entire remaining paragraph on every wrapped line is quadratic
+    // and also penalises short previews of long descriptions. Always measure
+    // exact prefixes so kerning, tabs and replacement spans still participate.
+    private static final class GreedyBreaks {
+        private final String content;
+        private float[] ascii;
+        private int[] cuts;
+        GreedyBreaks(String content){this.content=content;}
+        float width(Builder b,int start,int end){
+            if(content==null)return getDesiredWidth(b.text,start,end,b.paint);
+            start-=b.start;end-=b.start;
+            if(end-start==1&&content.charAt(start)<128){
+                if(ascii==null){ascii=new float[128];java.util.Arrays.fill(ascii,Float.NaN);}
+                int key=content.charAt(start);
+                if(Float.isNaN(ascii[key]))ascii[key]=getDesiredWidth(content,start,end,b.paint);
+                return ascii[key];
+            }
+            return getDesiredWidth(content,start,end,b.paint);
+        }
+        int fit(Builder b,int start,int limit){
+            // A narrow intrinsic-size query can lay out thousands of one-glyph
+            // lines. Do not shape speculative 32-character prefixes for those.
+            int probe=b.width<=b.paint.getTextSize()*b.paint.getTextScaleX()?1:32;
+            if(probe>1&&limit-start<=64&&width(b,start,limit)<=b.width)return limit;
+            if(cuts==null)cuts=new int[33];
+            int low=0,high=0,at=start;
+            do{
+                int target=high==0?probe:high*2;
+                if(cuts.length<=target)cuts=java.util.Arrays.copyOf(cuts,target+1);
+                while(at<limit&&high<target){
+                    at=content==null?clusterEnd(b.text,at,limit):b.start+clusterEnd(content,at-b.start,limit-b.start);
+                    cuts[++high]=at;
+                }
+                if(width(b,start,at)>b.width)break;
+                if(at==limit)return limit;
+                low=high;
+            }while(at<limit);
+            while(high-low>1){
+                int mid=(low+high)/2;
+                if(width(b,start,cuts[mid])<=b.width)low=mid;
+                else high=mid;
+            }
+            return cuts[Math.max(1,low)];
         }
     }
     /** Bounded paragraph optimization, shared in policy with TextView's software

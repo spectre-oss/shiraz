@@ -32,15 +32,15 @@
 #include <sstream>
 #include <cstdlib>
 #include <algorithm>
-#if defined(__APPLE__)
 #include <chrono>
 #include <cstdio>
+#if defined(__APPLE__)
 #include <dlfcn.h>
 #endif
 #if defined(__linux__)
+#include "shiraz/linux/input_boost.hpp"
 #include "shiraz/linux/presentation_pacing.hpp"
 #include <cerrno>
-#include <chrono>
 #include <thread>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -1158,9 +1158,16 @@ void present(const Surface& initial, const std::string& title, int frames,
         repaint = true;
     };
     const InputClock eventTime;
+#if defined(__linux__)
+    InputBoost inputBoost(std::getenv("SHIRAZ_INPUT_CPUS"));
+#endif
     const bool mouseAsTouch = mouse_as_touch();
     bool mouseCaptured = false;
     PointerStream pointer([&](const PointerEvent& event) {
+#if defined(__linux__)
+        if (event.action == PointerAction::Down || event.action == PointerAction::Up)
+            inputBoost.start();
+#endif
         if (event.source == mouse_source) {
             if (event.action == PointerAction::Down)
                 mouseCaptured = SDL_CaptureMouse(SDL_TRUE) == 0;
@@ -1232,10 +1239,16 @@ void present(const Surface& initial, const std::string& title, int frames,
         }
     } textInput{bool(text)};
     KeyboardStream keys([&](const KeyEvent& event) {
+#if defined(__linux__)
+        inputBoost.start();
+#endif
         if (keyboard)
             keyboard(event);
     });
     TouchStream touches([&](const PointerEvent& event) {
+#if defined(__linux__)
+        inputBoost.start();
+#endif
         if (input)
             input(event);
     });
@@ -1500,6 +1513,9 @@ void present(const Surface& initial, const std::string& title, int frames,
     int scriptedWidth = -1, scriptedHeight = -1; // replay/live resizes request exact sizes
     bool running = true;
     FrameStats frameStats;
+    const char* profile = std::getenv("SHIRAZ_ANIMATION_PROFILE");
+    const bool motionProfile = profile && std::strcmp(profile, "1") == 0;
+    const bool measureLoop = frameStats.enabled || motionProfile;
 #if defined(__linux__)
     LinuxFbSink fbSink;
 #endif
@@ -1793,6 +1809,9 @@ void present(const Surface& initial, const std::string& title, int frames,
                 syncGeometry(event.common.timestamp);
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
                 event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+#if defined(__linux__)
+                inputBoost.cancel();
+#endif
                 pointerOnlySeat = pointerFocus = false;
                 windowFocused = false;
                 touches.cancel(eventTime(event.common.timestamp));
@@ -1808,6 +1827,9 @@ void present(const Surface& initial, const std::string& title, int frames,
             }
             if (event.type == SDL_WINDOWEVENT && ownWindow(event.window.windowID) &&
                 event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+#if defined(__linux__)
+                inputBoost.start();
+#endif
                 pointerOnlySeat = pointerFocus = false;
                 windowFocused = true;
                 if (focus)
@@ -2101,7 +2123,10 @@ void present(const Surface& initial, const std::string& title, int frames,
         if (!running)
             break;
         syncGeometry(pendingGeometry ? geometryTime : 0);
-        const double tickStarted = frameStats.enabled ? FrameStats::now() : 0;
+#if defined(__linux__)
+        inputBoost.tick();
+#endif
+        const double tickStarted = measureLoop ? FrameStats::now() : 0;
         gpu_prepare();
         if (tick) {
             const int frameWidth = image.width, frameHeight = image.height;
@@ -2119,9 +2144,10 @@ void present(const Surface& initial, const std::string& title, int frames,
         if (exportPending && embedded)
             exportPending = !exporter->publish(exportPixels.data(), exportWidth, exportHeight);
 #endif
-        const double ticked = frameStats.enabled ? FrameStats::now() : 0;
+        const double ticked = measureLoop ? FrameStats::now() : 0;
         const uint64_t presentsBefore = presents;
         double presentElapsedMs = 0.0;
+        double paceMs = 0.0;
         bool pacedHandoff = false;
         int w, h;
         checked(SDL_GetRendererOutputSize(renderer.get(), &w, &h));
@@ -2273,6 +2299,8 @@ void present(const Surface& initial, const std::string& title, int frames,
             if (ready < due)
                 std::this_thread::sleep_until(due);
             const auto handoff = PresentationPacer::Clock::now();
+            if (motionProfile)
+                paceMs = std::chrono::duration<double, std::milli>(handoff - ready).count();
             pacedHandoff = true;
 #endif
             const Uint64 presentStarted = SDL_GetPerformanceCounter();
@@ -2293,6 +2321,18 @@ void present(const Surface& initial, const std::string& title, int frames,
 #if defined(__linux__)
             pacer.reset();
 #endif
+        }
+        // SDL submission is distinct from compositor presentation feedback.
+        // Keep idle ticks out of the motion stream. On Linux steady_clock and
+        // ART's System.nanoTime share CLOCK_MONOTONIC.
+        if (motionProfile && presents != presentsBefore && presents <= 20000) {
+            const auto time = std::chrono::steady_clock::now().time_since_epoch();
+            const auto us = std::chrono::duration_cast<std::chrono::microseconds>(time).count();
+            std::fprintf(stderr,
+                         "SHIRAZ_MOTION event=swap t_us=%lld seq=%llu tick_us=%.0f "
+                         "pace_us=%.0f swap_us=%.0f\n",
+                         static_cast<long long>(us), static_cast<unsigned long long>(presents),
+                         (ticked - tickStarted) * 1000, paceMs * 1000, presentElapsedMs * 1000);
         }
         if (frameStats.enabled)
             frameStats.sample(frame, tickStarted, ticked, FrameStats::now(),

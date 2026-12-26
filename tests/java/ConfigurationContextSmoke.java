@@ -32,12 +32,25 @@ public final class ConfigurationContextSmoke {
    copy.shirazClose();
    resources.getAssets().getLocales();
    Configuration empty=new Configuration();empty.fontScale=0;
-   child=context.createConfigurationContext(empty).getResources();
+   Context first=context.createConfigurationContext(empty);
+   child=first.getResources();
+   for(int i=0;i<150;i++){
+    Context again=context.createConfigurationContext(new Configuration(empty));
+    if(again==first||again.getResources()!=child||again.getTheme()==first.getTheme())throw new AssertionError("independent contexts and themes should share matching resources");
+   }
+   Configuration changed=new Configuration();changed.fontScale=1.5f;
+   child.updateConfiguration(changed,null);
+   Resources fresh=context.createConfigurationContext(empty).getResources();
+   if(fresh==child||fresh.getConfiguration().fontScale!=resources.getConfiguration().fontScale)throw new AssertionError("mutated override reused");
+   child.shirazClose();child=fresh;
    Resources nested=child;
    for(int i=1;i<32;i++)nested=nested.shirazWithConfiguration(empty);
    try{nested.shirazWithConfiguration(empty);throw new AssertionError("depth limit ignored");}catch(IllegalStateException expected){}
    // A borrower closing a child must not invalidate the root.
    child.shirazClose();resources.getConfiguration();
+   Resources replacement=context.createConfigurationContext(empty).getResources();
+   if(replacement==child)throw new AssertionError("closed override reused");
+   replacement.shirazClose();
    try{nested.getConfiguration();throw new AssertionError("descendant survived owner close");}catch(IllegalStateException expected){}
    child=resources.shirazWithConfiguration(empty);
    for(int i=0;i<140;i++){Resources temporary=resources.shirazWithConfiguration(empty);temporary.shirazClose();}

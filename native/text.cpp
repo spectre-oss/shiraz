@@ -13,6 +13,9 @@
 #include <array>
 #include <hb-ft.h>
 #include "font_config.hpp"
+#include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -714,6 +717,12 @@ extern "C" JNIEXPORT jfloat JNICALL Java_shiraz_runtime_NativeText_measureResolv
         return 0;
     }
     try {
+        static const bool profile = [] {
+            const char* setting = std::getenv("SHIRAZ_PROFILE_TEXT");
+            return setting && std::string(setting) == "1";
+        }();
+        using Clock = std::chrono::steady_clock;
+        const auto start = profile ? Clock::now() : Clock::time_point{};
         Text input(env, text);
         if (!input.chars)
             return 0;
@@ -721,7 +730,9 @@ extern "C" JNIEXPORT jfloat JNICALL Java_shiraz_runtime_NativeText_measureResolv
         if (!selected)
             return 0;
         auto& face = *selected;
+        const auto selectedAt = profile ? Clock::now() : Clock::time_point{};
         std::lock_guard<std::mutex> lock(shapingMutex);
+        const auto lockedAt = profile ? Clock::now() : Clock::time_point{};
         face.variations(env, tags, values);
         if (env->ExceptionCheck())
             return 0;
@@ -733,6 +744,28 @@ extern "C" JNIEXPORT jfloat JNICALL Java_shiraz_runtime_NativeText_measureResolv
         int64_t advance = 0;
         for (unsigned i = 0; i < count; ++i)
             advance += positions[i].x_advance;
+        if (profile) {
+            auto us = [](Clock::duration d) {
+                return static_cast<long long>(
+                    std::chrono::duration_cast<std::chrono::microseconds>(d).count());
+            };
+            const auto end = Clock::now();
+            static std::atomic_uint samples{0};
+            if ((us(end - start) >= 1000 || samples.load(std::memory_order_relaxed) == 0) &&
+                samples.load(std::memory_order_relaxed) < 4096 &&
+                samples.fetch_add(1, std::memory_order_relaxed) < 4096) {
+                // Never record text, glyphs, font names or precise input lengths.
+                const int bucket = input.length <= 32    ? 1
+                                   : input.length <= 128 ? 2
+                                   : input.length <= 512 ? 3
+                                                         : 4;
+                std::fprintf(stderr,
+                             "SHIRAZ_MOTION event=text t_us=%lld bucket=%d total_us=%lld "
+                             "font_us=%lld wait_us=%lld shape_us=%lld\n",
+                             us(end.time_since_epoch()), bucket, us(end - start),
+                             us(selectedAt - start), us(lockedAt - selectedAt), us(end - lockedAt));
+            }
+        }
         return float(advance) / 64;
     } catch (const std::bad_alloc&) {
         error(env, "java/lang/OutOfMemoryError", "Cannot shape text");

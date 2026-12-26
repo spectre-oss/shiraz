@@ -210,12 +210,16 @@ public class Paint {
     public float measureText(CharSequence text,int start,int end){if(text==null)throw new IllegalArgumentException("text");if(start<0||end<start||end>text.length())throw new IndexOutOfBoundsException();return measureText(text.toString(),start,end);}
     public float measureText(String text) {
         if (text==null) throw new IllegalArgumentException("text");
+        shiraz.runtime.AnimationProfile profile=shiraz.runtime.AnimationProfile.text();
+        if(profile!=null)profile.measure();
         String family=shirazTypeface().shirazFamily();
         LabelMetrics metrics=labelMetrics(text,family,bidiLevels);
         if (metrics!=null && !Float.isNaN(metrics.width)) return metrics.width;
+        long start=profile==null?0:System.nanoTime();
         float width=shiraz.runtime.NativeText.measureResolved(text,textSize,family,
             shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,
             featureSettings,bidiLevels)*textScaleX;
+        if(profile!=null)profile.shape(System.nanoTime()-start,metrics==null);
         if (metrics!=null) metrics.width=width;
         return width;
     }

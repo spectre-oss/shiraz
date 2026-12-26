@@ -78,7 +78,10 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
             this.width=width; this.height=height;
         }
         public LayoutParams(LayoutParams other) { this(other.width,other.height); }
-        public LayoutParams(Context context,AttributeSet attrs) {this(WRAP_CONTENT,WRAP_CONTENT);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs);if((!a.has("layout_width")||!a.has("layout_height"))&&!shirazDefaultsMissingSize())throw new IllegalArgumentException("XML layout width and height are required");width=a.dimension("layout_width",WRAP_CONTENT,true);height=a.dimension("layout_height",WRAP_CONTENT,true);if(width< -2||height< -2)throw new IllegalArgumentException("XML layout dimensions");}
+        private static final shiraz.runtime.XmlAttributes.Styleable SIZE_ATTRIBUTES =
+            new shiraz.runtime.XmlAttributes.Styleable(
+                "layout_width", "layout_height");
+        public LayoutParams(Context context,AttributeSet attrs) {this(WRAP_CONTENT,WRAP_CONTENT);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs);a.prefetch(SIZE_ATTRIBUTES);if((!a.has("layout_width")||!a.has("layout_height"))&&!shirazDefaultsMissingSize())throw new IllegalArgumentException("XML layout width and height are required");width=a.dimension("layout_width",WRAP_CONTENT,true);height=a.dimension("layout_height",WRAP_CONTENT,true);if(width< -2||height< -2)throw new IllegalArgumentException("XML layout dimensions");}
         /** TableLayout and TableRow children may omit layout_width/height (WRAP_CONTENT, then the table forces width). */
         protected boolean shirazDefaultsMissingSize() { return false; }
         public void resolveLayoutDirection(int direction) { }
@@ -88,7 +91,11 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
         private int start=Integer.MIN_VALUE,end=Integer.MIN_VALUE,direction,baseLeft,baseRight,resolvedLeft,resolvedRight;
         private boolean resolved,needsResolution=true;
         public MarginLayoutParams(int width,int height) { super(width,height); }
-        public MarginLayoutParams(Context context,AttributeSet attrs) {super(context,attrs);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs);int all=a.dimension("layout_margin",0,false);setMargins(a.dimension("layout_marginLeft",all,false),a.dimension("layout_marginTop",all,false),a.dimension("layout_marginRight",all,false),a.dimension("layout_marginBottom",all,false));if(a.has("layout_marginStart"))setMarginStart(a.dimension("layout_marginStart",0,false));if(a.has("layout_marginEnd"))setMarginEnd(a.dimension("layout_marginEnd",0,false));}
+        private static final shiraz.runtime.XmlAttributes.Styleable MARGIN_ATTRIBUTES =
+            new shiraz.runtime.XmlAttributes.Styleable(
+                "layout_margin", "layout_marginLeft", "layout_marginTop", "layout_marginRight", "layout_marginBottom",
+                "layout_marginStart", "layout_marginEnd");
+        public MarginLayoutParams(Context context,AttributeSet attrs) {super(context,attrs);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs);a.prefetch(MARGIN_ATTRIBUTES);int all=a.dimension("layout_margin",0,false);setMargins(a.dimension("layout_marginLeft",all,false),a.dimension("layout_marginTop",all,false),a.dimension("layout_marginRight",all,false),a.dimension("layout_marginBottom",all,false));if(a.has("layout_marginStart"))setMarginStart(a.dimension("layout_marginStart",0,false));if(a.has("layout_marginEnd"))setMarginEnd(a.dimension("layout_marginEnd",0,false));}
         public MarginLayoutParams(LayoutParams other) { super(other); if (other instanceof MarginLayoutParams) copy((MarginLayoutParams)other); }
         public MarginLayoutParams(MarginLayoutParams other) { super(other); copy(other); }
         private void copy(MarginLayoutParams other) {
@@ -131,12 +138,16 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     final void shirazSetTouchscreenBlocksFocus(boolean value){touchscreenBlocksFocus=value;}
     final boolean shirazShouldBlockFocusForTouchscreen(){return touchscreenBlocksFocus&&getContext().getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)&&!(isKeyboardNavigationCluster()&&(hasFocus()||KeyboardClusters.cluster(this)!=this));}
     private int descendantFocusability=FOCUS_BEFORE_DESCENDANTS;
+    private static final shiraz.runtime.XmlAttributes.Styleable GROUP_ATTRIBUTES =
+        new shiraz.runtime.XmlAttributes.Styleable(
+            "clipChildren", "clipToPadding", "addStatesFromChildren", "touchscreenBlocksFocus", "animateLayoutChanges");
     public ViewGroup(Context context) { super(context); }
     public ViewGroup(Context context,AttributeSet attrs) { this(context,attrs,0,0); }
     public ViewGroup(Context context,AttributeSet attrs,int style) { this(context,attrs,style,0); }
     public ViewGroup(Context context,AttributeSet attrs,int style,int resource) {
         super(context,attrs,style,resource);
         shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs,style,resource);
+        a.prefetch(GROUP_ATTRIBUTES);
         clipChildren=a.bool("clipChildren",true);
         clipPadding=a.bool("clipToPadding",true);
         aggregateChildStates=a.bool("addStatesFromChildren",false);

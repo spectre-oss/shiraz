@@ -8,12 +8,19 @@ public final class ActivityTransition implements AutoCloseable {
  private Bitmap outgoing,incoming;
  private Animation enter,exit;
  private long started=-1,requestedAt=-1;
+ private long elapsed;
  private boolean active,closing,extendEdges;
  private float scale;
  private final Transformation inTransform=new Transformation(),outTransform=new Transformation();
  private final Paint drawPaint=new Paint();
  private final Rect edgeSrc=new Rect(),edgeDst=new Rect();
  public boolean isRunning(){return active;}
+ // Elapsed activity animation time is independent of page construction.
+ int progressPermille(){
+  if(!active||started<0)return -1;
+  long length=Math.max(enter==null?0:enter.computeDurationHint(),exit==null?0:exit.computeDurationHint());
+  return length>0?(int)Math.min(1000,elapsed*1000.0/length):1000;
+ }
  public boolean hasCachedContent(){return active&&started>=0;}
  public void start(Bitmap frame,Context context,int[] custom,boolean back,boolean disabled){
   start(frame,context,custom,back,disabled,-1);
@@ -54,10 +61,16 @@ public final class ActivityTransition implements AutoCloseable {
   if(!active)return false;
   if(frame.getWidth()!=outgoing.getWidth()||frame.getHeight()!=outgoing.getHeight()){finish();return false;}
   if(!android.animation.ValueAnimator.areAnimatorsEnabled()){incoming.shirazCopyPixelsInto(frame);finish();return false;}
-  // Activity creation and layout already used part of the transition. Advance
-  // to the current frame, keeping the incoming cache invalid until this draw.
-  if(started<0)started=requestedAt<0?now:Math.min(now,requestedAt);
+  // The target cannot animate until its first layout has produced pixels.
+  // Advance by at most one frame on that first draw, even when starting the
+  // activity took longer than the entire animation. Later draws follow time.
+  if(started<0){
+   long duration=Math.max(enter==null?0:enter.computeDurationHint(),exit==null?0:exit.computeDurationHint());
+   long lead=Math.min(16L,Math.max(0L,(long)(duration*(double)scale/5)));
+   started=requestedAt<0?now:Math.max(now-lead,Math.min(now,requestedAt));
+  }
   long time=(long)(Math.max(0,now-started)/(double)scale);
+  elapsed=time;
   if(time>=10000){incoming.shirazCopyPixelsInto(frame);finish();return false;}
   inTransform.clear();outTransform.clear();
   boolean moreIn=enter!=null&&enter.getTransformation(time,inTransform),moreOut=exit!=null&&exit.getTransformation(time,outTransform);

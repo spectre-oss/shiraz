@@ -24,6 +24,13 @@ public final class ExplicitAttributeLookupSmoke {
     for(int i=5;i<size;i++)check(a.peekValue(i)==null,"zero ID must remain absent");a.recycle();
    }
    int[] query=new int[16];query[0]=accent;
+   Resources.Theme theme=r.newTheme();
+   TypedArray styled=theme.obtainStyledAttributes(parser,query,0,0);
+   node.attributes.set(1,ctor.newInstance("","new",new BinaryXml.Value(16,54,null),accent));
+   TypedArray updated=theme.obtainStyledAttributes(parser,query,0,0);
+   check(styled.getInt(0,0)==17&&updated.getInt(0,0)==54,"changed XML attributes at the same cursor position");
+   styled.recycle();updated.recycle();
+   node.attributes.set(1,ctor.newInstance("","old",new BinaryXml.Value(16,17,null),accent));
    TypedArray before=r.obtainAttributes(parser,query);node.attributes.remove(1);
    TypedArray after=r.obtainAttributes(parser,query);
    check(before.getInt(0,0)==17&&after.getInt(0,0)==88,"query local index and returned snapshot");before.recycle();after.recycle();

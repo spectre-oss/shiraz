@@ -26,6 +26,26 @@ public final class GpuCanvasSmoke {
    source.eraseColor(Color.BLACK);
    source.recycle();
    destination.setEmpty();
+   Bitmap mask=Bitmap.createBitmap(3,3,Bitmap.Config.ALPHA_8);
+   mask.eraseColor(0x80000000);
+   paint.setColor(Color.RED);
+   recording.drawBitmap(mask,28,2,paint);
+   mask.recycle();
+   Bitmap icon=Bitmap.createBitmap(3,3,Bitmap.Config.RGB_565);
+   icon.eraseColor(Color.BLUE);
+   recording.drawBitmap(icon,33,2,null);
+   icon.recycle();
+   LinearGradient ramp=new LinearGradient(42,0,45,0,Color.GREEN,Color.RED,Shader.TileMode.CLAMP);
+   Matrix offset=new Matrix();offset.setTranslate(-3,0);
+   ramp.setLocalMatrix(offset);
+   paint.setShader(ramp);
+   recording.drawRect(37,1,47,7,paint);
+   ramp.setLocalMatrix(null);
+   RadialGradient glow=new RadialGradient(36,16,2,Color.BLUE,Color.GREEN,Shader.TileMode.CLAMP);
+   paint.setShader(glow);
+   recording.drawCircle(36,16,7,paint);
+   glow.setLocalMatrix(offset);
+   paint.setShader(null);
    int saved=recording.saveLayerAlpha(new RectF(0,10,48,24),128);
    paint.setColor(Color.BLACK);
    recording.drawRect(2,12,16,23,paint);
@@ -37,6 +57,11 @@ public final class GpuCanvasSmoke {
    check(surface.getPixel(3,3)==Color.RED,"changed path or paint affected recorded draw");
    check(surface.getPixel(12,3)==Color.BLUE,"paint was not copied");
    check(surface.getPixel(23,3)==Color.GREEN,"bitmap was not retained");
+   int tint=surface.getPixel(29,3);
+   check(Color.red(tint)==255&&Math.abs(Color.green(tint)-127)<=1&&Color.blue(tint)==Color.green(tint),"alpha mask tint");
+   check(surface.getPixel(34,3)==Color.BLUE,"RGB565 retention");
+   check(surface.getPixel(38,3)==Color.GREEN&&surface.getPixel(43,3)==Color.RED,"recorded linear shader matrix");
+   check(Color.blue(surface.getPixel(36,16))>Color.green(surface.getPixel(36,16)),"recorded radial shader matrix");
    int gray=surface.getPixel(10,15)&255;
    check(gray>=126&&gray<=128&&gray==(surface.getPixel(5,15)&255),"layer alpha applied per item");
   } finally {root.discardDisplayList();if(!source.isRecycled())source.recycle();surface.recycle();}
@@ -178,7 +203,13 @@ public final class GpuCanvasSmoke {
      if(canvas.isHardwareAccelerated()){p.setColor(Color.WHITE);canvas.shirazPatternRipple(new float[]{80,60,100,.25f,20,160,120,80,60,70,0,0},0xff336699,0xffffffff,p);}
      p.setColor(Color.BLACK);p.setTextSize(18);canvas.drawText("GPU text",5,100,p);
      Bitmap source=Bitmap.createBitmap(4,4,Bitmap.Config.ARGB_8888);source.eraseColor(Color.RED);canvas.drawBitmap(source,0,0,null);
-     source.eraseColor(Color.GREEN);canvas.drawBitmap(source,0,0,null);check(bitmap.getPixel(1,1)==Color.GREEN,"CPU image upload invalidation");source.recycle();
+     source.eraseColor(Color.GREEN);canvas.drawBitmap(source,0,0,null);check(bitmap.getPixel(1,1)==Color.GREEN,"CPU image upload invalidation");
+     Canvas mutable=Canvas.shirazScreen(source);
+     Paint blue=new Paint();blue.setColor(Color.BLUE);
+     mutable.drawRect(2,2,4,4,blue);
+     canvas.drawBitmap(source,0,0,null);
+     check(bitmap.getPixel(3,3)==Color.BLUE&&bitmap.getPixel(1,1)==Color.GREEN,"image promoted to render target retained original pixels");
+     source.recycle();
      // Fast primitives must preserve transformed/difference clips, strokes,
      // save/restore, and a shader returning to its identity local matrix.
      saved=canvas.save();canvas.translate(8,6);

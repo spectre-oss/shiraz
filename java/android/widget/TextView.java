@@ -346,7 +346,17 @@ public class TextView extends View {
     private int layoutTextAlignment=-1,layoutViewDirection=-1;
     private int layoutWidth=-1,contentHeight,firstBaseline,lineStep;
     private float layoutSize=-1;private Typeface layoutFace;
-    private static final String[] CONSTRUCTOR_ATTRIBUTES={"linksClickable","autoLink","breakStrategy","drawableBottom","drawableEnd","drawableLeft","drawablePadding","drawableRight","drawableStart","drawableTop","editable","ellipsize","ems","fontFeatureSettings","freezesText","gravity","height","hint","hyphenationFrequency","imeActionId","imeActionLabel","imeOptions","includeFontPadding","inputType","lineSpacingExtra","lineSpacingMultiplier","lines","maxEms","maxHeight","maxLength","maxLines","maxWidth","minEms","minHeight","minLines","minWidth","password","singleLine","text","textAppearance","textIsSelectable","width"};
+    private static final shiraz.runtime.XmlAttributes.Styleable CONSTRUCTOR_ATTRIBUTES =
+        new shiraz.runtime.XmlAttributes.Styleable(
+            "linksClickable", "autoLink", "breakStrategy", "drawableBottom", "drawableEnd",
+            "drawableLeft", "drawablePadding", "drawableRight", "drawableStart", "drawableTop",
+            "editable", "ellipsize", "ems", "fontFeatureSettings", "freezesText",
+            "gravity", "height", "hint", "hyphenationFrequency", "imeActionId",
+            "imeActionLabel", "imeOptions", "includeFontPadding", "inputType", "lineSpacingExtra",
+            "lineSpacingMultiplier", "lines", "maxEms", "maxHeight", "maxLength",
+            "maxLines", "maxWidth", "minEms", "minHeight", "minLines",
+            "minWidth", "password", "singleLine", "text", "textAppearance",
+            "textIsSelectable", "width");
     public TextView(Context context){this(context,null);}
     public TextView(Context context,AttributeSet attrs){this(context,attrs,0);}
     public TextView(Context context,AttributeSet attrs,int style){this(context,attrs,style,0);}

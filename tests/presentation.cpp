@@ -8,6 +8,7 @@
 #include "shiraz/presentation.hpp"
 #include "shiraz/presentation_input.hpp"
 #if defined(__linux__)
+#include "shiraz/linux/input_boost.hpp"
 #include "shiraz/linux/presentation_pacing.hpp"
 #endif
 #if defined(__APPLE__)
@@ -46,6 +47,22 @@ Uint32 close_window(Uint32, void*) {
 } // namespace
 int main() {
 #if defined(__linux__)
+    {
+        cpu_set_t mask;
+        assert(!shiraz::InputBoost::parse(nullptr, mask));
+        for (const char* bad : {"", "-1", "3,4,", "2,,5", "2,off", "3 4", "1,2-3", "99999999"})
+            assert(!shiraz::InputBoost::parse(bad, mask));
+        assert(shiraz::InputBoost::parse("1,2,2,7", mask));
+        assert(CPU_COUNT(&mask) == 3 && CPU_ISSET(1, &mask) && CPU_ISSET(7, &mask));
+        cpu_set_t before, after;
+        if (sched_getaffinity(0, sizeof(before), &before) == 0) {
+            shiraz::InputBoost boost("0");
+            boost.start();
+            boost.tick();
+            boost.cancel();
+            assert(sched_getaffinity(0, sizeof(after), &after) == 0 && CPU_EQUAL(&before, &after));
+        }
+    }
     {
         using namespace std::chrono_literals;
         using Pacer = shiraz::PresentationPacer;

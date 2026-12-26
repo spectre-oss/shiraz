@@ -10,7 +10,10 @@ public class LinearLayout extends ViewGroup {
   public float weight;public int gravity=-1;
   public LayoutParams(int width,int height){super(width,height);}
   public LayoutParams(int width,int height,float weight){super(width,height);this.weight=weight;}
-  public LayoutParams(Context context,AttributeSet attrs){super(context,attrs);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs);weight=a.number("layout_weight",0);gravity=a.integer("layout_gravity",-1);}
+  private static final shiraz.runtime.XmlAttributes.Styleable CHILD_ATTRIBUTES =
+      new shiraz.runtime.XmlAttributes.Styleable(
+          "layout_weight", "layout_gravity");
+  public LayoutParams(Context context,AttributeSet attrs){super(context,attrs);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs);a.prefetch(CHILD_ATTRIBUTES);weight=a.number("layout_weight",0);gravity=a.integer("layout_gravity",-1);}
   public LayoutParams(ViewGroup.LayoutParams other){super(other);if(other instanceof LayoutParams){weight=((LayoutParams)other).weight;gravity=((LayoutParams)other).gravity;}}
   public LayoutParams(MarginLayoutParams other){this((ViewGroup.LayoutParams)other);}
   public LayoutParams(LayoutParams other){this((ViewGroup.LayoutParams)other);}
@@ -21,7 +24,11 @@ public class LinearLayout extends ViewGroup {
  public LinearLayout(Context context){super(context);}
  public LinearLayout(Context context,AttributeSet attrs){this(context,attrs,0);}
  public LinearLayout(Context context,AttributeSet attrs,int style){this(context,attrs,style,0);}
- public LinearLayout(Context context,AttributeSet attrs,int style,int resource){super(context,attrs,style,resource);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs,style,resource);a.reject("baselineAlignedChildIndex measureWithLargestChild");if(a.has("divider"))setDividerDrawable(a.drawable("divider"));setShowDividers(a.integer("showDividers",SHOW_DIVIDER_NONE));setDividerPadding(a.dimension("dividerPadding",0,false));int direction=a.integer("orientation",-1);if(direction>=0)setOrientation(direction);int alignment=a.integer("gravity",-1);if(alignment>=0)setGravity(alignment);if(!a.bool("baselineAligned",true))setBaselineAligned(false);if(a.has("weightSum"))setWeightSum(a.number("weightSum",-1));}
+ private static final shiraz.runtime.XmlAttributes.Styleable LINEAR_ATTRIBUTES =
+     new shiraz.runtime.XmlAttributes.Styleable(
+         "baselineAlignedChildIndex", "measureWithLargestChild", "divider", "showDividers", "dividerPadding",
+         "orientation", "gravity", "baselineAligned", "weightSum");
+ public LinearLayout(Context context,AttributeSet attrs,int style,int resource){super(context,attrs,style,resource);shiraz.runtime.XmlAttributes a=new shiraz.runtime.XmlAttributes(context,attrs,style,resource);a.prefetch(LINEAR_ATTRIBUTES);a.reject("baselineAlignedChildIndex measureWithLargestChild");if(a.has("divider"))setDividerDrawable(a.drawable("divider"));setShowDividers(a.integer("showDividers",SHOW_DIVIDER_NONE));setDividerPadding(a.dimension("dividerPadding",0,false));int direction=a.integer("orientation",-1);if(direction>=0)setOrientation(direction);int alignment=a.integer("gravity",-1);if(alignment>=0)setGravity(alignment);if(!a.bool("baselineAligned",true))setBaselineAligned(false);if(a.has("weightSum"))setWeightSum(a.number("weightSum",-1));}
  public static final int SHOW_DIVIDER_NONE=0,SHOW_DIVIDER_BEGINNING=1,SHOW_DIVIDER_MIDDLE=2,SHOW_DIVIDER_END=4;
  private android.graphics.drawable.Drawable divider;private int showDividers,dividerPadding;
  public void setDividerDrawable(android.graphics.drawable.Drawable value){divider=value;}public android.graphics.drawable.Drawable getDividerDrawable(){return divider;}

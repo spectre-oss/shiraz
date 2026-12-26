@@ -602,6 +602,16 @@ saved-state-smoke: build framework apk-fixture framework-resources
 activity-lifecycle-smoke: framework apk-fixture
 	python3 scripts/activity_lifecycle_smoke.py
 
+.PHONY: activity-visibility-smoke
+activity-visibility-smoke: framework apk-fixture
+	python3 scripts/java_framework_smoke.py ActivityVisibilitySmoke --marker ACTIVITY_VISIBILITY_OK
+check: activity-visibility-smoke
+
+.PHONY: explicit-attribute-lookup-smoke
+explicit-attribute-lookup-smoke: framework apk-fixture build/libshiraz-resources.so
+	python3 scripts/java_framework_smoke.py ExplicitAttributeLookupSmoke --marker EXPLICIT_ATTRIBUTE_LOOKUP_OK
+check: explicit-attribute-lookup-smoke
+
 .PHONY: activity-resize-smoke
 activity-resize-smoke: build framework apk-fixture framework-resources build/libshiraz-test-input.so
 	python3 scripts/activity_resize_smoke.py
@@ -1275,7 +1285,7 @@ gpu-presentation-smoke: build/test-presentation-gpu
 
 # Display scale and presentation input helpers affect every presentation entry point.
 build/shiraz-preview build/libshiraz-jni.so build/test-presentation build/test-presentation-gpu build/test-presentation-damage build/test-live-input build/test-color-cursor: include/shiraz/display_geometry.hpp include/shiraz/presentation_input.hpp
-build/shiraz-preview build/libshiraz-jni.so build/test-presentation build/test-presentation-gpu build/test-presentation-damage build/test-live-input build/test-color-cursor build/test-gamepad: include/shiraz/linux/presentation_pacing.hpp
+build/shiraz-preview build/libshiraz-jni.so build/test-presentation build/test-presentation-gpu build/test-presentation-damage build/test-live-input build/test-color-cursor build/test-gamepad: include/shiraz/linux/presentation_pacing.hpp include/shiraz/linux/input_boost.hpp
 
 # Skia Ganesh is shared by presentation and Java Canvas JNI; one context per UI thread.
 .deps/skia/out/shiraz/libskia.a .deps/skia/out/shiraz/libpathkit.a &: scripts/bootstrap_skia.py

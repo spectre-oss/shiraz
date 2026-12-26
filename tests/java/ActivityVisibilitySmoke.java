@@ -19,6 +19,12 @@ public final class ActivityVisibilitySmoke {
  }
  static void check(boolean ok){if(!ok)throw new AssertionError("created="+created+" destroyed="+destroyed+" delivered="+delivered);}
  public static void main(String[] args){
+  ActivityWindowState phone=new ActivityWindowState(true),desktop=new ActivityWindowState(false);
+  check(phone.focus(false)&&phone.visibility(true));
+  check(phone.focus(true)&&!phone.focus(false)&&!phone.visibility(true));
+  check(!phone.visibility(false)&&!phone.focus(true)&&phone.visibility(true));
+  check(!phone.focus(false)&&phone.focus(true)&&phone.focus(true));
+  check(desktop.focus(true)&&desktop.focus(false)&&!desktop.visibility(false)&&desktop.visibility(true));
   resources=Resources.shirazOpen(new java.io.File("build/apk-fixture/fixture.apk").getAbsolutePath(),360,640);
   final java.util.Properties metadata=new java.util.Properties();metadata.setProperty("activity.count","1");metadata.setProperty("activity.0.name",Screen.class.getName());
   ActivityStack stack=new ActivityStack(new ActivityStack.Factory(){public ActivityLifecycle create(final Intent intent){

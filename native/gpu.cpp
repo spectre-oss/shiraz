@@ -2,6 +2,7 @@
 #include "shiraz/gpu.hpp"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorFilter.h"
+#include "include/core/SkData.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkPath.h"
 #include "include/pathops/SkPathOps.h"
@@ -13,6 +14,7 @@
 #include "include/effects/SkRuntimeEffect.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
+#include "include/gpu/ganesh/SkImageGanesh.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "include/gpu/ganesh/gl/GrGLAssembleInterface.h"
 #include "include/gpu/ganesh/gl/GrGLBackendSurface.h"
@@ -35,6 +37,7 @@
 namespace {
 struct Surface {
     sk_sp<SkSurface> target;
+    sk_sp<SkImage> source;
     SkPaint paint;
     size_t bytes;
     bool simplePaintValid = false;
@@ -75,12 +78,41 @@ void collect() {
     releases.clear();
 }
 
-Surface& surface(jlong h) {
+Surface& resource(jlong h) {
     auto p = engine.surfaces.find(h);
     if (p == engine.surfaces.end())
         throw std::runtime_error("GPU surface is stale or used from another thread");
     p->second.used = ++engine.serial;
     return p->second;
+}
+// A bitmap used for drawing text, an icon or a picture needs a texture only.
+// Creating and clearing a render target for each of those uploads forces
+// Ganesh to split the frame into passes, especially on tile-based GPUs.
+sk_sp<SkImage> sourceImage(jlong h) {
+    auto& s = resource(h);
+    return s.source ? s.source : s.target->makeImageSnapshot();
+}
+sk_sp<SkSurface> renderTarget(int w, int h) {
+    auto target = SkSurfaces::RenderTarget(
+        engine.context.get(), skgpu::Budgeted::kYes,
+        SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType), 0, nullptr);
+    if (!target)
+        throw std::runtime_error("Cannot allocate GPU surface");
+    return target;
+}
+Surface& surface(jlong h) {
+    auto& s = resource(h);
+    if (s.source) {
+        // The same bitmap can subsequently become a mutable canvas. Copy
+        // its original content on the GPU before allowing any mutation.
+        auto target = renderTarget(s.source->width(), s.source->height());
+        SkPaint copy;
+        copy.setBlendMode(SkBlendMode::kSrc);
+        target->getCanvas()->drawImage(s.source, 0, 0, SkSamplingOptions(), &copy);
+        s.target = std::move(target);
+        s.source.reset();
+    }
+    return s;
 }
 void fail(JNIEnv* e, const char* message) {
     if (!e->ExceptionCheck())
@@ -212,7 +244,7 @@ SkPath path(const std::vector<float>& commands, int fill) {
     }
     return p;
 }
-jlong allocate(int w, int h) {
+jlong allocate(int w, int h, const jint* pixels) {
     collect();
     if (!engine.context || w <= 0 || h <= 0 || w > 8192 || h > 8192 ||
         int64_t(w) * h > 32 * 1024 * 1024)
@@ -233,14 +265,25 @@ jlong allocate(int w, int h) {
             ownerEnv->DeleteWeakGlobalRef(oldest->second.backing);
         engine.surfaces.erase(oldest);
     }
-    auto target = SkSurfaces::RenderTarget(
-        engine.context.get(), skgpu::Budgeted::kYes,
-        SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType), 0, nullptr);
-    if (!target)
-        throw std::runtime_error("Cannot allocate GPU surface");
-    target->getCanvas()->clear(SK_ColorTRANSPARENT);
+    sk_sp<SkSurface> target;
+    sk_sp<SkImage> source;
+    if (pixels) {
+        auto input = SkImageInfo::Make(w, h, kBGRA_8888_SkColorType, kUnpremul_SkAlphaType);
+        auto info = SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+        auto data = SkData::MakeUninitialized(bytes);
+        if (!data || !SkPixmap(input, pixels, w * 4).readPixels(info, data->writable_data(), w * 4))
+            throw std::runtime_error("Cannot convert GPU image");
+        auto raster = SkImages::RasterFromData(info, std::move(data), w * 4);
+        if (raster)
+            source = SkImages::TextureFromImage(engine.context.get(), raster);
+        if (!source)
+            throw std::runtime_error("Cannot upload GPU image");
+    } else {
+        target = renderTarget(w, h);
+        target->getCanvas()->clear(SK_ColorTRANSPARENT);
+    }
     jlong id = sequence++;
-    engine.surfaces.emplace(id, Surface{std::move(target), SkPaint{}, bytes});
+    engine.surfaces.emplace(id, Surface{std::move(target), std::move(source), SkPaint{}, bytes});
     engine.bytes += bytes;
     return id;
 }
@@ -394,12 +437,10 @@ jlong JNICALL Java_shiraz_runtime_NativeGpu_create(JNIEnv* e, jclass, jint w, ji
             throw std::invalid_argument("GPU dimensions");
         ownerEnv = e;
         auto data = ints(e, pixels, pixels ? w * h : 0);
-        auto id = allocate(w, h);
-        surface(id).backing = pixels ? e->NewWeakGlobalRef(pixels) : nullptr;
-        if (pixels) {
-            auto info = SkImageInfo::Make(w, h, kBGRA_8888_SkColorType, kUnpremul_SkAlphaType);
-            surface(id).target->writePixels(SkPixmap(info, data.data(), w * 4), 0, 0);
-        }
+        if (e->ExceptionCheck())
+            return 0;
+        auto id = allocate(w, h, pixels ? data.data() : nullptr);
+        resource(id).backing = pixels ? e->NewWeakGlobalRef(pixels) : nullptr;
         return id;
     }
     CATCH return 0;
@@ -449,7 +490,7 @@ CATCH
 JNI(copyInto)
 void JNICALL Java_shiraz_runtime_NativeGpu_copyInto(JNIEnv* e, jclass, jlong src,
                                                     jlong dst){TRY{surface(dst).written = true;
-auto image = surface(src).target->makeImageSnapshot();
+auto image = sourceImage(src);
 auto c = surface(dst).target->getCanvas();
 c->restoreToCount(1);
 c->save();
@@ -623,8 +664,7 @@ void JNICALL Java_shiraz_runtime_NativeGpu_image(JNIEnv* e, jclass, jlong h, jlo
                                                  jfloatArray from, jfloatArray to,
                                                  jboolean filter){TRY{auto& s = surface(h);
 auto a = fixedFloats<4>(e, from), b = fixedFloats<4>(e, to);
-s.target->getCanvas()->drawImageRect(surface(src).target->makeImageSnapshot(),
-                                     SkRect::MakeLTRB(a[0], a[1], a[2], a[3]),
+s.target->getCanvas()->drawImageRect(sourceImage(src), SkRect::MakeLTRB(a[0], a[1], a[2], a[3]),
                                      SkRect::MakeLTRB(b[0], b[1], b[2], b[3]),
                                      SkSamplingOptions(filter ? SkFilterMode::kLinear
                                                               : SkFilterMode::kNearest),
@@ -682,7 +722,7 @@ if (image || colors) {
     if (i[8] < 0 || i[8] > 2 || i[9] < 0 || i[9] > 2)
         throw std::invalid_argument("GPU tile mode");
     if (image)
-        p.setShader(surface(image).target->makeImageSnapshot()->makeShader(
+        p.setShader(sourceImage(image)->makeShader(
             static_cast<SkTileMode>(i[8]), static_cast<SkTileMode>(i[9]),
             SkSamplingOptions(i[10] ? SkFilterMode::kLinear : SkFilterMode::kNearest), &m));
     else {

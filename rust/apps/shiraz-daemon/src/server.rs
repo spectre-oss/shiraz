@@ -337,6 +337,22 @@ impl ShirazDaemon {
             runtime_env
                 .entry("SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR".to_owned())
                 .or_insert_with(|| "0".to_owned());
+            // Probe the host once. A sandboxed app doesn't need sysfs access
+            // for the presentation thread's short input boost.
+            if runtime_env.get("SHIRAZ_SINGLE_WINDOW").map(String::as_str) == Some("1")
+                && !runtime_env.contains_key("SHIRAZ_INPUT_CPUS")
+            {
+                let cpus = shiraz_platform::perf_boost::detect_big_cpus(None);
+                if !cpus.is_empty() {
+                    runtime_env.insert(
+                        "SHIRAZ_INPUT_CPUS".to_owned(),
+                        cpus.iter()
+                            .map(usize::to_string)
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    );
+                }
+            }
         }
 
         let registry_dir = match cfg.registry_dir.clone() {
@@ -849,6 +865,13 @@ impl ShirazDaemon {
     }
 
     async fn handle_launch(self: &Arc<Self>, args: LaunchArgs) -> DaemonReply {
+        #[cfg(target_os = "linux")]
+        let requested_us = (self.env.get("SHIRAZ_ANIMATION_PROFILE").map(String::as_str)
+            == Some("1"))
+        .then(|| {
+            let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+            t.tv_sec as u64 * 1_000_000 + t.tv_nsec as u64 / 1_000
+        });
         let package = args.package.trim().to_owned();
         if package.is_empty() {
             return DaemonReply::Error {
@@ -909,6 +932,10 @@ impl ShirazDaemon {
         // ART can use compiled code and still JIT any rejected or missing methods.
         // The post-launch status scan below queues misses for the next idle pass.
         let mut launch_env = BTreeMap::new();
+        #[cfg(target_os = "linux")]
+        if let Some(requested) = requested_us {
+            launch_env.insert("SHIRAZ_REQUEST_US".to_owned(), requested.to_string());
+        }
         if let Some(sdk) = args.use_sdk {
             launch_env.insert(shiraz_types::android::SdkLevel::ENV.into(), sdk.to_string());
         }
