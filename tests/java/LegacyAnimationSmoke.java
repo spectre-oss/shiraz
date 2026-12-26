@@ -14,6 +14,26 @@ public final class LegacyAnimationSmoke {
  public static void main(String[] args)throws Exception{
   Looper.prepareMainLooper();final Resources r=Resources.shirazOpen(args[0],100,100);Context context=new ContextWrapper(null){public Resources getResources(){return r;}public Resources.Theme getTheme(){return r.newTheme();}public android.content.pm.ApplicationInfo getApplicationInfo(){android.content.pm.ApplicationInfo i=new android.content.pm.ApplicationInfo();i.targetSdkVersion=27;return i;}};
   try{
+   Group clipped=new Group(context);
+   final int[] painted={0};
+   View content=new View(context){
+    @Override public void draw(Canvas c){painted[0]++;c.drawRect(0,0,10,10,new Paint());}
+   };
+   clipped.layout(0,0,20,20);content.layout(0,0,10,10);
+   Bitmap viewport=Bitmap.createBitmap(20,20,Bitmap.Config.ARGB_8888);
+   try {
+    Canvas view=new Canvas(viewport);
+    content.setTranslationX(30);
+    clipped.at(view,content,0);
+    check(painted[0]==0,"fully clipped child drew");
+    content.setTranslationX(18);
+    clipped.at(view,content,1);
+    check(painted[0]==1 && viewport.getPixel(19,5)==Color.BLACK,"returning child was skipped");
+    content.setTranslationX(30);
+    clipped.setClipChildren(false);
+    clipped.at(view,content,2);
+    check(painted[0]==2,"unclipped child suppressed");
+   } finally {viewport.recycle();}
    Animation slide=AnimationUtils.loadAnimation(context,r.getIdentifier("legacy_slide","anim","org.shiraz.fixture"));check(slide instanceof AnimationSet&&((AnimationSet)slide).getAnimations().size()==2,"loaded real animation tree");slide.setInterpolator(new LinearInterpolator());slide.initialize(10,10,100,80);slide.setStartTime(1000);Transformation t=new Transformation();slide.getTransformation(1050,t);near(y(t),40,"parent-relative translation");near(t.getAlpha(),.5f,"set alpha composition");
    final StringBuilder events=new StringBuilder();AlphaAnimation alpha=new AlphaAnimation(0,1);alpha.setInterpolator(new LinearInterpolator());alpha.setDuration(100);alpha.setStartOffset(20);alpha.setFillEnabled(true);alpha.setFillBefore(false);alpha.setRepeatCount(1);alpha.setRepeatMode(Animation.REVERSE);alpha.setAnimationListener(new Animation.AnimationListener(){public void onAnimationStart(Animation a){events.append('S');}public void onAnimationRepeat(Animation a){events.append('R');}public void onAnimationEnd(Animation a){events.append('E');}});alpha.setStartTime(1000);t.clear();alpha.getTransformation(1010,t);near(t.getAlpha(),1,"delay no fill");check(events.length()==0,"no delayed start callback");t.clear();alpha.getTransformation(1070,t);near(t.getAlpha(),.5f,"timed alpha");alpha.getTransformation(1120,t);check(events.toString().equals("SR"),"repeat callback");alpha.getTransformation(1140,t);alpha.getTransformation(1260,t);alpha.getTransformation(1261,t);check(events.toString().equals("SRE")&&alpha.hasEnded(),"reverse end once");
    AlphaAnimation canceled=new AlphaAnimation(1,0);canceled.setDuration(100);canceled.setAnimationListener(new Animation.AnimationListener(){public void onAnimationStart(Animation a){events.append('s');}public void onAnimationRepeat(Animation a){}public void onAnimationEnd(Animation a){events.append('e');}});canceled.getTransformation(1,new Transformation());canceled.cancel();canceled.cancel();check(events.toString().endsWith("se"),"cancel end once");

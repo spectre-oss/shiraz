@@ -98,6 +98,26 @@ def _sdk32_environment(legacy: dict[str, str]) -> dict[str, str]:
     }
 
 
+def _launch_environment(legacy: dict[str, str], package: str) -> dict[str, str]:
+    """The Rust launcher sets the package and matching Wayland identity before SDL starts."""
+    return {
+        **_sdk32_environment(legacy),
+        "SHIRAZ_PACKAGE": package,
+        "SHIRAZ_DESKTOP_ENTRY": f"{package}.Shiraz",
+        "SDL_VIDEO_WAYLAND_WMCLASS": f"{package}.Shiraz",
+    }
+
+
+def _mock_loader(root: Path) -> dict[str, str]:
+    """Keep NixOS host discovery out of both sides of command comparisons."""
+    loader = root / "ld-linux.so"
+    loader.write_bytes(b"elf")
+    return {
+        "SHIRAZ_RUNTIME_LOADER": str(loader),
+        "SHIRAZ_PREPEND_LIBRARY_PATH": "/nix/store/core/lib",
+    }
+
+
 def _build_mock_art_tree(root: Path, system: str = "Linux") -> Path:
     (root / "VERSION").write_text("9.9.9\n", encoding="ascii")
     host = host_out_dir(root / "context/art_standalone", system=system)
@@ -225,8 +245,6 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td).resolve()
             host = _build_mock_art_tree(root, "Linux")
-            loader = root / "ld-linux.so"
-            loader.write_bytes(b"elf")
             work = root / "build/runs/work"
             data = root / "data/apps/sample.app"
             app_lib = work / "app_lib"
@@ -241,8 +259,7 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
                 "SHIRAZ_CHECK_JNI": "0",
                 "SHIRAZ_TRACE_AOT": "1",
                 "SHIRAZ_JAVA_TRUST_STORE": "/etc/ssl/cacerts.jks",
-                "SHIRAZ_RUNTIME_LOADER": str(loader),
-                "SHIRAZ_PREPEND_LIBRARY_PATH": "/nix/store/core/lib",
+                **_mock_loader(root),
                 "SDL_VIDEODRIVER": "wayland",
                 "SDL_RENDER_DRIVER": "opengles2",
                 "SHIRAZ_FORM_FACTOR": "mobile",
@@ -251,7 +268,7 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
             }
             with (
                 patch.object(py_runtime, "ROOT", root),
-                patch("shiraz.nix_env.ensure_nix_runtime_env"),
+                patch.object(py_runtime, "ensure_nix_runtime_env"),
             ):
                 py_cmd, py_env = py_runtime.launch_command(
                     "Linux",
@@ -306,7 +323,7 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
             )
             self.assertTrue(rs_res["ok"], rs_res)
             self.assertEqual(rs_res["argv"], py_cmd)
-            self.assertEqual(rs_res["env"], _sdk32_environment(py_env))
+            self.assertEqual(rs_res["env"], _launch_environment(py_env, "sample.app"))
 
     def test_device_profile_and_build_env_parity(self) -> None:
         tmpl = REPO_ROOT / "config/app.properties"
@@ -466,8 +483,8 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
                 py_warm_pool.warm_pool_available(root),
             )
 
-            env_in = {"PATH": "/usr/bin", "HOME": str(root)}
-            with patch("shiraz.nix_env.ensure_nix_runtime_env"):
+            env_in = {"PATH": "/usr/bin", "HOME": str(root), **_mock_loader(root)}
+            with patch.object(py_warm_pool, "ensure_nix_runtime_env"):
                 py_cmd, py_env = py_warm_pool.build_standby_command(
                     root=root, host=host, environ=env_in, control_fd=9, system="Linux"
                 )
@@ -605,10 +622,11 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
                     "SHIRAZ_FAST_GC": "1",
                     "SHIRAZ_ART_HEAP_MB": "",
                     "SHIRAZ_ART_INIT_HEAP_MB": init_val,
+                    **_mock_loader(root),
                 }
                 with (
                     patch.object(py_runtime, "ROOT", root),
-                    patch("shiraz.nix_env.ensure_nix_runtime_env"),
+                    patch.object(py_runtime, "ensure_nix_runtime_env"),
                 ):
                     py_cmd, py_env = py_runtime.launch_command(
                         "Linux",
@@ -664,7 +682,9 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
                 self.assertTrue(rs_res["ok"], rs_res)
                 self.assertEqual(rs_res["argv"], py_cmd, f"init_val={init_val!r}")
                 self.assertEqual(
-                    rs_res["env"], _sdk32_environment(py_env), f"init_val={init_val!r}"
+                    rs_res["env"],
+                    _launch_environment(py_env, "sample.app"),
+                    f"init_val={init_val!r}",
                 )
 
 

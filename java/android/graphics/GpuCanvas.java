@@ -376,9 +376,54 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
   // Shiraz's HarfBuzz/font fallback behavior, upload a cached run once, then
   // transform and composite its texture on the GPU. Never read the destination
   // back for text.
-  private static final java.util.LinkedHashMap<String, TextRun> textCache =
-      new java.util.LinkedHashMap<String, TextRun>(32, .75f, true);
-  private static long textBytes;
+  // The key travels through the hot path for every label on every frame.
+  // Never format floats or copy the shaping arrays just to look up a texture.
+  private static final class TextKey {
+    final Paint.LabelKey label;
+    final int phaseX, phaseY, color, flags;
+    final Paint.Style style;
+    final Paint.Cap cap;
+    final Paint.Join join;
+    final float width, miter;
+
+    TextKey(String text, int x, int y, Paint paint) {
+      label = paint.rasterLabel(text);
+      phaseX = x;
+      phaseY = y;
+      color = paint.shirazFilteredColor();
+      flags = paint.getFlags();
+      style = paint.getStyle();
+      cap = paint.getStrokeCap();
+      join = paint.getStrokeJoin();
+      width = paint.getStrokeWidth();
+      miter = paint.getStrokeMiter();
+    }
+
+    @Override public int hashCode() {
+      return ((label.hashCode() * 31 + color) * 67 + phaseX) * 67 + phaseY;
+    }
+
+    @Override public boolean equals(Object other) {
+      if (!(other instanceof TextKey)) return false;
+      TextKey k = (TextKey) other;
+      return phaseX == k.phaseX && phaseY == k.phaseY && color == k.color
+          && flags == k.flags && style == k.style && cap == k.cap && join == k.join
+          && Float.compare(width, k.width) == 0 && Float.compare(miter, k.miter) == 0
+          && label.equals(k.label);
+    }
+  }
+
+  // A texture belongs to its rendering thread. Two independent canvases on
+  // different threads must never evict each other's textures while drawing.
+  private static final class TextCache {
+    final java.util.LinkedHashMap<TextKey, TextRun> runs =
+        new java.util.LinkedHashMap<TextKey, TextRun>(32, .75f, true);
+    int bytes;
+  }
+  private static final ThreadLocal<TextCache> TEXT_CACHE =
+      new ThreadLocal<TextCache>() {
+        @Override protected TextCache initialValue() { return new TextCache(); }
+      };
   private static final class TextRun {
     final Bitmap image;
     final int left, top;
@@ -411,22 +456,12 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
       }
     }
     int phaseX = Math.round(dx * 64), phaseY = Math.round(dy * 64);
-    String key = paint.shirazFilteredColor() + "|" + text + '\u0000' +
-                 phaseX + '|' + phaseY + '|' + paint.getFontFeatureSettings() + '|' +
-                 paint.shirazTypeface().shirazFamily() + '|' +
-                 paint.shirazTypeface().getStyle() + '|' + paint.getTextSize() +
-                 '|' + paint.getFlags() + '|' + paint.getTextSkewX() + '|' +
-                 paint.getLetterSpacing() + '|' + paint.getTextScaleX() + '|' +
-                 paint.shirazTextHinting() + '|' + paint.getStyle() + '|' +
-                 paint.getStrokeWidth() + '|' + paint.getStrokeCap() + '|' +
-                 paint.getStrokeJoin() + '|' + paint.getStrokeMiter() + '|' +
-                 java.util.Arrays.toString(paint.shirazVariationTags()) + '|' +
-                 java.util.Arrays.toString(paint.shirazVariationValues()) +
-                 '|' + java.util.Arrays.toString(paint.shirazBidiLevels());
-    TextRun run = textCache.get(key);
+    TextKey key = new TextKey(text, phaseX, phaseY, paint);
+    TextCache cache = TEXT_CACHE.get();
+    TextRun run = cache.runs.get(key);
     if (run == null) {
       Paint raster = new Paint(paint);
-      raster.setColor(paint.shirazFilteredColor());
+      raster.setColor(key.color);
       raster.setColorFilter(null);
       raster.setXfermode(null);
       raster.clearShadowLayer();
@@ -447,14 +482,14 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
           Bitmap.createBitmap(r - l, b - t, Bitmap.Config.ARGB_8888);
       new Canvas(bitmap).drawText(text, -l + phaseX / 64f, -t + phaseY / 64f, raster);
       run = new TextRun(bitmap, l, t);
-      textCache.put(key, run);
-      textBytes += bitmap.getByteCount();
-      while ((textBytes > 8 * 1024 * 1024 || textCache.size() > 256) &&
-             textCache.size() > 1) {
-        java.util.Iterator<TextRun> it = textCache.values().iterator();
+      cache.runs.put(key, run);
+      cache.bytes += bitmap.getByteCount();
+      while ((cache.bytes > 8 * 1024 * 1024 || cache.runs.size() > 256) &&
+             cache.runs.size() > 1) {
+        java.util.Iterator<TextRun> it = cache.runs.values().iterator();
         TextRun old = it.next();
         it.remove();
-        textBytes -= old.image.getByteCount();
+        cache.bytes -= old.image.getByteCount();
         old.image.recycle();
       }
     }

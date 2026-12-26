@@ -500,6 +500,7 @@ build: build/libshiraz-path.so
 .PHONY: path-smoke
 path-smoke: build framework
 	python3 scripts/path_smoke.py
+check: path-smoke
 
 .PHONY: vector-smoke
 vector-smoke: build framework apk-fixture framework-resources

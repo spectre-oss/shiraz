@@ -110,7 +110,7 @@ public class Paint {
     public Align getTextAlign() { return align; }
     // Layout and drawing often ask for the same short label many times. Keep
     // immutable shaping inputs, never a Paint, Rect, view, or caller's buffer.
-    private static final class LabelKey {
+    static final class LabelKey {
         final String text, family, features;
         final int style, hinting;
         final float size, spacing, scale, skew;
@@ -156,6 +156,10 @@ public class Paint {
                 && java.util.Arrays.equals(tags,k.tags) && java.util.Arrays.equals(values,k.values)
                 && java.util.Arrays.equals(levels,k.levels);
         }
+    }
+
+    LabelKey rasterLabel(String text) {
+        return new LabelKey(this,text,shirazTypeface().shirazFamily(),bidiLevels);
     }
 
     private static final class LabelMetrics {

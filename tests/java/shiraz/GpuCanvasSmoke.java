@@ -32,6 +32,30 @@ public final class GpuCanvasSmoke {
    check(surface.getPixel(23,17)==0 && surface.getPixel(3,3)==0,"hardware clear");
   } finally {root.discardDisplayList();surface.recycle();}
  }
+ static void cachedText() {
+  Bitmap surface=Bitmap.createBitmap(140,46,Bitmap.Config.ARGB_8888);
+  try {
+   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
+   p.setTextSize(27f);
+   int[] first=new int[140*46], next=new int[140*46];
+   Canvas c=Canvas.shirazScreen(surface);
+   for (int pass=0;pass<4;++pass) {
+    c.drawColor(Color.WHITE,BlendMode.SRC);
+    p.setColor(pass==1 ? Color.RED : Color.BLUE);
+    p.setTextSize(pass==2 ? 18f : 27f);
+    c.drawText("Cache",7.25f,35f,p);
+    surface.getPixels(next,0,140,0,0,140,46);
+    int red=0,blue=0;
+    for (int pixel:next) {
+     if (Color.red(pixel)>Color.blue(pixel)) red++;
+     if (Color.red(pixel)<Color.blue(pixel)) blue++;
+    }
+    check(pass==1 ? red>0&&blue==0 : blue>0&&red==0,"cached text color");
+    if (pass==0) System.arraycopy(next,0,first,0,first.length);
+    else check(java.util.Arrays.equals(first,next)==(pass==3),"text cache geometry");
+   }
+  } finally {surface.recycle();}
+ }
  static void sharedImages() {
   Bitmap surface=Bitmap.createBitmap(30,8,Bitmap.Config.ARGB_8888);
   Bitmap image=Bitmap.createBitmap(8,4,Bitmap.Config.ARGB_8888);
@@ -252,7 +276,7 @@ public final class GpuCanvasSmoke {
     int frame;Bitmap bitmap;
     public void onResize(int w,int h){surface.resize(w,h);if(bitmap!=null){bitmap.recycle();bitmap=null;}}
     public boolean onFrame(){
-     if(frame==0){retainedChildren();interleavedLayers();retainedArguments();sharedImages();colorModes();}
+     if(frame==0){retainedChildren();interleavedLayers();retainedArguments();sharedImages();cachedText();colorModes();}
      if(bitmap==null)bitmap=Bitmap.createBitmap(surface.getWidth(),surface.getHeight(),Bitmap.Config.ARGB_8888);
      bitmap.shirazClearScreen(Color.WHITE);Canvas canvas=Canvas.shirazScreen(bitmap);
      if(frame==0){

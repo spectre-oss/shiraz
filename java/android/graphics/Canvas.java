@@ -1045,12 +1045,11 @@ public class Canvas {
                 concat(m);
             }
             if (renderNode.getClipToBounds() && renderNode.getWidth() > 0 && renderNode.getHeight() > 0) {
-                clipRect(0, 0, renderNode.getWidth(), renderNode.getHeight());
+                // Invisible subtrees need no layers, glyph textures, or JNI replay.
+                if (!clipRect(0, 0, renderNode.getWidth(), renderNode.getHeight())) return;
             }
             Rect extraClip = renderNode.shirazClipRect();
-            if (extraClip != null) {
-                clipRect(extraClip);
-            }
+            if (extraClip != null && !clipRect(extraClip)) return;
             if (renderNode.getClipToOutline() && renderNode.shirazOutline() != null) {
                 Outline out = renderNode.shirazOutline();
                 if (!out.isEmpty()) {

@@ -42,7 +42,12 @@ public final class PathSmoke {
         paint.setShader(new LinearGradient(.5f,0,4.5f,0,Color.RED,Color.BLUE,Shader.TileMode.REPEAT));out.eraseColor(0);canvas.drawRect(0,0,10,4,paint);check(out.getPixel(4,0)==Color.RED&&out.getPixel(6,0)==0xff800080,"Gradient repeat");
         paint.setShader(new LinearGradient(.5f,0,4.5f,0,Color.RED,Color.BLUE,Shader.TileMode.MIRROR));out.eraseColor(0);canvas.drawRect(0,0,10,4,paint);check(out.getPixel(4,0)==Color.BLUE&&out.getPixel(6,0)==0xff800080&&out.getPixel(8,0)==Color.RED,"Gradient mirror");
         int[] colors={Color.RED,Color.RED,Color.BLUE,Color.BLUE};float[] stops={0,.5f,.5f,1};paint.setShader(new LinearGradient(.5f,0,4.5f,0,colors,stops,Shader.TileMode.CLAMP));colors[2]=Color.GREEN;stops[2]=1;out.eraseColor(0);canvas.drawRect(0,0,10,4,paint);check(out.getPixel(1,0)==Color.RED&&out.getPixel(2,0)==Color.BLUE,"Repeated stops form hard edge and inputs copied");
-        paint.setShader(new LinearGradient(.5f,0,4.5f,0,0x00ff0000,Color.BLUE,Shader.TileMode.CLAMP));out.eraseColor(0);canvas.drawRect(0,0,10,4,paint);check(out.getPixel(2,0)==0x80800080,"Gradient alpha and straight sRGB interpolation");
+        paint.setShader(new LinearGradient(.5f,0,4.5f,0,0x00ff0000,Color.BLUE,Shader.TileMode.CLAMP));out.eraseColor(0);canvas.drawRect(0,0,10,4,paint);
+        // Android interpolates premultiplied colors, so transparent red adds no red.
+        check(out.getPixel(2,0)==0x800000ff,"Premultiplied linear gradient");
+        paint.setShader(new RadialGradient(.5f,.5f,4f,0x00ff0000,Color.BLUE,Shader.TileMode.CLAMP));
+        out.eraseColor(0);canvas.drawRect(0,0,10,4,paint);
+        check(out.getPixel(2,0)==0x800000ff,"Premultiplied radial gradient");
         Matrix local=new Matrix();local.setTranslate(2,0);gradient.setLocalMatrix(local);paint.setShader(gradient);out.eraseColor(0);canvas.drawRect(0,0,10,4,paint);check(out.getPixel(2,0)==Color.RED&&out.getPixel(4,0)==0xff800080,"Gradient local transform");gradient.setLocalMatrix(null);
         int save=canvas.save();canvas.translate(2,0);canvas.scale(2,1);canvas.clipRect(0,1,3,3);out.eraseColor(0);canvas.drawRect(0,0,4,4,paint);canvas.restoreToCount(save);check(out.getPixel(2,1)==Color.RED&&out.getPixel(1,1)==0&&out.getPixel(2,0)==0&&out.getPixel(8,1)==0,"Gradient canvas transform and clip");
         paint.setShader(new RadialGradient(.5f,.5f,4,Color.RED,Color.BLUE,Shader.TileMode.CLAMP));out.eraseColor(0);canvas.drawRect(0,0,10,4,paint);
@@ -95,7 +100,39 @@ public final class PathSmoke {
         result.set(probe);Path invalid=new Path();invalid.moveTo(Float.NaN,0);
         check(!result.op(invalid,box,Path.Op.UNION),"invalid operation rejected");result.computeBounds(bounds,true);check(bounds.left==350.125f,"failed operation preserves result");
     }
-    public static void main(String[] args) {transformedAppend();
+    private static void iconCoverage() {
+        int[] icon=new int[65*65], reference=new int[161*65];
+        float[] path={1,4,4, 2,51,7, 3,60,8,56,44,47,51, 2,9,47, 4,
+                      1,16,15,2,43,17,2,38,33,2,22,32,4};
+        float[] matrix={1,.02f,-.05f,1,1.25f,1};
+        int[] colors={0xff1070ee,0x8720cc30,0x03225089};
+        for (int pass=0;pass<12;pass++) {
+            int fill=pass/2%2, left=pass/4*7;
+            boolean aa=(pass&1)!=0;
+            matrix[5]=pass<8 ? 1 : -2.25f;
+            path[1]=pass<10 ? 4 : 30;
+            for (int color:colors) {
+                java.util.Arrays.fill(icon,0xe0443312);
+                java.util.Arrays.fill(reference,0xe0443312);
+                NativePath.draw(icon,65,65,path,fill,color,0,0,0,0,4,aa,matrix,left,3,61,57);
+                // The larger backing takes the general raster path at the same clip.
+                NativePath.draw(reference,161,65,path,fill,color,0,0,0,0,4,aa,matrix,left,3,61,57);
+                for (int y=0;y<65;y++) for (int x=0;x<65;x++)
+                    check(icon[65*y+x]==reference[161*y+x],"cached icon coverage");
+            }
+        }
+        long[] times=new long[5];
+        for (int sample=0;sample<times.length;sample++) {
+            long start=System.nanoTime();
+            for (int i=0;i<120;i++) {
+                NativePath.draw(icon,65,65,path,0,0xff5588cc,0,0,0,0,4,true,matrix,0,0,65,65);
+            }
+            times[sample]=System.nanoTime()-start;
+        }
+        java.util.Arrays.sort(times);
+        System.out.println("PATH_120_ICONS_MEDIAN_NS="+times[2]);
+    }
+    public static void main(String[] args) {iconCoverage();transformedAppend();
         Bitmap arcs=Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888);Canvas arcCanvas=new Canvas(arcs);Paint arcPaint=new Paint();arcPaint.setColor(Color.RED);
         arcCanvas.drawArc(new RectF(4,4,28,28),0,90,true,arcPaint);check(arcs.getPixel(18,18)==Color.RED&&arcs.getPixel(10,10)==0,"Arc wedge quadrant");
         arcs.eraseColor(0);arcCanvas.drawArc(4,4,28,28,0,90,false,arcPaint);check(arcs.getPixel(18,18)==0&&arcs.getPixel(23,23)==Color.RED,"Arc chord excludes center");

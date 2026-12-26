@@ -346,7 +346,11 @@ java.util.Collections.sort(order,new java.util.Comparator<View>(){public int com
         int saved=canvas.save();
         try {
             canvas.translate(child.getLeft(),child.getTop());canvas.concat(child.getMatrix());child.shirazApplyLegacyAnimation(canvas,time);child.shirazDrawShadow(canvas);
-            if (clipChildren) canvas.clipRect(0,0,child.getWidth(),child.getHeight());
+            // Shadows may extend into the parent even when the child content
+            // is clipped out. Keep animation lifecycle callbacks and disappearing
+            // children on the regular path, and re-evaluate the clip every frame.
+            if (clipChildren && !canvas.clipRect(0,0,child.getWidth(),child.getHeight())
+                    && child.getAnimation()==null && !disappearing.contains(child)) return false;
             if(disappearing.contains(child))child.shirazDrawDisappearing(canvas);else child.shirazDrawWithAlpha(canvas); return child.shirazIsInvalidated();
         } finally { canvas.restoreToCount(saved); }
     }
