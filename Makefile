@@ -1307,6 +1307,11 @@ build/libshiraz-gpu.so: native/ripple_gpu.inc native/linux/gpu_dmabuf.inc includ
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -isystem .deps/skia -DSK_GANESH -DSK_GL -DSK_R32_SHIFT=16 -fPIC -shared -Wl,-z,defs -Wl,--version-script=native/gpu.exports native/gpu.cpp .deps/skia/out/shiraz/libpathkit.a .deps/skia/out/shiraz/libskia.a -o $@ -lfreetype -lfontconfig -lGL -ldl -pthread
 build: build/libshiraz-gpu.so
 
+.PHONY: canvas-color-mode-smoke
+canvas-color-mode-smoke: framework build/libshiraz-bitmap.so build/libshiraz-path.so
+	python3 scripts/java_framework_smoke.py CanvasColorModeSmoke --marker CANVAS_COLOR_MODE_OK
+check: canvas-color-mode-smoke
+
 .PHONY: gpu-canvas-smoke
 gpu-canvas-smoke: build framework
 	python3 scripts/gpu_canvas_smoke.py

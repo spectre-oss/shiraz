@@ -15,11 +15,15 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
                                                          new float[9];
   private final Matrix localMatrix = new Matrix();
   private final Paint defaultPaint = new Paint();
+  private final int surfaceWidth, surfaceHeight;
+  private static final float[] IDENTITY = {1, 0, 0, 0, 1, 0, 0, 0, 1};
   private final float[] sourceRect = new float[4], destinationRect =
                                                        new float[4];
   GpuCanvas(Bitmap bitmap) {
     super();
     shirazHardwareBitmap(bitmap);
+    surfaceWidth = bitmap.width;
+    surfaceHeight = bitmap.height;
     handle = bitmap.shirazGpuTarget();
     NativeGpu.begin(handle);
   }
@@ -29,6 +33,9 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
   }
   private void prepare(Paint value) {
     shirazMatrixValues(matrix);
+    prepareWithMatrix(value);
+  }
+  private void prepareWithMatrix(Paint value) {
     Paint p = value == null ? defaultPaint : value;
     Xfermode transfer = p.getXfermode();
     if (transfer != null && !(transfer instanceof PorterDuffXfermode))
@@ -180,6 +187,23 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
     NativeGpu.color(handle, color);
   }
   @Override
+  public void drawColor(int color, BlendMode mode) {
+    if (mode == null)
+      throw new NullPointerException("mode");
+    if (mode == BlendMode.SRC_OVER) {
+      drawColor(color);
+      return;
+    }
+    // drawColor covers the current device clip, regardless of the View
+    // transform. A software transfer would detach the live GPU backing.
+    Paint p = new Paint();
+    p.setColor(color);
+    p.setBlendMode(mode);
+    System.arraycopy(IDENTITY, 0, matrix, 0, matrix.length);
+    prepareWithMatrix(p);
+    NativeGpu.shape(handle, 0, 0, 0, surfaceWidth, surfaceHeight, 0, 0);
+  }
+  @Override
   public void drawRect(float l, float t, float r, float b, Paint paint) {
     if (paint == null)
       throw new NullPointerException("paint");
@@ -314,7 +338,17 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
   @Override
   public int shirazSaveOutlineClip(Outline o) {
     int s = save();
-    clipPath(outline(o));
+    // No caller needs the resulting clip bounds. Skip path construction
+    // for rectangles and the JNI bounds query for every saved outline.
+    transform();
+    if (o.shirazPath() == null && !o.shirazIsOval() &&
+        (o.isEmpty() || o.getRadius() == 0)) {
+      Rect r = o.shirazBounds();
+      NativeGpu.clipRect(handle, r.left, r.top, r.right, r.bottom, false);
+    } else {
+      Path p = outline(o);
+      NativeGpu.clip(handle, p.commands(), p.getFillType().ordinal(), false);
+    }
     return s;
   }
   @Override

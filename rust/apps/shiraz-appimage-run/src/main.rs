@@ -1203,6 +1203,15 @@ fn configure_runtime_env(
     // SAFETY: Process is single-threaded prior to exec.
     let set_env = |key: &str, val: &str| unsafe { std::env::set_var(key, val) };
     let unset_env = |key: &str| unsafe { std::env::remove_var(key) };
+    if std::env::var_os("SHIRAZ_INPUT_CPUS").is_none() {
+        let options = ["SHIRAZ_SINGLE_WINDOW", "SHIRAZ_FORM_FACTOR"]
+            .into_iter()
+            .filter_map(|key| std::env::var(key).ok().map(|value| (key.to_owned(), value)))
+            .collect();
+        if let Some(cpus) = shiraz_platform::perf_boost::mobile_input_cpus(&options, None) {
+            set_env("SHIRAZ_INPUT_CPUS", &cpus);
+        }
+    }
     // A Flatpak has its own exported application ID. AppImages and extracted
     // AppDirs use the same desktop entry as direct APK and daemon launches.
     if !in_flatpak {

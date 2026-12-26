@@ -161,12 +161,13 @@ public class Paint {
     private static final class LabelMetrics {
         volatile float width=Float.NaN;
         volatile int[] bounds;
+        volatile float[] clusters;
     }
 
     private static final java.util.LinkedHashMap<LabelKey,LabelMetrics> LABELS =
         new java.util.LinkedHashMap<LabelKey,LabelMetrics>(64,.75f,true) {
             @Override protected boolean removeEldestEntry(java.util.Map.Entry<LabelKey,LabelMetrics> entry) {
-                return size()>256;
+                return size()>1024;
             }
         };
 
@@ -206,7 +207,22 @@ public class Paint {
     private byte[] bidiLevels;
     public void shirazSetBidiLevels(byte[] levels){bidiLevels=levels==null?null:levels.clone();}
     public byte[] shirazBidiLevels(){return bidiLevels==null?null:bidiLevels.clone();}
-    public float[] shirazTextClusters(String text){float[] result=shiraz.runtime.NativeText.clustersResolved(text,textSize,shirazTypeface().shirazFamily(),shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,featureSettings,bidiLevels);for(int i=0;i<result.length;i+=5){result[i+2]*=textScaleX;result[i+3]*=textScaleX;}return result;}
+    public float[] shirazTextClusters(String text) {
+        String family=shirazTypeface().shirazFamily();
+        LabelMetrics metrics=labelMetrics(text,family,bidiLevels);
+        float[] cached=metrics==null?null:metrics.clusters;
+        if (cached!=null) return cached.clone();
+        float[] result=shiraz.runtime.NativeText.clustersResolved(text,textSize,family,
+            shirazTypeface().getStyle(),variationTags,variationValues,letterSpacing,featureSettings,bidiLevels);
+        for (int i=0;i<result.length;i+=5) {
+            result[i+2]*=textScaleX;
+            result[i+3]*=textScaleX;
+        }
+        // Never expose mutable cache storage to a caller. Bound even the
+        // worst case (multiple positioned glyphs for each code point).
+        if (metrics!=null && result.length<=640) metrics.clusters=result.clone();
+        return result;
+    }
     public float measureText(CharSequence text,int start,int end){if(text==null)throw new IllegalArgumentException("text");if(start<0||end<start||end>text.length())throw new IndexOutOfBoundsException();return measureText(text.toString(),start,end);}
     public float measureText(String text) {
         if (text==null) throw new IllegalArgumentException("text");

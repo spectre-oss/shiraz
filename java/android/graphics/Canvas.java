@@ -390,6 +390,33 @@ public class Canvas {
         }
         return out;
     }
+    // Compose clears its reusable vector buffer with a filled CLEAR rect.
+    // Inside an integer device-aligned rectangle coverage is exactly one, so
+    // neither the source nor the coverage scratch bitmap is needed.
+    private boolean replacePixels(int left, int top, int right, int bottom, int color, BlendMode mode) {
+        if ((mode!=BlendMode.CLEAR && mode!=BlendMode.SRC) || bitmap==null ||
+            state.clip!=null || state.coverage!=null || state.roundClip!=null ||
+            bitmap.getConfig()!=Bitmap.Config.ARGB_8888) return false;
+        left=Math.max(left,state.left); top=Math.max(top,state.top);
+        right=Math.min(right,state.right); bottom=Math.min(bottom,state.bottom);
+        if (mode==BlendMode.CLEAR || (color>>>24)==0) color=0;
+        Bitmap dst=target();
+        if (left>=right || top>=bottom) return true;
+        if (left==0 && right==dst.width)
+            java.util.Arrays.fill(dst.pixels,top*dst.width,bottom*dst.width,color);
+        else for (int row=top;row<bottom;row++)
+            java.util.Arrays.fill(dst.pixels,row*dst.width+left,row*dst.width+right,color);
+        return true;
+    }
+    private boolean replaceRect(float left, float top, float right, float bottom, Paint paint) {
+        if (paint.getStyle()!=Paint.Style.FILL || paint.hasShadowLayer() || paint.getShader()!=null ||
+            paint.getColorFilter()!=null || paint.getPathEffect()!=null || affine()) return false;
+        BlendMode mode=paint.getBlendMode();
+        if (mode!=BlendMode.CLEAR && mode!=BlendMode.SRC) return false;
+        float l=x(left), t=y(top), r=x(right), b=y(bottom);
+        if (l!=(int)l || t!=(int)t || r!=(int)r || b!=(int)b) return false;
+        return replacePixels((int)l,(int)t,(int)r,(int)b,paint.getColor(),mode);
+    }
     private interface TransferDraw {void draw(Canvas canvas,Paint paint,boolean mask);}
     private boolean transfer(Paint paint,TransferDraw draw){
         if(paint==null)return false;
@@ -588,6 +615,7 @@ public class Canvas {
     public void drawRect(final float left, final float top, final float right, final float bottom, final Paint paint) {
         if(paint!=null&&paint.getShader()!=null&&(paint.getColorFilter()!=null&&!(paint.getShader() instanceof BitmapShader)&&!(paint.getShader() instanceof ComposeShader)||paint.hasShadowLayer()||paint.getXfermode()!=null))return;
         if(clipped(new ClipDraw(){public void draw(){drawRect(left,top,right,bottom,paint);}}))return;
+        if(paint!=null && paint.getXfermode()!=null && replaceRect(left,top,right,bottom,paint))return;
         if(paint!=null&&(paint.getXfermode()!=null||paint.hasShadowLayer())&&transfer(paint,new TransferDraw(){public void draw(Canvas c,Paint p,boolean mask){c.drawRect(left,top,right,bottom,p);}}))return;
         Bitmap b = targetPreserveOpacity();
         if (paint == null) throw new NullPointerException("paint");
@@ -698,6 +726,7 @@ public class Canvas {
     public void drawColor(int color, BlendMode mode) {
         if (mode == null) throw new NullPointerException("mode");
         if (clipped(new ClipDraw(){public void draw(){drawColor(color,mode);}})) return;
+        if (replacePixels(state.left,state.top,state.right,state.bottom,color,mode)) return;
         Paint paint = new Paint();
         paint.setColor(color);
         paint.setBlendMode(mode);

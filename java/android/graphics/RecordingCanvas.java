@@ -176,11 +176,16 @@ public final class RecordingCanvas extends Canvas {
 
     private static final class ColorFill extends Draw {
         final int color;
-        ColorFill(RecordingCanvas recorder, int color) {
+        final BlendMode mode;
+        ColorFill(RecordingCanvas recorder, int color, BlendMode mode) {
             super(recorder);
             this.color = color;
+            this.mode = mode;
         }
-        @Override void paint(Canvas target) { target.drawColor(color); }
+        @Override void paint(Canvas target) {
+            if (mode == BlendMode.SRC_OVER) target.drawColor(color);
+            else target.drawColor(color, mode);
+        }
     }
 
     private static final class Label extends Draw {
@@ -576,7 +581,7 @@ public final class RecordingCanvas extends Canvas {
 
     @Override
     public final void drawColor(int color) {
-        record(new ColorFill(this, color));
+        record(new ColorFill(this, color, BlendMode.SRC_OVER));
     }
 
     @Override
@@ -586,7 +591,9 @@ public final class RecordingCanvas extends Canvas {
 
     @Override
     public final void drawColor(int color, BlendMode mode) {
-        super.drawColor(color, mode);
+        if (mode == null) throw new NullPointerException("mode");
+        mode.nativeMode(); // Reject unsupported modes at record time.
+        record(new ColorFill(this, color, mode));
     }
 
     @Override

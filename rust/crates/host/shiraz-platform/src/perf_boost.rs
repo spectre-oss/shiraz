@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! big.LITTLE CPU affinity launch boost and GPU devfreq minimum-frequency boost.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -24,6 +24,30 @@ pub fn detect_big_cpus(cpu_root: Option<&Path>) -> Vec<usize> {
             .clone(),
         Some(custom) => scan_big_cpus(custom),
     }
+}
+
+/// Choose a brief UI-thread migration target before entering any sandbox.
+/// The native presentation loop accepts comma-separated indices. Keep an
+/// explicit override, including an empty value used to disable the hint.
+pub fn mobile_input_cpus(
+    env: &BTreeMap<String, String>,
+    cpu_root: Option<&Path>,
+) -> Option<String> {
+    if env.contains_key("SHIRAZ_INPUT_CPUS")
+        || env.get("SHIRAZ_SINGLE_WINDOW").map(String::as_str) != Some("1")
+        || env
+            .get("SHIRAZ_FORM_FACTOR")
+            .is_some_and(|factor| factor != "mobile")
+    {
+        return None;
+    }
+    let cpus = detect_big_cpus(cpu_root);
+    (!cpus.is_empty()).then(|| {
+        cpus.iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    })
 }
 
 fn scan_big_cpus(cpu_root: &Path) -> Vec<usize> {

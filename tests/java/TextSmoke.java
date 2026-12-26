@@ -12,8 +12,18 @@ public final class TextSmoke {
             paint.getLetterSpacing(),paint.getFontFeatureSettings(),paint.isFakeBoldText(),
             paint.getTextSkewX(),paint.shirazTextHinting(),paint.getTextScaleX(),
             paint.shirazBidiLevels(),paint.isSubpixelText());
+        float[] clusters=shiraz.runtime.NativeText.clustersResolved(label,paint.getTextSize(),
+            face.shirazFamily(),face.getStyle(),paint.shirazVariationTags(),paint.shirazVariationValues(),
+            paint.getLetterSpacing(),paint.getFontFeatureSettings(),paint.shirazBidiLevels());
+        for (int i=0;i<clusters.length;i+=5) {
+            clusters[i+2]*=paint.getTextScaleX();
+            clusters[i+3]*=paint.getTextScaleX();
+        }
         Rect bounds=new Rect();
-        for (int i=0;i<2;++i) {
+        for (int i=0;i<3;++i) {
+            float[] positions=paint.shirazTextClusters(label);
+            if (!java.util.Arrays.equals(positions,clusters)) throw new AssertionError("Stale text clusters");
+            if (positions.length>0) positions[0]=Float.NaN;
             bounds.set(-1,-1,-1,-1);
             paint.getTextBounds(label,0,label.length(),bounds);
             if (paint.measureText(label)!=width || bounds.left!=box[0] || bounds.top!=box[1]

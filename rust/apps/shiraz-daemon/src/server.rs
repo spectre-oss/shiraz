@@ -337,21 +337,9 @@ impl ShirazDaemon {
             runtime_env
                 .entry("SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR".to_owned())
                 .or_insert_with(|| "0".to_owned());
-            // Probe the host once. A sandboxed app doesn't need sysfs access
-            // for the presentation thread's short input boost.
-            if runtime_env.get("SHIRAZ_SINGLE_WINDOW").map(String::as_str) == Some("1")
-                && !runtime_env.contains_key("SHIRAZ_INPUT_CPUS")
-            {
-                let cpus = shiraz_platform::perf_boost::detect_big_cpus(None);
-                if !cpus.is_empty() {
-                    runtime_env.insert(
-                        "SHIRAZ_INPUT_CPUS".to_owned(),
-                        cpus.iter()
-                            .map(usize::to_string)
-                            .collect::<Vec<_>>()
-                            .join(","),
-                    );
-                }
+            // Prime the cached host topology outside the first launch.
+            if let Some(cpus) = shiraz_platform::perf_boost::mobile_input_cpus(&runtime_env, None) {
+                runtime_env.insert("SHIRAZ_INPUT_CPUS".to_owned(), cpus);
             }
         }
 

@@ -28,7 +28,7 @@ use shiraz_platform::paths::{
     status_json_path, validate_embed_paths_host, xdg_cache_home, xdg_config_home, xdg_data_home,
     xdg_runtime_dir,
 };
-use shiraz_platform::perf_boost::{boost_gpu_freq_in, detect_big_cpus};
+use shiraz_platform::perf_boost::{boost_gpu_freq_in, detect_big_cpus, mobile_input_cpus};
 use shiraz_types::{EmbedPaths, PackageName};
 
 #[test]
@@ -411,6 +411,25 @@ fn perf_boost_big_cpus_and_gpu_generation_guard() {
         fs::write(p.join("scaling_max_freq"), "2649600\n").unwrap();
     }
     assert_eq!(detect_big_cpus(Some(&het)), vec![4, 5, 6, 7]);
+    let mut env = std::collections::BTreeMap::new();
+    assert_eq!(mobile_input_cpus(&env, Some(&het)), None);
+    env.insert("SHIRAZ_SINGLE_WINDOW".into(), "1".into());
+    assert_eq!(
+        mobile_input_cpus(&env, Some(&het)).as_deref(),
+        Some("4,5,6,7")
+    );
+    env.insert("SHIRAZ_FORM_FACTOR".into(), "desktop".into());
+    assert_eq!(mobile_input_cpus(&env, Some(&het)), None);
+    env.insert("SHIRAZ_FORM_FACTOR".into(), "mobile".into());
+    assert_eq!(
+        mobile_input_cpus(&env, Some(&het)).as_deref(),
+        Some("4,5,6,7")
+    );
+    for preset in ["", "4", "5,7"] {
+        env.insert("SHIRAZ_INPUT_CPUS".into(), preset.into());
+        assert_eq!(mobile_input_cpus(&env, Some(&het)), None);
+    }
+    env.remove("SHIRAZ_INPUT_CPUS");
 
     let hom = tmp.path().join("hom");
     for i in 0..4 {
@@ -419,6 +438,7 @@ fn perf_boost_big_cpus_and_gpu_generation_guard() {
         fs::write(p.join("cpuinfo_max_freq"), "3000000\n").unwrap();
     }
     assert!(detect_big_cpus(Some(&hom)).is_empty());
+    assert_eq!(mobile_input_cpus(&env, Some(&hom)), None);
 
     let devfreq = tmp.path().join("devfreq");
     let gpu = devfreq.join("5000000.qcom,kgsl-3d0-gpu");

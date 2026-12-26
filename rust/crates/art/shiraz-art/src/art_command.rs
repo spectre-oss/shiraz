@@ -646,6 +646,9 @@ fn window_defaults(env: &mut BTreeMap<String, String>, package: &str, width: u32
     for (key, value) in shiraz_platform::window_environment(package) {
         env.insert(key.to_owned(), value);
     }
+    if let Some(cpus) = shiraz_platform::perf_boost::mobile_input_cpus(env, None) {
+        env.insert("SHIRAZ_INPUT_CPUS".to_owned(), cpus);
+    }
     map_buffer_defaults(env, package, width, height);
 }
 

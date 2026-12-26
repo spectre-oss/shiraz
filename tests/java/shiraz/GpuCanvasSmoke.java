@@ -4,6 +4,34 @@ import android.graphics.*;
 import shiraz.runtime.*;
 public final class GpuCanvasSmoke {
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+ static void colorModes() {
+  Bitmap surface=Bitmap.createBitmap(24,18,Bitmap.Config.ARGB_8888);
+  RenderNode root=new RenderNode("Blend");
+  root.setPosition(0,0,24,18);
+  try {
+   RecordingCanvas rec=root.beginRecording();
+   rec.drawColor(Color.BLUE);
+   rec.clipRect(2,2,10,12);
+   rec.translate(100,50);
+   rec.drawColor(Color.RED,BlendMode.SRC);
+   rec.clipRect(-96,-46,-93,-43);
+   rec.drawColor(Color.GREEN,PorterDuff.Mode.CLEAR);
+   root.endRecording();
+   Canvas live=Canvas.shirazScreen(surface);
+   live.drawRenderNode(root);
+   check(surface.getPixel(1,1)==Color.BLUE,"retained fill escaped clip");
+   check(surface.getPixel(3,3)==Color.RED,"translated device color fill");
+   check(surface.getPixel(5,5)==0,"recorded clear must erase the previous command");
+   Outline o=new Outline();
+   o.setRect(12,2,18,8);
+   int saved=live.shirazSaveOutlineClip(o);
+   live.drawColor(Color.GREEN,BlendMode.SRC);
+   live.restoreToCount(saved);
+   check(surface.getPixel(12,2)==Color.GREEN && surface.getPixel(18,2)==Color.BLUE,"outline device clip");
+   live.drawColor(0,BlendMode.CLEAR);
+   check(surface.getPixel(23,17)==0 && surface.getPixel(3,3)==0,"hardware clear");
+  } finally {root.discardDisplayList();surface.recycle();}
+ }
  static void retainedArguments() {
   Bitmap source=Bitmap.createBitmap(4,4,Bitmap.Config.ARGB_8888);
   Bitmap surface=Bitmap.createBitmap(48,24,Bitmap.Config.ARGB_8888);
@@ -183,7 +211,7 @@ public final class GpuCanvasSmoke {
     int frame;Bitmap bitmap;
     public void onResize(int w,int h){surface.resize(w,h);if(bitmap!=null){bitmap.recycle();bitmap=null;}}
     public boolean onFrame(){
-     if(frame==0){retainedChildren();interleavedLayers();retainedArguments();}
+     if(frame==0){retainedChildren();interleavedLayers();retainedArguments();colorModes();}
      if(bitmap==null)bitmap=Bitmap.createBitmap(surface.getWidth(),surface.getHeight(),Bitmap.Config.ARGB_8888);
      bitmap.shirazClearScreen(Color.WHITE);Canvas canvas=Canvas.shirazScreen(bitmap);
      if(frame==0){

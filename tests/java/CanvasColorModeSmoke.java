@@ -11,6 +11,17 @@ public final class CanvasColorModeSmoke {
   c.drawColor(0xff0000ff,PorterDuff.Mode.SRC);c.drawColor(0x80ff0000,PorterDuff.Mode.SRC_OVER);pixel(b,0,0,0xff80007f);
   c.save();Path p=new Path();p.addCircle(4,4,2,Path.Direction.CW);c.clipPath(p);c.drawColor(0,PorterDuff.Mode.CLEAR);pixel(b,4,4,0);pixel(b,0,0,0xff80007f);c.restore();
   try{c.drawColor(0,(PorterDuff.Mode)null);throw new AssertionError("null mode accepted");}catch(NullPointerException expected){}
+  Paint erase=new Paint(Paint.ANTI_ALIAS_FLAG);erase.setBlendMode(BlendMode.CLEAR);
+  c.drawColor(Color.GREEN,BlendMode.SRC);c.save();c.clipRect(1,1,7,7);
+  c.translate(2,1);c.scale(2,1);c.drawRect(-2,1,2,9,erase);
+  pixel(b,0,2,Color.GREEN);pixel(b,1,1,Color.GREEN);pixel(b,1,2,0);
+  pixel(b,5,6,0);pixel(b,6,6,Color.GREEN);pixel(b,5,7,Color.GREEN);
+  Paint src=new Paint(erase);src.setBlendMode(BlendMode.SRC);src.setColor(0x80665544);
+  c.drawRect(1,2,2,4,src);pixel(b,4,3,0x80665544);pixel(b,3,3,0);c.restore();
+  c.drawColor(Color.RED,BlendMode.SRC);c.drawRect(1.5f,1,4,4,erase);
+  int alpha=Color.alpha(b.getPixel(1,2));if(alpha<126||alpha>129)throw new AssertionError("fractional clear edge "+alpha);
+  pixel(b,2,2,0);pixel(b,0,2,Color.RED);
+  c.drawRect(-100,-100,100,100,erase);pixel(b,0,0,0);pixel(b,7,7,0);
   b.recycle();System.out.println("CANVAS_COLOR_MODE_OK");
  }
 }
