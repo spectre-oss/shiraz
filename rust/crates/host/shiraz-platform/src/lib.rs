@@ -12,3 +12,15 @@ mod paths_host;
 pub mod perf_boost;
 
 pub use error::{PlatformError, Result};
+
+/// Match the installed .desktop filename before SDL initializes Wayland.
+/// Otherwise mobile compositors cannot associate the first surface with a
+/// task and SDL can wait three refresh periods for each frame callback.
+pub fn window_environment(package: &str) -> [(&'static str, String); 3] {
+    let identity = format!("{package}.Shiraz");
+    [
+        ("SHIRAZ_PACKAGE", package.to_owned()),
+        ("SHIRAZ_DESKTOP_ENTRY", identity.clone()),
+        ("SDL_VIDEO_WAYLAND_WMCLASS", identity),
+    ]
+}

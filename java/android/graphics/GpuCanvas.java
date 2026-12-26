@@ -267,7 +267,9 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
     if (r.isEmpty() || to.isEmpty())
       return;
     // ALPHA_8 is a coverage image tinted with the paint's color.
-    Bitmap image = source;
+    boolean full = r.left == 0 && r.top == 0 && r.right == source.width && r.bottom == source.height;
+    Bitmap image = full && paint != null && paint.isFilterBitmap()
+        ? source.filteredSource() : source;
     boolean temporary = source.getConfig() == Bitmap.Config.ALPHA_8;
     if (temporary) {
       image = Bitmap.fromPixels(
@@ -278,8 +280,8 @@ final class GpuCanvas extends android.view.DisplayListCanvas {
       prepare(paint);
       sourceRect[0] = r.left;
       sourceRect[1] = r.top;
-      sourceRect[2] = r.right;
-      sourceRect[3] = r.bottom;
+      sourceRect[2] = full ? image.width : r.right;
+      sourceRect[3] = full ? image.height : r.bottom;
       destinationRect[0] = to.left;
       destinationRect[1] = to.top;
       destinationRect[2] = to.right;

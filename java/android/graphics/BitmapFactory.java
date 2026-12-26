@@ -67,7 +67,12 @@ public class BitmapFactory {
             if (!(o.deferLargeDrawable && patch==null && width>bitmap.getWidth() && height>bitmap.getHeight()
                     && width<=8192 && height<=8192 && area>=1024*1024 && area<=16L*1024*1024)) {
                 Bitmap scaled=scaleResource(bitmap,o.inTargetDensity);
-                bitmap.recycle();
+                if (!o.inMutable && patch == null && area >= 1024 * 1024) {
+                    bitmap.freeze();
+                    scaled.retainFilteredSource(bitmap);
+                } else {
+                    bitmap.recycle();
+                }
                 bitmap=scaled;
             }
         }
@@ -77,6 +82,7 @@ public class BitmapFactory {
     }
     public static Bitmap shirazScaleResource(Bitmap source,int density) {
         Bitmap result=scaleResource(source,density);
+        result.retainFilteredSource(source);
         result.freeze();
         return result;
     }

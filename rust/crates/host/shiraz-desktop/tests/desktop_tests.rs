@@ -294,6 +294,7 @@ fn test_cross_platform_installers_and_validation() {
     assert_eq!(linux_res.os, "linux");
     let ltxt = fs::read_to_string(&linux_res.launcher).unwrap();
     assert!(ltxt.contains("X-Shiraz-Package=org.example.map"));
+    assert!(ltxt.contains("StartupWMClass=org.example.map.Shiraz"));
     assert!(ltxt.contains("\"--sandbox\" \"--no-network\""));
     let unrelated = linux_apps.join("unrelated.desktop");
     fs::write(&unrelated, "[Desktop Entry]\nName=Other\n").unwrap();

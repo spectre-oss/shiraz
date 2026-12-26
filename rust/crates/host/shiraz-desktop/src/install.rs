@@ -326,7 +326,7 @@ fn install_app(opts: &DesktopInstallOptions, packaged: bool) -> Result<DesktopIn
                 format!("Icon={icon_val}"),
                 "Terminal=false".to_owned(),
                 "Categories=Utility;".to_owned(),
-                format!("StartupWMClass={}", desktop_escape_string(pkg)),
+                format!("StartupWMClass={}", desktop_escape_string(&desktop_id)),
                 "X-Purism-FormFactor=Workstation;Mobile;".to_owned(),
                 format!("X-Shiraz-Package={}", desktop_escape_string(pkg)),
                 format!(

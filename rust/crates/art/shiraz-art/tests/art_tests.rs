@@ -262,6 +262,15 @@ fn test_launch_command_linux_env_and_loader_wrapping() {
     };
 
     let (cmd, env) = launch_command(&spec).expect("launch_command");
+    let mut direct = spec.clone();
+    direct.environ.remove("SHIRAZ_DESKTOP_ENTRY");
+    direct
+        .environ
+        .insert("SDL_VIDEO_WAYLAND_WMCLASS".into(), "stale.launcher".into());
+    let (_, window) = launch_command(&direct).unwrap();
+    assert_eq!(window["SDL_VIDEO_WAYLAND_WMCLASS"], "sample.app.Shiraz");
+    assert_eq!(window["SHIRAZ_DESKTOP_ENTRY"], "sample.app.Shiraz");
+    assert_eq!(window["SHIRAZ_PACKAGE"], "sample.app");
     assert_eq!(cmd[0], loader.to_string_lossy());
     assert_eq!(cmd[1], "--library-path");
     assert!(cmd[2].starts_with("/nix/store/core/lib:"));

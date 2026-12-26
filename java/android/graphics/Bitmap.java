@@ -61,11 +61,30 @@ public final class Bitmap implements android.os.Parcelable {
     private static final java.util.concurrent.atomic.AtomicInteger NEXT_GENERATION=new java.util.concurrent.atomic.AtomicInteger(1);
     private volatile int generationId=nextGeneration();
     private static int nextGeneration(){int value;do{value=NEXT_GENERATION.getAndIncrement();}while(value==0);return value;}
-    private void changed(){generationId=nextGeneration();}
+    private void changed(){filteredSource=null;generationId=nextGeneration();}
     public int getGenerationId(){requireLive();return generationId;}
     int width, height;
     int[] pixels;
     private long gpu;
+    // Large, immutable density upscales still expose the exact Android
+    // raster to CPU readers. A filtered GPU draw can sample the smaller
+    // original directly instead of uploading the CPU's expanded copy.
+    private Bitmap filteredSource;
+    private int sourceGeneration;
+    void retainFilteredSource(Bitmap source) {
+        if (!source.isMutable() && source.ninePatchChunk == null &&
+                width > source.width && height > source.height &&
+                (long) width * height >= 1024 * 1024 &&
+                (long) width * height >= 3L * source.width * source.height) {
+            filteredSource = source;
+            sourceGeneration = source.getGenerationId();
+        }
+    }
+    Bitmap filteredSource() {
+        Bitmap original = filteredSource;
+        return !mutable && original != null && !original.isRecycled()
+                && original.getGenerationId() == sourceGeneration ? original : this;
+    }
     private boolean gpuDirty;
     private Thread gpuThread;
     private void cpuRead(){if(gpu!=0&&gpuThread!=Thread.currentThread()){if(gpuDirty)throw new IllegalStateException("GPU screen bitmap used outside its render thread");releaseGpu();gpu=0;}if(gpu!=0&&!shiraz.runtime.NativeGpu.valid(gpu)){releaseGpu();gpu=0;gpuDirty=false;}if(gpuDirty){shiraz.runtime.NativeGpu.read(gpu,pixels);opacityDirty=true;}normalizeOpacity();}
@@ -384,7 +403,7 @@ public final class Bitmap implements android.os.Parcelable {
     public int getHeight() { return height; }
     public Config getConfig() { return config; }
     public boolean isRecycled() { return pixels == null; }
-    public void recycle() { if(gpu!=0)releaseGpu();gpu=0;gpuDirty=false;pixels = null; }
+    public void recycle() { filteredSource=null;if(gpu!=0)releaseGpu();gpu=0;gpuDirty=false;pixels = null; }
     public int getByteCount() { return width * height * bytesPerPixel(config); }
     public int getRowBytes(){return width*bytesPerPixel(config);}
     public void copyPixelsToBuffer(java.nio.Buffer buffer) {

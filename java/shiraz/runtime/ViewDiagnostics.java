@@ -2,6 +2,8 @@
 package shiraz.runtime;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeProvider;
 import java.io.PrintStream;
 import java.util.IdentityHashMap;
 
@@ -14,8 +16,59 @@ public final class ViewDiagnostics {
  private static final String[] CONTROLS=controlSelectors(System.getenv("SHIRAZ_PROFILE_CONTROLS"));
  private static String[] controlSelectors(String selectors){
   if(selectors==null||selectors.length()>1024||selectors.isEmpty())return new String[0];
-  String[] names=selectors.split("\\|",17);
-  return names.length>16?new String[0]:names;
+  String[] names=selectors.split("\\|",33);
+  return names.length>32?new String[0]:names;
+ }
+ private static final String VIRTUAL_PACKAGE=System.getenv("SHIRAZ_PROFILE_VIRTUAL_CONTROLS");
+ private static int pendingVirtualPass;
+ // Compose can change screens entirely inside one View, without another
+ // Android layout pass. Query only the selected app once input has settled.
+ static void settledControls(final View root,String packageName){
+  if(root==null||CONTROLS.length==0||!packageName.equals(VIRTUAL_PACKAGE))return;
+  final int pass=++pendingVirtualPass;
+  root.postDelayed(new Runnable(){public void run(){
+   if(pass!=pendingVirtualPass||!root.isAttachedToWindow()||!root.hasWindowFocus())return;
+   int[] budget={512};
+   try{
+    findHosts(root,0,budget);
+    System.err.println("SHIRAZ_VIRTUAL visited="+(512-budget[0]));
+   }catch(RuntimeException|LinkageError failure){
+    // Neither exception messages nor stack traces are safe to log here.
+    System.err.println("SHIRAZ_VIRTUAL failure="+failure.getClass().getName());
+   }
+  }},1250L);
+ }
+ private static void findHosts(View view,int depth,int[] budget){
+  if(depth>64||budget[0]<=0||view.getVisibility()!=View.VISIBLE||view.getAlpha()<=0)return;
+  budget[0]--;
+  if(view instanceof android.widget.EditText)return;
+  AccessibilityNodeProvider provider=view.getAccessibilityNodeProvider();
+  if(provider!=null){
+   inspectVirtual(provider.createAccessibilityNodeInfo(AccessibilityNodeProvider.HOST_VIEW_ID),0,budget);
+  }else if(view instanceof ViewGroup){
+   ViewGroup group=(ViewGroup)view;
+   for(int i=0;i<group.getChildCount()&&budget[0]>0;i++)findHosts(group.getChildAt(i),depth+1,budget);
+  }
+ }
+ private static boolean matches(String name,CharSequence value){
+  return value!=null&&value.length()==name.length()&&name.contentEquals(value);
+ }
+ private static void inspectVirtual(AccessibilityNodeInfo node,int depth,int[] budget){
+  budget[0]--;
+  if(node==null)return;
+  try{
+   if(depth>48||node.isPassword()||node.isEditable())return;
+   if(node.isVisibleToUser())for(int i=0;i<CONTROLS.length;i++){
+    String name=CONTROLS[i];
+    if(!name.isEmpty()&&(matches(name,node.getText())||matches(name,node.getContentDescription()))){
+     android.graphics.Rect r=new android.graphics.Rect();
+     node.getBoundsInScreen(r);
+     if(!r.isEmpty())System.err.println("SHIRAZ_CONTROL index="+i+
+      " left="+r.left+" top="+r.top+" right="+r.right+" bottom="+r.bottom);
+    }
+   }
+   for(int i=0;i<node.getChildCount()&&budget[0]>0;i++)inspectVirtual(node.getChild(i),depth+1,budget);
+  }finally{node.recycle();}
  }
  private static int controlPasses;
  static void controls(View root){

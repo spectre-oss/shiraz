@@ -37,6 +37,11 @@ def main():
         "--timeout", type=int, default=30, help="per-runtime timeout in seconds (1..3600)"
     )
     parser.add_argument("--framework-res", type=Path, help="framework resource APK for UI tests")
+    parser.add_argument(
+        "--keep-framework",
+        action="store_true",
+        help="Retain the private framework copy for a follow-up test",
+    )
     args = parser.parse_args()
     if not 1 <= args.timeout <= 3600:
         parser.error("timeout must be between 1 and 3600 seconds")
@@ -173,6 +178,11 @@ def main():
             ):
                 raise SystemExit(f"{args.class_name} failed in {runtime}; inspect {work}")
             print(f"{args.marker} {runtime}", flush=True)
+        # A full check runs dozens of guests. Discard each successful guest's
+        # private copies under its lock, keeping the hashes and failure evidence.
+        if not args.keep_framework:
+            shutil.rmtree(framework_classes)
+            framework_jar.unlink()
         (work / "result.json").write_text(
             json.dumps(
                 {

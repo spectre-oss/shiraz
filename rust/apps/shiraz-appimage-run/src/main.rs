@@ -981,10 +981,59 @@ fn parse_timestamp(value: &str) -> Result<i64, String> {
     Ok(n)
 }
 
+// The launcher execs ART, so a TempDir destructor cannot clean up on exit.
+// Each active work directory holds its own lease. A custom --data-dir may
+// share this package's cache with another instance, even on the same APK.
+#[cfg(unix)]
+fn clean_finished_runs(runs: &Path) {
+    if !fs::symlink_metadata(runs).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(entries) = fs::read_dir(runs) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !entry.file_type().is_ok_and(|f| f.is_dir())
+            || !entry.file_name().to_str().is_some_and(|s| {
+                s.strip_prefix("run-").is_some_and(|suffix| {
+                    suffix.len() == 6 && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+                })
+            })
+        {
+            continue;
+        }
+        let Ok(lease) = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path.join(".shiraz-run-lease"))
+        else {
+            continue;
+        };
+        if !lease.metadata().is_ok_and(|m| m.is_file()) || lease.try_lock().is_err() {
+            continue;
+        }
+        // Remove only disposable launcher-created files. Leave any logs
+        // alone if a user points XDG_STATE_HOME and XDG_CACHE_HOME together.
+        for child in ["android-data", "home", "tmp", "cache"] {
+            let _ = fs::remove_dir_all(path.join(child));
+        }
+        let _ = fs::remove_file(path.join("application.properties"));
+        let _ = fs::remove_file(path.join(".shiraz-run-lease"));
+        let _ = fs::remove_dir(&path);
+    }
+}
+
 #[cfg(unix)]
 fn open_and_lock_session(data: &Path) -> Result<fs::File, String> {
+    inherit_lock(&data.join(".session.lock"))
+}
+
+#[cfg(unix)]
+fn inherit_lock(lock_path: &Path) -> Result<fs::File, String> {
     use std::os::unix::fs::OpenOptionsExt;
-    let lock_path = data.join(".session.lock");
     // Intentionally omit O_CLOEXEC so the flock lease stays held by the exec'd ART process.
     let file = OpenOptions::new()
         .read(true)
@@ -992,16 +1041,19 @@ fn open_and_lock_session(data: &Path) -> Result<fs::File, String> {
         .create(true)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
-        .open(&lock_path)
+        .open(lock_path)
         .map_err(|err| format!("open session lock: {err}"))?;
     use std::os::unix::io::AsRawFd;
     // Clear O_CLOEXEC explicitly because Rust's stdlib sets it by default.
     let fd = file.as_raw_fd();
     // SAFETY: `fd` is a valid open descriptor owned by `file`.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-    if flags >= 0 {
-        // SAFETY: Clears only FD_CLOEXEC so the exec'd child inherits the flock lease.
-        let _ = unsafe { libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) };
+    // SAFETY: Clears only FD_CLOEXEC so the exec'd child inherits the flock lease.
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) } < 0 {
+        return Err(format!(
+            "inherit session lock: {}",
+            std::io::Error::last_os_error()
+        ));
     }
     // SAFETY: `fd` is valid; non-blocking exclusive flock matches `app_run.cpp`.
     let rc = unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) };
@@ -1118,6 +1170,19 @@ fn apply_appimage_sandbox(
     Ok(())
 }
 
+// EGL display handles and fence state belong to the EGL dispatcher that
+// created them. Even a byte-identical copy under another name creates a
+// second dispatcher, preventing the SDL context from importing DMA-BUFs.
+fn egl_dispatcher(lib: &Path, in_flatpak: bool) -> Option<PathBuf> {
+    let dir = if in_flatpak {
+        Path::new("/usr/lib").join(arch::MULTIARCH)
+    } else {
+        lib.to_path_buf()
+    };
+    let egl = dir.join("libEGL.so.1");
+    (egl.is_absolute() && egl.is_file()).then_some(egl)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn configure_runtime_env(
     root: &Path,
@@ -1128,6 +1193,7 @@ fn configure_runtime_env(
     lib: &Path,
     art: &Path,
     work: &Path,
+    cache: &Path,
     boot: &str,
     effective_library_path: &str,
     facts: &LaunchFacts,
@@ -1137,6 +1203,13 @@ fn configure_runtime_env(
     // SAFETY: Process is single-threaded prior to exec.
     let set_env = |key: &str, val: &str| unsafe { std::env::set_var(key, val) };
     let unset_env = |key: &str| unsafe { std::env::remove_var(key) };
+    // A Flatpak has its own exported application ID. AppImages and extracted
+    // AppDirs use the same desktop entry as direct APK and daemon launches.
+    if !in_flatpak {
+        for (key, value) in shiraz_platform::window_environment(&facts.package) {
+            set_env(key, &value);
+        }
+    }
 
     if no_internet {
         set_env("SHIRAZ_SANDBOX_NETWORK", "0");
@@ -1195,13 +1268,10 @@ fn configure_runtime_env(
             set_env("LIBGL_ALWAYS_SOFTWARE", "1");
         }
     }
-    if in_flatpak && std::env::var_os("SHIRAZ_EGL_LIBRARY").is_none() {
-        let platform_egl = Path::new("/usr/lib")
-            .join(arch::MULTIARCH)
-            .join("libEGL.so.1");
-        if platform_egl.is_file() {
-            set_env("SHIRAZ_EGL_LIBRARY", &platform_egl.to_string_lossy());
-        }
+    if std::env::var_os("SHIRAZ_EGL_LIBRARY").is_none_or(|v| v.is_empty())
+        && let Some(egl) = egl_dispatcher(lib, in_flatpak)
+    {
+        set_env("SHIRAZ_EGL_LIBRARY", &egl.to_string_lossy());
     }
 
     set_env("SHIRAZ_APPDIR", &root.to_string_lossy());
@@ -1217,6 +1287,16 @@ fn configure_runtime_env(
     set_env("ANDROID_DATA", &work.join("android-data").to_string_lossy());
     set_env("BOOTCLASSPATH", boot);
     set_env("LD_LIBRARY_PATH", effective_library_path);
+    // Share only the graphics cache across launches of this package. In
+    // particular, keep HOME and Android runtime scratch files per process.
+    if !in_flatpak && std::env::var_os("MESA_SHADER_CACHE_DIR").is_none() {
+        let mesa = cache.join("graphics");
+        fs::create_dir_all(&mesa).map_err(|err| format!("create shader cache: {err}"))?;
+        if !fs::symlink_metadata(&mesa).is_ok_and(|m| m.is_dir()) {
+            return Err("Invalid graphics cache directory".to_owned());
+        }
+        set_env("MESA_SHADER_CACHE_DIR", &mesa.to_string_lossy());
+    }
     set_env("XDG_CACHE_HOME", &work.join("cache").to_string_lossy());
     set_env("XDG_DATA_DIRS", &format!("{}:/usr/share", share.display()));
     set_env("SHIRAZ_FONT_DIR", &share.join("fonts").to_string_lossy());
@@ -1524,10 +1604,25 @@ fn launch_app(root: &Path, payload_root: &Path, opts: &CliOptions) -> Result<(),
 
     let runs = cache.join("runs");
     fs::create_dir_all(&runs).map_err(|err| format!("Cannot create runs dir: {err}"))?;
+    if !fs::symlink_metadata(&runs).is_ok_and(|m| m.is_dir()) {
+        return Err("Invalid AppImage run directory".to_owned());
+    }
+    #[cfg(unix)]
+    clean_finished_runs(&runs);
     let work_temp = tempfile::Builder::new()
         .prefix("run-")
         .tempdir_in(&runs)
         .map_err(|err| format!("create run directory: {err}"))?;
+    #[cfg(unix)]
+    let _run_lease = {
+        // Publish the marker only after the lease is held. Two data
+        // directories for one package may start at the same time.
+        let pending = work_temp.path().join(".pending-lease");
+        let file = inherit_lock(&pending)?;
+        fs::rename(&pending, work_temp.path().join(".shiraz-run-lease"))
+            .map_err(|err| format!("publish run lease: {err}"))?;
+        file
+    };
     let work = work_temp.keep();
     // Open logs before confinement. No access to the state tree is required.
     let log_root = state.join("runs");
@@ -1575,6 +1670,7 @@ fn launch_app(root: &Path, payload_root: &Path, opts: &CliOptions) -> Result<(),
         &lib,
         &art,
         &work,
+        &cache,
         &boot,
         &effective_library_path,
         &facts,
@@ -1782,6 +1878,41 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appimage_uses_the_same_egl_dispatcher_as_sdl() {
+        let bundle = tempfile::tempdir().unwrap();
+        let lib = bundle.path();
+        fs::write(lib.join("libEGL_mesa_host.so.1"), b"alias").unwrap();
+        fs::write(lib.join("libEGL_shiraz.so.1"), b"bridge").unwrap();
+        assert_eq!(egl_dispatcher(lib, false), None);
+        let egl = lib.join("libEGL.so.1");
+        fs::write(&egl, b"dispatcher").unwrap();
+        assert_eq!(egl_dispatcher(lib, false), Some(egl));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_cleanup_preserves_active_sessions_unknown_files_and_link_targets() {
+        let parent = tempfile::tempdir().unwrap();
+        let runs = parent.path();
+        let work = runs.join("run-ABC123");
+        fs::create_dir(&work).unwrap();
+        let lease = inherit_lock(&work.join(".shiraz-run-lease")).unwrap();
+        let unrelated = runs.join("run-other1");
+        fs::create_dir(&unrelated).unwrap();
+        fs::write(unrelated.join("keep"), b"keep").unwrap();
+        std::os::unix::fs::symlink(&unrelated, work.join("tmp")).unwrap();
+        fs::write(work.join("application.properties"), b"runtime").unwrap();
+        fs::write(work.join("stdout.log"), b"log").unwrap();
+        clean_finished_runs(runs);
+        assert!(work.join("application.properties").is_file());
+        drop(lease);
+        clean_finished_runs(runs);
+        assert!(!work.join("application.properties").exists());
+        assert_eq!(fs::read(unrelated.join("keep")).unwrap(), b"keep");
+        assert!(work.join("stdout.log").is_file());
+    }
 
     #[test]
     fn parse_args_handles_help_before_everything() {

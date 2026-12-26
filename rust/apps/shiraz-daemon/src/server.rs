@@ -985,10 +985,9 @@ impl ShirazDaemon {
             );
         }
         launch_env.insert("SHIRAZ_FORM_FACTOR".to_owned(), form_factor);
-        let wm_class = format!("{package}.Shiraz");
-        launch_env.insert("SHIRAZ_PACKAGE".to_owned(), package.clone());
-        launch_env.insert("SHIRAZ_DESKTOP_ENTRY".to_owned(), wm_class.clone());
-        launch_env.insert("SDL_VIDEO_WAYLAND_WMCLASS".to_owned(), wm_class);
+        for (key, value) in shiraz_platform::window_environment(&package) {
+            launch_env.insert(key.to_owned(), value);
+        }
         if !wayland_display.is_empty() {
             launch_env.insert("WAYLAND_DISPLAY".to_owned(), wayland_display);
             if !self.env.contains_key("SDL_VIDEODRIVER")

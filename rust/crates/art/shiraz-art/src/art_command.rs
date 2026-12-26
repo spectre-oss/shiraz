@@ -642,6 +642,13 @@ impl Default for LaunchCommandSpec {
     }
 }
 
+fn window_defaults(env: &mut BTreeMap<String, String>, package: &str, width: u32, height: u32) {
+    for (key, value) in shiraz_platform::window_environment(package) {
+        env.insert(key.to_owned(), value);
+    }
+    map_buffer_defaults(env, package, width, height);
+}
+
 // Mesa Iris can spend hundreds of milliseconds reclaiming cached buffer
 // objects during large OsmAnd map redraws. Small views benefit from reuse.
 fn map_buffer_defaults(env: &mut BTreeMap<String, String>, package: &str, width: u32, height: u32) {
@@ -926,7 +933,7 @@ pub(crate) fn launch_command_with_boot(
     }
 
     if spec.system == HostOs::Linux && !service {
-        map_buffer_defaults(&mut env, &spec.package, spec.width, spec.height);
+        window_defaults(&mut env, &spec.package, spec.width, spec.height);
     }
     let machine = spec.machine.clone().unwrap_or_else(current_machine);
     env.extend(native_build_environment_for_sdk(
@@ -1581,7 +1588,7 @@ pub fn prepare_direct_activity_ref(
         // `WarmPoolRunner` without assembling an unused cold `dalvikvm` command line.
         let mut env = env_in;
         if system == HostOs::Linux {
-            map_buffer_defaults(&mut env, &package, opts.width, opts.height);
+            window_defaults(&mut env, &package, opts.width, opts.height);
         }
         env.insert(
             "ANDROID_ROOT".to_owned(),

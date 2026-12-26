@@ -2,6 +2,55 @@
 import android.view.*;
 import android.view.accessibility.*;
 public final class AccessibilitySmoke {
+ private static void virtualHierarchy(android.content.Context context){
+  final int[] clicked={-1};
+  View host=new View(context){
+   public AccessibilityNodeProvider getAccessibilityNodeProvider(){
+    View host=this;
+    return new AccessibilityNodeProvider(){
+     public AccessibilityNodeInfo createAccessibilityNodeInfo(int id){
+      if(id!=HOST_VIEW_ID&&id!=3&&id!=4)return null;
+      AccessibilityNodeInfo n=AccessibilityNodeInfo.obtain(host,id);
+      if(id==HOST_VIEW_ID){
+       n.addChild(host,3);n.addChild(host,4);n.addChild(host,3);
+      }else{
+       n.setParent(host);n.setText("item "+id);n.setFocused(id==4);
+       n.setViewIdResourceName("item"+id);
+       if(id==3)n.addChild(host,HOST_VIEW_ID);
+      }
+      return n;
+     }
+     public boolean performAction(int id,int action,android.os.Bundle args){
+      if(action!=AccessibilityNodeInfo.ACTION_CLICK)return false;
+      clicked[0]=id;return true;
+     }
+    };
+   }
+  };
+  AccessibilityNodeInfo root=host.createAccessibilityNodeInfo();
+  if(root.getChildCount()!=2)throw new AssertionError("Virtual child identity");
+  AccessibilityNodeInfo a=root.getChild(0),b=root.getChild(1),copy=AccessibilityNodeInfo.obtain(b);
+  if(a.equals(b)||!b.equals(copy)||copy.hashCode()!=b.hashCode()||!copy.refresh())
+   throw new AssertionError("Virtual copy/refresh");
+  b.recycle();
+  if(!copy.performAction(AccessibilityNodeInfo.ACTION_CLICK)||clicked[0]!=4)
+   throw new AssertionError("Click routed to wrong virtual child");
+  a.setTraversalAfter(host,4);a.setLabelFor(host,4);
+  AccessibilityNodeInfo after=a.getTraversalAfter(),label=a.getLabelFor(),parent=a.getParent();
+  if(!copy.equals(after)||!copy.equals(label)||!root.equals(parent))
+   throw new AssertionError("Virtual relationships");
+  AccessibilityNodeInfo focus=root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+  java.util.List<AccessibilityNodeInfo> items=root.findAccessibilityNodeInfosByText("ITEM");
+  java.util.List<AccessibilityNodeInfo> ids=root.findAccessibilityNodeInfosByViewId("item4");
+  if(!copy.equals(focus)||items.size()!=2||ids.size()!=1||!copy.equals(ids.get(0)))
+   throw new AssertionError("Virtual lookup through cyclic provider");
+  root.addChild(host,99);
+  if(root.getChild(2)!=null||!root.removeChild(host,3)||root.removeChild(host,3))
+   throw new AssertionError("Missing or removed virtual child");
+  for(AccessibilityNodeInfo item:items)item.recycle();
+  for(AccessibilityNodeInfo item:ids)item.recycle();
+  root.recycle();a.recycle();copy.recycle();after.recycle();label.recycle();parent.recycle();focus.recycle();
+ }
  public static void main(String[] args){
   android.os.Looper.prepareMainLooper();
   android.content.Context context=new android.content.ContextWrapper(null){public String getPackageName(){return "org.shiraz.fixture";}public android.content.res.Resources getResources(){return android.content.res.Resources.getSystem();}};
@@ -12,6 +61,7 @@ public final class AccessibilitySmoke {
   AccessibilityNodeInfo snapshot=AccessibilityNodeInfo.obtain(modern);modern.removeAction(actions[0]);if(snapshot.getActionList().size()!=6||modern.getActionList().size()!=5||snapshot.getActions()!=0||snapshot.performAction(actions[2].getId()))throw new AssertionError("Modern action snapshots and unsupported dispatch");modern.recycle();snapshot.recycle();
   AccessibilityEvent event=AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);event.setContentChangeTypes(3);event.getText().add("source");AccessibilityRecord record=AccessibilityRecord.obtain();if(record.getScrollX()!=-1||record.getScrollY()!=-1||record.getItemCount()!=-1)throw new AssertionError("Undefined record fields");record.setItemCount(7);event.appendRecord(record);AccessibilityEvent copy=AccessibilityEvent.obtain(event);event.recycle();if(copy.getRecord(0).getItemCount()!=7||copy.getContentChangeTypes()!=3||!copy.getText().contains("source"))throw new AssertionError("Event copy");copy.recycle();
   AccessibilityNodeProvider provider=new AccessibilityNodeProvider();if(provider.createAccessibilityNodeInfo(-1)!=null||provider.performAction(-1,16,null))throw new AssertionError("Empty provider fabricated nodes/actions");
+  virtualHierarchy(context);
   View virtualHost=new View(context){
    public AccessibilityNodeProvider getAccessibilityNodeProvider(){return new AccessibilityNodeProvider(){
     public AccessibilityNodeInfo createAccessibilityNodeInfo(int id){

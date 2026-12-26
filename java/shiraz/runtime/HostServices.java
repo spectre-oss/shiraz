@@ -181,7 +181,11 @@ public final class HostServices implements AutoCloseable {
   }
   record.bound.add(connection);if(executor!=null)record.executors.put(connection,executor);else record.executors.remove(connection);
   if(record.bindIntent==null)record.bindIntent=snapshot;
-  try{enqueue(new Command(record,snapshot.shirazBroadcastBytes()){void execute(){connect(record,snapshot,connection);}});}catch(RuntimeException error){record.bound.remove(connection);record.executors.remove(connection);Binding removed=record.bindingClients.remove(connection);if(removed!=null&&--removed.references==0&&!removed.ready)record.bindings.remove(removed);if(fresh){if(instanceName==null&&active.get(name)==record)active.remove(name);records.remove(record);}throw error;}
+  try{enqueue(new Command(record,snapshot.shirazBroadcastBytes()){
+   boolean coldBinding(){return !record.external && record.process==null && record.service==null
+       && !record.started && !record.destroyed && record.bound.contains(connection);}
+   void execute(){connect(record,snapshot,connection);}
+  });}catch(RuntimeException error){record.bound.remove(connection);record.executors.remove(connection);Binding removed=record.bindingClients.remove(connection);if(removed!=null&&--removed.references==0&&!removed.ready)record.bindings.remove(removed);if(fresh){if(instanceName==null&&active.get(name)==record)active.remove(name);records.remove(record);}throw error;}
   return true;
  }
  private void create(Record record) throws ReflectiveOperationException {
@@ -303,7 +307,38 @@ public final class HostServices implements AutoCloseable {
  private void live(){if(closed)throw new IllegalStateException("Service session closed");}
  private static boolean bool(String value,boolean fallback){if(value==null)return fallback;if(value.equals("true")||value.equals("1"))return true;if(value.equals("false")||value.equals("0"))return false;throw new UnsupportedOperationException("Resource-based service flags are not implemented");}
  private ComponentName resolve(Intent intent){if(intent==null)throw new NullPointerException("intent");ComponentName name=intent.getComponent();if(name==null)throw new UnsupportedOperationException("Implicit service resolution is not implemented");if(!name.getPackageName().equals(pkg)||intent.getPackage()!=null&&!intent.getPackage().equals(pkg))throw new UnsupportedOperationException("External service processes are not implemented");Integer index=declarations.get(name.getClassName());if(index==null)return null;String prefix="service."+index+".";if(!flag(prefix+"enabled",true))return null;boolean isolated=flag(prefix+"isolated",false);String process=resolveServiceProcessName(pkg,name.getClassName(),metadata.getProperty(prefix+"process",pkg),isolated);String current=Application.getProcessName();if(current==null)current=pkg;if(!process.equals(current))throw new UnsupportedOperationException("Separate service processes are not implemented");return name;}
- private abstract class Command implements Runnable {final Record record;final int bytes;Command(Record record,int bytes){this.record=record;this.bytes=bytes;}public final void run(){try{synchronized(HostServices.this){if(closed||!pending.contains(this))return;}execute();}finally{synchronized(HostServices.this){if(pending.remove(this))queuedBytes-=bytes;}}}abstract void execute();}
+ private long transitionDeadline;
+ // Creating a bound-only local service can synchronously initialize a media
+ // engine on the app's main thread. A queued connection is asynchronous, so
+ // it can yield once to a short activity transition. Never defer starts,
+ // remote work, existing services or foreground-service deadlines.
+ synchronized void deferColdBindingsUntil(long uptime){
+  transitionDeadline=uptime;
+ }
+ private abstract class Command implements Runnable {
+  final Record record;
+  final int bytes;
+  private boolean yielded;
+  Command(Record record,int bytes){this.record=record;this.bytes=bytes;}
+  boolean coldBinding(){return false;}
+  public final void run(){
+   boolean reposted=false;
+   try{
+    synchronized(HostServices.this){
+     if(closed||!pending.contains(this))return;
+     if(!yielded && transitionDeadline>SystemClock.uptimeMillis() && coldBinding()){
+      yielded=true;
+      reposted=main.postAtTime(this,HostServices.this,transitionDeadline);
+      if(reposted)return;
+     }
+    }
+    execute();
+   }finally{
+    if(!reposted)synchronized(HostServices.this){if(pending.remove(this))queuedBytes-=bytes;}
+   }
+  }
+  abstract void execute();
+ }
  private void enqueue(Command command){enqueue(command,0);}
  private void enqueue(Command command,long delay){if(pending.size()>=1024||queuedBytes+command.bytes>16*1024*1024L)throw new IllegalStateException("Service command queue limit");pending.add(command);queuedBytes+=command.bytes;try{if(!main.postAtTime(command,this,SystemClock.uptimeMillis()+delay))throw new IllegalStateException("Service main queue stopped");}catch(RuntimeException error){pending.remove(command);queuedBytes-=command.bytes;throw error;}}
  private NotificationManager notifications(){return (NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE);}

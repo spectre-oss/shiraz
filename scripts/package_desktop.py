@@ -14,7 +14,7 @@ def desktop_value(value):
     )
 
 
-def package_desktop(apk, appdir, title):
+def package_desktop(apk, appdir, title, package=None):
     classes = ROOT / 'build/desktop-icon-classes'
     classes.mkdir(exist_ok=True)
     core = (
@@ -65,6 +65,7 @@ def package_desktop(apk, appdir, title):
     (appdir / 'shiraz.desktop').write_text(
         '[Desktop Entry]\nType=Application\nVersion=1.5\nName='
         + desktop_value(title)
-        + ' (Shiraz)\nExec=AppRun\nIcon=shiraz-icon\nCategories=Utility;\nTerminal=false\n',
+        + ' (Shiraz)\nExec=AppRun\nIcon=shiraz-icon\nCategories=Utility;\nTerminal=false\n'
+        + (f'StartupWMClass={desktop_value(package)}.Shiraz\n' if package else ''),
         encoding='utf-8',
     )

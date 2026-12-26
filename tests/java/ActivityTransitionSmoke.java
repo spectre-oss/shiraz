@@ -18,10 +18,15 @@ public final class ActivityTransitionSmoke {
    check(!motion.composeCached(frame,3500)&&frame.getPixel(50,50)==Color.BLUE,"Cached final surface restored without redraw");
    frame.eraseColor(Color.RED);motion.start(frame,context,null,false,false,3600);
    check(!motion.hasCachedContent(),"A launch timestamp cannot make an old cached surface current");
+   check(motion.firstFrameDeadline()==0,"No service deferral before layout");
    motion.drawingSurface(frame).eraseColor(Color.GREEN);
    check(motion.composeCached(frame,3670)&&(frame.getPixel(50,50)&0xff00)!=0,"First visible frame begins moving");
+   long deadline=motion.firstFrameDeadline();
+   check(deadline>3770 && deadline<=3850,"Cold binding delay follows the visible transition");
    check(motion.composeCached(frame,3770),"Launch cost cannot consume the transition");
+   check(motion.firstFrameDeadline()==deadline,"Binding deadline must not slide with each tick");
    check(!motion.composeCached(frame,3835)&&frame.getPixel(50,50)==Color.GREEN,"Completes on the visible timeline");
+   check(motion.firstFrameDeadline()==0,"Service work can proceed after navigation");
    motion.start(frame,context,null,false,false,3800);motion.drawingSurface(frame).eraseColor(Color.BLUE);
    check(motion.composeCached(frame,3999)&&frame.getPixel(50,50)!=Color.BLUE,"Slow layout cannot skip the whole transition");
    check(motion.composeCached(frame,4040),"Slow layout still gives multiple visible frames");

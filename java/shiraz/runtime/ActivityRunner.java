@@ -706,6 +706,8 @@ public final class ActivityRunner {
                                 if(profileMotion&&(action==android.view.MotionEvent.ACTION_DOWN||action==android.view.MotionEvent.ACTION_UP))
                                     System.err.println("SHIRAZ_MOTION event="+(action==android.view.MotionEvent.ACTION_DOWN?"down":"up")+" t_us="+System.nanoTime()/1000);
                                 if(action==android.view.MotionEvent.ACTION_DOWN)drainGestureCallbacks();
+                                if(profileMotion&&action==android.view.MotionEvent.ACTION_UP)
+                                    ViewDiagnostics.settledControls(activity.shirazContentView(),name);
                                 if (activity.isFinishing()) return;
                                 if(action==android.view.MotionEvent.ACTION_HOVER_MOVE){
                                     View root=activity.shirazContentView();
@@ -767,7 +769,15 @@ public final class ActivityRunner {
                                     frameStarted=frameStart;
                                     AnimationProfile.beginFrame();
                                 }
-                                android.os.Looper.myLooper().shirazDispatchDue(256);keepFrame=true;
+                                // Give a visible transition room to draw. Input still runs on
+                                // every tick and ordinary app callbacks stay in queue order.
+                                long until = singleWindow && hostVisible && !applicationPointer
+                                        ? navigation.firstFrameDeadline() : 0;
+                                context.services.deferColdBindingsUntil(until);
+                                boolean moving = until > android.os.SystemClock.uptimeMillis();
+                                android.os.Looper.myLooper().shirazDispatchDue(
+                                        256, moving ? 2_500_000L : 16_000_000L);
+                                keepFrame=true;
                                 NativeSurface.pollNativeLooper();
                                 ActivityLaunchResolver.Request launch=context.launches.poll();
                                 if(launch!=null||activity.isFinishing()){
@@ -873,7 +883,10 @@ public final class ActivityRunner {
                                     view.layout(0,0,width,height); rendered=view;
                                     view.getViewTreeObserver().dispatchOnGlobalLayout();
                                     }finally{ViewDiagnostics.layoutPass(false);}
-                                    if(profileMotion)ViewDiagnostics.controls(view);
+                                    if(profileMotion){
+                                        ViewDiagnostics.controls(view);
+                                        if(changed)ViewDiagnostics.settledControls(view,name);
+                                    }
                                     if(dumpAfterLayout){dumpAfterLayout=false;ViewDiagnostics.dump(view,System.err);DialogOverlay.dumpVisible(System.err);}
                                 }
                                 // A newly laid-out window needs an initial keyboard target.

@@ -36,7 +36,13 @@ const EGL_CONTEXT_CLIENT_VERSION: i32 = 0x3098;
 const EGL_WIDTH: i32 = 0x3057;
 const EGL_HEIGHT: i32 = 0x3056;
 
+// These tests share EGL_DEFAULT_DISPLAY. eglTerminate in one thread
+// invalidates the display used by other threads, even during context setup.
+// Hold the lock through Drop so all five tests get a complete EGL lifecycle.
+static DISPLAY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct HeadlessEgl {
+    _display_lock: std::sync::MutexGuard<'static, ()>,
     _lib: *mut c_void,
     display: EglDisplay,
     surface: EglSurface,
@@ -50,6 +56,9 @@ struct HeadlessEgl {
 
 impl HeadlessEgl {
     fn new() -> Option<Self> {
+        let display_lock = DISPLAY_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         unsafe {
             let mut lib = std::ptr::null_mut();
             for name in ["libEGL.so.1", "libEGL.so"] {
@@ -191,6 +200,7 @@ impl HeadlessEgl {
                 return None;
             }
             Some(Self {
+                _display_lock: display_lock,
                 _lib: lib,
                 display,
                 surface,

@@ -98,19 +98,50 @@ public class AccessibilityNodeInfo implements Parcelable {
     public static final int FLAG_PREFETCH_UNINTERRUPTIBLE = 0x00000020;
     public static final int MAX_NUMBER_OF_PREFETCHED_NODES = 50;
 
-    private View source;
-    private View parent;
-    private View traversalBefore;
-    private View traversalAfter;
-    private View labelFor;
-    private View labeledBy;
+    // Compose and other virtual hierarchies expose many nodes on a single
+    // host. Store the identity, not provider-owned (recyclable) snapshots.
+    private static final int HOST = AccessibilityNodeProvider.HOST_VIEW_ID;
+
+    private static final class NodeRef {
+        final View host;
+        final int id;
+
+        NodeRef(View host, int id) {
+            this.host = host;
+            this.id = id;
+        }
+
+        AccessibilityNodeInfo resolve() {
+            if (id == HOST) {
+                return host.createAccessibilityNodeInfo();
+            }
+            AccessibilityNodeProvider provider = host.getAccessibilityNodeProvider();
+            return provider == null ? null : provider.createAccessibilityNodeInfo(id);
+        }
+
+        @Override public boolean equals(Object other) {
+            return other instanceof NodeRef && host == ((NodeRef) other).host
+                    && id == ((NodeRef) other).id;
+        }
+
+        @Override public int hashCode() {
+            return 31 * System.identityHashCode(host) + id;
+        }
+    }
+
+    private NodeRef source;
+    private NodeRef parent;
+    private NodeRef traversalBefore;
+    private NodeRef traversalAfter;
+    private NodeRef labelFor;
+    private NodeRef labeledBy;
     private boolean recycled;
     private int windowId = -1;
     private AccessibilityWindowInfo windowInfo;
     private final Rect parentBounds = new Rect();
     private final Rect screenBounds = new Rect();
     private final Rect windowBounds = new Rect();
-    private final ArrayList<View> children = new ArrayList<View>();
+    private final ArrayList<NodeRef> children = new ArrayList<NodeRef>();
     private final ArrayList<AccessibilityAction> actions = new ArrayList<AccessibilityAction>();
     private ArrayList<String> availableExtraData = new ArrayList<String>();
     private Bundle extras = new Bundle();
@@ -198,8 +229,7 @@ public class AccessibilityNodeInfo implements Parcelable {
     }
 
     public static AccessibilityNodeInfo obtain(View view, int id) {
-        virtual(id);
-        return obtain(view);
+        return new AccessibilityNodeInfo(view, id);
     }
 
     public static AccessibilityNodeInfo obtain(AccessibilityNodeInfo other) {
@@ -282,13 +312,6 @@ public class AccessibilityNodeInfo implements Parcelable {
         touchDelegateInfo = other.touchDelegateInfo;
     }
 
-    private static void virtual(int id) {
-        if (id != -1) {
-            throw new UnsupportedOperationException(
-                    "Virtual accessibility nodes are not implemented");
-        }
-    }
-
     private void live() {
         if (recycled) {
             throw new IllegalStateException("Accessibility node recycled");
@@ -317,34 +340,22 @@ public class AccessibilityNodeInfo implements Parcelable {
     }
 
     public void setSource(View view) {
-        live();
-        source = view;
+        setSource(view, HOST);
     }
 
     public void setSource(View view, int id) {
-        virtual(id);
-        setSource(view);
+        live();
+        source = view == null ? null : new NodeRef(view, id);
     }
 
     public AccessibilityNodeInfo findFocus(int focus) {
         live();
-        if (focus == FOCUS_INPUT && focused) {
-            return obtain(this);
+        if (focus != FOCUS_INPUT && focus != FOCUS_ACCESSIBILITY) {
+            return null;
         }
-        if (focus == FOCUS_ACCESSIBILITY && accessibilityFocused) {
-            return obtain(this);
-        }
-        for (int i = 0; i < children.size(); i++) {
-            AccessibilityNodeInfo child = children.get(i).createAccessibilityNodeInfo();
-            if (child != null) {
-                AccessibilityNodeInfo found = child.findFocus(focus);
-                child.recycle();
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
+        Search search = new Search();
+        search.visit(this, 0, focus, null, null);
+        return search.found.isEmpty() ? null : search.found.get(0);
     }
 
     public AccessibilityNodeInfo focusSearch(int direction) {
@@ -362,7 +373,7 @@ public class AccessibilityNodeInfo implements Parcelable {
         if (source == null) {
             return false;
         }
-        AccessibilityNodeInfo refreshed = source.createAccessibilityNodeInfo();
+        AccessibilityNodeInfo refreshed = source.resolve();
         if (refreshed == null) {
             return false;
         }
@@ -378,28 +389,27 @@ public class AccessibilityNodeInfo implements Parcelable {
         }
         boolean ok = refresh();
         if (ok && extraDataKey != null) {
-            AccessibilityNodeProvider provider = source.getAccessibilityNodeProvider();
+            AccessibilityNodeProvider provider = source.host.getAccessibilityNodeProvider();
             if (provider != null) {
                 provider.addExtraDataToAccessibilityNodeInfo(
-                        AccessibilityNodeProvider.HOST_VIEW_ID, this, extraDataKey, args);
+                        source.id, this, extraDataKey, args);
             }
         }
         return ok;
     }
 
     public void setParent(View view) {
-        live();
-        parent = view;
+        setParent(view, HOST);
     }
 
     public void setParent(View view, int id) {
-        virtual(id);
-        setParent(view);
+        live();
+        parent = view == null ? null : new NodeRef(view, id);
     }
 
     public AccessibilityNodeInfo getParent() {
         live();
-        return parent == null ? null : parent.createAccessibilityNodeInfo();
+        return parent == null ? null : parent.resolve();
     }
 
     public AccessibilityNodeInfo getParent(int prefetchingStrategy) {
@@ -407,31 +417,27 @@ public class AccessibilityNodeInfo implements Parcelable {
     }
 
     public void addChild(View view) {
-        live();
-        if (view == null) {
-            throw new NullPointerException("child");
-        }
-        if (!children.contains(view)) {
-            if (children.size() >= 4096) {
-                throw new IllegalStateException("Accessibility child limit");
-            }
-            children.add(view);
-        }
+        addChild(view, HOST);
     }
 
     public void addChild(View view, int id) {
-        virtual(id);
-        addChild(view);
+        live();
+        NodeRef child = new NodeRef(Objects.requireNonNull(view, "child"), id);
+        if (!children.contains(child)) {
+            if (children.size() >= 4096) {
+                throw new IllegalStateException("Accessibility child limit");
+            }
+            children.add(child);
+        }
     }
 
     public boolean removeChild(View view) {
-        live();
-        return children.remove(view);
+        return removeChild(view, HOST);
     }
 
     public boolean removeChild(View view, int id) {
-        virtual(id);
-        return removeChild(view);
+        live();
+        return children.remove(new NodeRef(view, id));
     }
 
     public int getChildCount() {
@@ -441,7 +447,7 @@ public class AccessibilityNodeInfo implements Parcelable {
 
     public AccessibilityNodeInfo getChild(int index) {
         live();
-        return children.get(index).createAccessibilityNodeInfo();
+        return children.get(index).resolve();
     }
 
     public AccessibilityNodeInfo getChild(int index, int prefetchingStrategy) {
@@ -540,32 +546,30 @@ public class AccessibilityNodeInfo implements Parcelable {
 
     public AccessibilityNodeInfo getTraversalBefore() {
         live();
-        return traversalBefore == null ? null : traversalBefore.createAccessibilityNodeInfo();
+        return traversalBefore == null ? null : traversalBefore.resolve();
     }
 
     public void setTraversalBefore(View view) {
-        live();
-        traversalBefore = view;
+        setTraversalBefore(view, HOST);
     }
 
-    public void setTraversalBefore(View root, int virtualDescendantId) {
-        virtual(virtualDescendantId);
-        setTraversalBefore(root);
+    public void setTraversalBefore(View view, int id) {
+        live();
+        traversalBefore = view == null ? null : new NodeRef(view, id);
     }
 
     public AccessibilityNodeInfo getTraversalAfter() {
         live();
-        return traversalAfter == null ? null : traversalAfter.createAccessibilityNodeInfo();
+        return traversalAfter == null ? null : traversalAfter.resolve();
     }
 
     public void setTraversalAfter(View view) {
-        live();
-        traversalAfter = view;
+        setTraversalAfter(view, HOST);
     }
 
-    public void setTraversalAfter(View root, int virtualDescendantId) {
-        virtual(virtualDescendantId);
-        setTraversalAfter(root);
+    public void setTraversalAfter(View view, int id) {
+        live();
+        traversalAfter = view == null ? null : new NodeRef(view, id);
     }
 
     public List<String> getAvailableExtraData() {
@@ -597,7 +601,14 @@ public class AccessibilityNodeInfo implements Parcelable {
 
     public boolean performAction(int action, Bundle arguments) {
         live();
-        return source != null && source.performAccessibilityAction(action, arguments);
+        if (source == null) {
+            return false;
+        }
+        if (source.id == HOST) {
+            return source.host.performAccessibilityAction(action, arguments);
+        }
+        AccessibilityNodeProvider provider = source.host.getAccessibilityNodeProvider();
+        return provider != null && provider.performAction(source.id, action, arguments);
     }
 
     public List<AccessibilityNodeInfo> findAccessibilityNodeInfosByText(String searched) {
@@ -605,29 +616,9 @@ public class AccessibilityNodeInfo implements Parcelable {
         if (searched == null || searched.isEmpty()) {
             return Collections.emptyList();
         }
-        String needle = searched.toLowerCase(java.util.Locale.ROOT);
-        ArrayList<AccessibilityNodeInfo> result = new ArrayList<AccessibilityNodeInfo>();
-        collectMatchingText(this, needle, result);
-        return result;
-    }
-
-    private static void collectMatchingText(
-            AccessibilityNodeInfo node, String needle, List<AccessibilityNodeInfo> out) {
-        CharSequence t = node.getText();
-        CharSequence cd = node.getContentDescription();
-        boolean match = (t != null && t.toString().toLowerCase(java.util.Locale.ROOT).contains(needle))
-                || (cd != null && cd.toString().toLowerCase(java.util.Locale.ROOT).contains(needle));
-        if (match) {
-            out.add(obtain(node));
-        }
-        int count = node.getChildCount();
-        for (int i = 0; i < count; i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) {
-                collectMatchingText(child, needle, out);
-                child.recycle();
-            }
-        }
+        Search search = new Search();
+        search.visit(this, 0, 0, searched.toLowerCase(java.util.Locale.ROOT), null);
+        return search.found;
     }
 
     public List<AccessibilityNodeInfo> findAccessibilityNodeInfosByViewId(String viewId) {
@@ -635,23 +626,51 @@ public class AccessibilityNodeInfo implements Parcelable {
         if (viewId == null || viewId.isEmpty()) {
             return Collections.emptyList();
         }
-        ArrayList<AccessibilityNodeInfo> result = new ArrayList<AccessibilityNodeInfo>();
-        collectMatchingViewId(this, viewId, result);
-        return result;
+        Search search = new Search();
+        search.visit(this, 0, 0, null, viewId);
+        return search.found;
     }
 
-    private static void collectMatchingViewId(
-            AccessibilityNodeInfo node, String targetId, List<AccessibilityNodeInfo> out) {
-        if (targetId.equals(node.getViewIdResourceName())) {
-            out.add(obtain(node));
-        }
-        int count = node.getChildCount();
-        for (int i = 0; i < count; i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) {
-                collectMatchingViewId(child, targetId, out);
-                child.recycle();
+    // Providers can disappear between reads or refer back to an ancestor.
+    private static final class Search {
+        final java.util.HashSet<NodeRef> seen = new java.util.HashSet<NodeRef>();
+        final ArrayList<AccessibilityNodeInfo> found = new ArrayList<AccessibilityNodeInfo>();
+        int remaining = 16384;
+
+        void visit(AccessibilityNodeInfo node, int depth, int focus, String text, String viewId) {
+            if (node.source != null) {
+                seen.add(node.source);
             }
+            if ((focus == FOCUS_INPUT && node.focused)
+                    || (focus == FOCUS_ACCESSIBILITY && node.accessibilityFocused)
+                    || (viewId != null && viewId.equals(node.viewIdResourceName))
+                    || (text != null && (matches(node.text, text)
+                            || matches(node.contentDescription, text)))) {
+                found.add(obtain(node));
+            }
+            if (depth >= 128) {
+                return;
+            }
+            for (NodeRef ref : node.children) {
+                if (--remaining < 0 || (focus != 0 && !found.isEmpty())) {
+                    return;
+                }
+                if (!seen.add(ref)) {
+                    continue;
+                }
+                AccessibilityNodeInfo child = ref.resolve();
+                if (child != null) {
+                    try {
+                        visit(child, depth + 1, focus, text, viewId);
+                    } finally {
+                        child.recycle();
+                    }
+                }
+            }
+        }
+
+        private boolean matches(CharSequence value, String text) {
+            return value != null && value.toString().toLowerCase(java.util.Locale.ROOT).contains(text);
         }
     }
 
@@ -760,34 +779,32 @@ public class AccessibilityNodeInfo implements Parcelable {
         containerTitle = value == null ? null : value.toString();
     }
 
-    public void setLabelFor(View labeled) {
-        live();
-        labelFor = labeled;
+    public void setLabelFor(View view) {
+        setLabelFor(view, HOST);
     }
 
-    public void setLabelFor(View root, int virtualDescendantId) {
-        virtual(virtualDescendantId);
-        setLabelFor(root);
+    public void setLabelFor(View view, int id) {
+        live();
+        labelFor = view == null ? null : new NodeRef(view, id);
     }
 
     public AccessibilityNodeInfo getLabelFor() {
         live();
-        return labelFor == null ? null : labelFor.createAccessibilityNodeInfo();
+        return labelFor == null ? null : labelFor.resolve();
     }
 
-    public void setLabeledBy(View label) {
+    public void setLabeledBy(View view) {
+        setLabeledBy(view, HOST);
+    }
+
+    public void setLabeledBy(View view, int id) {
         live();
-        labeledBy = label;
-    }
-
-    public void setLabeledBy(View root, int virtualDescendantId) {
-        virtual(virtualDescendantId);
-        setLabeledBy(root);
+        labeledBy = view == null ? null : new NodeRef(view, id);
     }
 
     public AccessibilityNodeInfo getLabeledBy() {
         live();
-        return labeledBy == null ? null : labeledBy.createAccessibilityNodeInfo();
+        return labeledBy == null ? null : labeledBy.resolve();
     }
 
     public int getLiveRegion() {
@@ -1429,7 +1446,7 @@ public class AccessibilityNodeInfo implements Parcelable {
             return false;
         }
         AccessibilityNodeInfo other = (AccessibilityNodeInfo) object;
-        return source == other.source
+        return Objects.equals(source, other.source)
                 && windowId == other.windowId
                 && Objects.equals(uniqueId, other.uniqueId)
                 && Objects.equals(viewIdResourceName, other.viewIdResourceName);
@@ -1438,7 +1455,7 @@ public class AccessibilityNodeInfo implements Parcelable {
     @Override
     public int hashCode() {
         int result = 1;
-        result = 31 * result + (source == null ? 0 : System.identityHashCode(source));
+        result = 31 * result + Objects.hashCode(source);
         result = 31 * result + windowId;
         result = 31 * result + (uniqueId == null ? 0 : uniqueId.hashCode());
         return result;

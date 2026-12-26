@@ -137,7 +137,7 @@ struct Consumer {
     std::vector<Sampled> sampledThisFrame;
     std::set<ANativeWindow*> windows; // +1 own references
     std::set<std::pair<ANativeWindow*, std::string>> logged;
-    bool loggedRestore = false;
+    bool loggedRestore = false, loggedImport = false;
 };
 
 thread_local Consumer consumer;
@@ -562,6 +562,15 @@ extern "C" JNIEXPORT jboolean JNICALL Java_shiraz_runtime_NativeGpu_window(JNIEn
             entry.image =
                 a.createImage(c.display, nullptr, zc::kEglLinuxDmaBufExt, nullptr, dmaAttribs);
             close(dmaFd);
+            if (!c.loggedImport) {
+                c.loggedImport = true;
+                const char* trace = std::getenv("SHIRAZ_TRACE_ZERO_COPY");
+                if (trace && std::strcmp(trace, "1") == 0)
+                    std::fprintf(stderr,
+                                 "SHIRAZ_EGL_ZERO_COPY import=%d width=%d height=%d "
+                                 "fourcc=%x pitch=%u\n",
+                                 !!entry.image, slot.width, slot.height, fourcc, pitch);
+            }
             if (!entry.image) {
                 if (fenceFd >= 0)
                     close(fenceFd);

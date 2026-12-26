@@ -22,6 +22,12 @@ public final class ActivityTransition implements AutoCloseable {
   return length>0?(int)Math.min(1000,elapsed*1000.0/length):1000;
  }
  public boolean hasCachedContent(){return active&&started>=0;}
+ /** Deadline for noncritical first service bindings, bounded even for long custom animations. */
+ public long firstFrameDeadline(){
+  if(!hasCachedContent())return 0;
+  long duration=Math.max(enter==null?0:enter.computeDurationHint(),exit==null?0:exit.computeDurationHint());
+  return started+Math.min(180L,Math.max(0L,(long)(duration*(double)scale)));
+ }
  public void start(Bitmap frame,Context context,int[] custom,boolean back,boolean disabled){
   start(frame,context,custom,back,disabled,-1);
  }

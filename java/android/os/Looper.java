@@ -64,10 +64,14 @@ public final class Looper {
     }
     /** Host SDL loop budget: pending callbacks cannot monopolize an entire frame. */
     public void shirazDispatchDue(int limit) {
+        shirazDispatchDue(limit, 16_000_000L);
+    }
+    public void shirazDispatchDue(int limit, long budgetNs) {
+        if (budgetNs <= 0 || budgetNs > 16_000_000L) throw new IllegalArgumentException("Dispatch budget");
         if (!isCurrentThread()) throw new IllegalStateException("Dispatch must run on the owning thread");
         if (limit < 1 || limit > 10000) throw new IllegalArgumentException("Dispatch limit");
         long start = System.nanoTime();
-        for (int count = 0; count < limit && System.nanoTime() - start < 16000000; ++count) {
+        for (int count = 0; count < limit && System.nanoTime() - start < budgetNs; ++count) {
             Message message = queue.next(false); if (message == null) return; dispatch(message);
         }
     }

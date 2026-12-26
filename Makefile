@@ -2041,7 +2041,7 @@ check: host-location-manager-smoke
 
 .PHONY: native-power-smoke
 native-power-smoke: build/shiraz-framework.jar build/libshiraz-power.so build/libshiraz-host.so
-	uv run --no-project python scripts/java_framework_smoke.py NativePowerSmoke --marker NATIVE_POWER_ASSERTIONS_OK
+	uv run --no-project python scripts/java_framework_smoke.py NativePowerSmoke --marker NATIVE_POWER_ASSERTIONS_OK --keep-framework
 
 build/power-bus-fixture.so: tests/native/power_bus_fixture.cpp
 	@mkdir -p build

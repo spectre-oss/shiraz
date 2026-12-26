@@ -556,6 +556,8 @@ fn retain_runtime_env(env: &mut Env) {
                     | "SDL_RENDER_DRIVER"
                     | "SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR"
                     | "SDL_VIDEO_WAYLAND_PREFER_LIBDECOR"
+                    | "SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR"
+                    | "SDL_VIDEO_WAYLAND_WMCLASS"
                     | "EGL_PLATFORM"
                     | "EGL_LOG_LEVEL"
                     | "LIBGL_DEBUG"

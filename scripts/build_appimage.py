@@ -883,20 +883,16 @@ def build(args):
             )
         )
     )
-    package_desktop(apk, appdir, title)
+    package_desktop(apk, appdir, title, package)
     egl = appdir / 'usr/lib/libEGL.so.1'
-    mesa_host = appdir / 'usr/lib/libEGL_mesa_host.so.1'
     shim = appdir / 'usr/lib/libEGL_shiraz.so.1'
     if egl.exists():
-        shutil.copy2(egl.resolve(), mesa_host)
+        # SDL and the EGL bridge must share one dispatcher and its EGLDisplays.
+        # The Rust launcher points the bridge at usr/lib/libEGL.so.1 directly.
         copy_file(ROOT / 'build/libEGL_shim.so', shim)
         libraries.extra_sources['usr/lib/libEGL_shiraz.so.1'] = {
             'source': 'build/libEGL_shim.so',
             'sha256': sha256(shim),
-        }
-        libraries.extra_sources['usr/lib/libEGL_mesa_host.so.1'] = {
-            'source': 'host libEGL.so.1',
-            'sha256': sha256(mesa_host),
         }
     # Ship the temporary installer with its own Python and conversion tools.
     installer = share / 'installer'
