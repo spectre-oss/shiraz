@@ -42,6 +42,7 @@ export XDG_STATE_HOME=/tmp/home/.local/state
 mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" || exit 1
 ${renderer}
 export SHIRAZ_BROWSER_RUNTIME=1
+export SHIRAZ_APPDIR=/tmp/shiraz
 export SDL_NO_SIGNAL_HANDLERS=1 SDL_INPUT_LINUX_KEEP_KBD=1
 export SHIRAZ_ART_MODE=${mode}
 export SHIRAZ_ART_HEAP_MB=${heapMiB}

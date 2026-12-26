@@ -115,6 +115,9 @@ test('older launchers follow a fresh log directory, new launchers stream directl
   const fresh = guestCommand(defaults, 'aot');
   assert.doesNotMatch(fresh, /tail -n/);
   assert.match(fresh, /SHIRAZ_BROWSER_RUNTIME=1/);
+  // With an explicit ELF loader, /proc/self/exe is under usr/lib. The
+  // launcher needs the root of the writable merged runtime and APK tree.
+  assert.match(fresh, /^export SHIRAZ_APPDIR=\/tmp\/shiraz$/m);
   assert.match(fresh, /exec .*shiraz-app --no-sandbox/);
 });
 
