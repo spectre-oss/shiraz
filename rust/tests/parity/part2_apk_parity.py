@@ -279,6 +279,10 @@ class ApkParityTests(unittest.TestCase):
             py = py_inspect_manifest(raw)
             rs = self.call({"op": "inspect_manifest", "hex": raw.hex()})
             self.assertTrue(rs["ok"], rs)
+            # Rust also keeps grouped URI rules; the Python reference has no such field.
+            for activity in rs["manifest"]["activities"]:
+                for intent_filter in activity["filters"]:
+                    intent_filter.pop("uri_data", None)
             self.assertEqual(rs["manifest"], py)
 
             py_meta = py_application_metadata(py, "/app.apk", "/data")
