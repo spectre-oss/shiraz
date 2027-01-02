@@ -19,6 +19,8 @@ MAX_NATIVE_ENTRY = 256 * 1024 * 1024
 # Game data packs are inventoried without reading/decompressing their contents.
 MAX_ASSET_ENTRY = 384 * 1024 * 1024
 MAX_TOTAL = 768 * 1024 * 1024
+# D8 stores a debug build's checksum map in one string, over 1 MiB for large apps.
+MAX_DEX_STRING = 8 * 1024 * 1024
 
 
 class FormatError(ValueError):
@@ -47,7 +49,7 @@ class Dex:
             else:
                 raise FormatError('invalid string ULEB128')
             end = data.find(b'\0', pos)
-            if end < 0 or end - pos > 1024 * 1024:
+            if end < 0 or end - pos > MAX_DEX_STRING:
                 raise FormatError('unterminated or oversized DEX string')
             self.strings.append(data[pos:end].decode('utf-8', errors='replace'))
         self.types = [self.index(self.strings, self.u32(off)) for off in self.table(64, 4)]

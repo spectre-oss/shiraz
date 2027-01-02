@@ -538,6 +538,27 @@ fn launch_inspection_validates_the_same_dex_references_as_inventory() {
 }
 
 #[test]
+fn dex_string_limit_accepts_debug_checksum_maps() {
+    // Repoint the unreferenced-as-type string "onCreate" at a long one.
+    let with_string = |size: usize| {
+        let mut dex = dex_fixture();
+        let offset = dex.len() as u32;
+        dex.push(0); // The UTF-16 length is skipped, not trusted.
+        dex.resize(dex.len() + size, b'~');
+        dex.push(0);
+        let total = dex.len() as u32;
+        dex[32..36].copy_from_slice(&total.to_le_bytes());
+        dex[112 + 4 * 4..112 + 5 * 4].copy_from_slice(&offset.to_le_bytes());
+        dex
+    };
+    let limit = 8 * 1024 * 1024;
+    assert!(Dex::parse(&with_string(1_234_491)).is_ok());
+    assert!(Dex::parse(&with_string(limit)).is_ok());
+    let error = Dex::parse(&with_string(limit + 1)).unwrap_err();
+    assert!(error.to_string().contains("oversized DEX string"));
+}
+
+#[test]
 fn test_dex_and_apk_inventory_and_bounds() {
     let dex = dex_fixture();
     let parsed = Dex::parse(&dex).expect("dex");

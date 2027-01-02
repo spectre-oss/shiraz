@@ -13,6 +13,8 @@ use crate::manifest::{Manifest, inspect_manifest};
 use crate::zip_bounds::{BoundedZip, MAX_ENTRY, MAX_NATIVE_ENTRY, is_native_so_path};
 
 const FRAMEWORK_PREFIXES: [&str; 4] = ["Landroid/", "Lcom/android/", "Ldalvik/", "Llibcore/"];
+/// D8 stores a debug build's checksum map in one string, over 1 MiB for large apps.
+const MAX_DEX_STRING: usize = 8 * 1024 * 1024;
 const ANALYSIS_KIND: &str = "conservative DEX identifier inventory; not call-graph reachability";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,13 +163,13 @@ impl Dex {
             if !terminated {
                 return Err(ApkError::Format("invalid string ULEB128".to_owned()));
             }
-            let search_end = data.len().min(pos.saturating_add(1024 * 1024 + 1));
+            let search_end = data.len().min(pos.saturating_add(MAX_DEX_STRING + 1));
             let Some(rel_nul) = data[pos..search_end].iter().position(|&b| b == 0) else {
                 return Err(ApkError::Format(
                     "unterminated or oversized DEX string".to_owned(),
                 ));
             };
-            if rel_nul > 1024 * 1024 {
+            if rel_nul > MAX_DEX_STRING {
                 return Err(ApkError::Format(
                     "unterminated or oversized DEX string".to_owned(),
                 ));
