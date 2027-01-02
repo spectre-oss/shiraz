@@ -132,6 +132,18 @@ PATCHES = {
                 'pthread_wrapper/libpthread.c': 'f85a63e86271bb6ae99dc8cb9e1f80cbb0531a4a8817ee14e2f7b85cd85834bf',
             },
         ),
+        (
+            'bionic-rwlock-try.patch',
+            {
+                'pthread_wrapper/libpthread.c': 'aa201c39408bb17e7886ae45ab3665c55a0e0ef8b6da6f7177560537e078526b',
+            },
+        ),
+        (
+            'bionic-library-allocator.patch',
+            {
+                'linker/linker.c': '4de159b63c8a85200f3073801e7f755a0db7c7ee9745ddb76644859c635c997a',
+            },
+        ),
     ],
     'art_standalone': [
         (

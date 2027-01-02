@@ -1,0 +1,25 @@
+diff --git a/pthread_wrapper/libpthread.c b/pthread_wrapper/libpthread.c
+index 5030152..2557eda 100644
+--- a/pthread_wrapper/libpthread.c
++++ b/pthread_wrapper/libpthread.c
+@@ -375,6 +375,20 @@ int bionic_pthread_rwlock_wrlock(bionic_rwlock_t *rwlock)
+ 	return pthread_rwlock_wrlock(bionic_load_ptr(rwlock, sizeof(*rwlock)));
+ }
+ 
++int bionic_pthread_rwlock_tryrdlock(bionic_rwlock_t *rwlock)
++{
++	assert(rwlock);
++	INIT_IF_NOT_MAPPED(rwlock, default_rwlock_init);
++	return pthread_rwlock_tryrdlock(bionic_load_ptr(rwlock, sizeof(*rwlock)));
++}
++
++int bionic_pthread_rwlock_trywrlock(bionic_rwlock_t *rwlock)
++{
++	assert(rwlock);
++	INIT_IF_NOT_MAPPED(rwlock, default_rwlock_init);
++	return pthread_rwlock_trywrlock(bionic_load_ptr(rwlock, sizeof(*rwlock)));
++}
++
+ /* ---------------------------------------------------------------------------------------------- *
+  * ---------------------------------------------------------------------------------------------- *
+  * ---------------------------------------------------------------------------------------------- */

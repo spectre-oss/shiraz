@@ -1454,6 +1454,13 @@ opus-codec-smoke: framework system-video
 	javac --release 8 -cp build/framework/classes -d build/opus-smoke tests/java/OpusCodecSmoke.java
 	java -Xcheck:jni -Djava.library.path=build -cp build/framework/classes:build/opus-smoke OpusCodecSmoke
 
+.PHONY: bionic-allocator-smoke
+bionic-allocator-smoke:
+	@mkdir -p build
+	$(CC) -Wall -Wextra -Werror -fno-builtin -fPIC -shared -nostdlib -DALLOCATOR_LIBRARY tests/bionic_allocator.c -o build/libtest-bionic-allocator.so
+	$(CC) -Wall -Wextra -Werror -rdynamic tests/bionic_allocator.c -o build/test-bionic-allocator -L.local/lib -ldl_bio -Wl,-rpath-link,.local/lib -Wl,-rpath,'$$ORIGIN/../.local/lib'
+	LD_LIBRARY_PATH=$(CURDIR)/.local/lib build/test-bionic-allocator $(CURDIR)/build/libtest-bionic-allocator.so
+
 .PHONY: bionic-dladdr-smoke
 bionic-dladdr-smoke: runtime-bionic-smoke
 	$(CC) -Wall -Wextra -Werror tests/bionic_dladdr.c -o build/test-bionic-dladdr -L.local/lib -ldl_bio -Wl,-rpath-link,.local/lib -Wl,-rpath,'$$ORIGIN/../.local/lib'
