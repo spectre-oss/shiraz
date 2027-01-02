@@ -15,6 +15,9 @@ use crate::zip_bounds::{BoundedZip, MAX_ENTRY, MAX_NATIVE_ENTRY, is_native_so_pa
 const FRAMEWORK_PREFIXES: [&str; 4] = ["Landroid/", "Lcom/android/", "Ldalvik/", "Llibcore/"];
 /// D8 stores a debug build's checksum map in one string, over 1 MiB for large apps.
 const MAX_DEX_STRING: usize = 8 * 1024 * 1024;
+/// Total size of the type, prototype, method and field names built from one DEX.
+/// Many references may share one long string, so the file size does not bound them.
+const MAX_DEX_INVENTORY: usize = 128 * 1024 * 1024;
 const ANALYSIS_KIND: &str = "conservative DEX identifier inventory; not call-graph reachability";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,12 +188,21 @@ impl Dex {
             }
         }
 
+        let mut inventory_bytes = 0usize;
+        let mut charge = |size: usize| {
+            inventory_bytes = inventory_bytes.saturating_add(size);
+            if inventory_bytes > MAX_DEX_INVENTORY {
+                return Err(ApkError::Format("oversized DEX inventory".to_owned()));
+            }
+            Ok(())
+        };
         let (type_off, type_count) = Self::table(data, 64, 4)?;
         let mut types = Vec::with_capacity(capacity(type_count));
         for i in 0..type_count {
             let str_idx = Self::u32(data, type_off + i * 4)? as usize;
             Self::index(str_count, str_idx)?;
             if INVENTORY {
+                charge(strings[str_idx].len())?;
                 types.push(strings[str_idx].clone());
             }
         }
@@ -213,11 +225,13 @@ impl Dex {
                     let tidx = usize::from(Self::u16(data, params_off + 4 + j * 2)?);
                     Self::index(type_count, tidx)?;
                     if INVENTORY {
+                        charge(types[tidx].len())?;
                         params.push_str(&types[tidx]);
                     }
                 }
             }
             if INVENTORY {
+                charge(types[ret_idx].len())?;
                 protos.push(format!("({params}){}", types[ret_idx]));
             }
         }
@@ -230,6 +244,7 @@ impl Dex {
             let proto = Self::index(proto_count, usize::from(Self::u16(data, off + 2)?))?;
             let name = Self::index(str_count, Self::u32(data, off + 4)? as usize)?;
             if INVENTORY {
+                charge(types[owner].len() + strings[name].len() + protos[proto].len())?;
                 methods.push(format!(
                     "{}->{}{}",
                     types[owner], strings[name], protos[proto]
@@ -255,6 +270,7 @@ impl Dex {
             let kind = Self::index(type_count, usize::from(Self::u16(data, off + 2)?))?;
             let name = Self::index(str_count, Self::u32(data, off + 4)? as usize)?;
             if INVENTORY {
+                charge(types[owner].len() + strings[name].len() + types[kind].len())?;
                 fields.push(format!(
                     "{}->{}:{}",
                     types[owner], strings[name], types[kind]

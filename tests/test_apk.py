@@ -122,6 +122,13 @@ class ApkTests(unittest.TestCase):
         repeated[112 : 112 + 4 * 4] = repeated[112 + 4 * 4 : 112 + 5 * 4] * 4
         with self.assertRaisesRegex(FormatError, 'overlapping DEX strings'):
             Dex(bytes(repeated))
+        # Many type references to one long string must not multiply its copies.
+        shared = bytearray(with_string(limit))
+        struct.pack_into('<II', shared, 64, 17, len(shared))
+        shared += struct.pack('<I', 4) * 17
+        struct.pack_into('<I', shared, 32, len(shared))
+        with self.assertRaisesRegex(FormatError, 'oversized DEX inventory'):
+            Dex(bytes(shared))
 
     def test_missing_dex(self):
         with zipfile.ZipFile(self.path, 'w') as z:

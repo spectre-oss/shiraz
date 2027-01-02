@@ -564,6 +564,19 @@ fn dex_string_limit_accepts_debug_checksum_maps() {
     }
     let error = Dex::parse(&repeated).unwrap_err();
     assert!(error.to_string().contains("overlapping DEX strings"));
+
+    // Many type references to one long string must not multiply its copies.
+    let mut shared = with_string(limit);
+    let table = shared.len() as u32;
+    for _ in 0..17 {
+        shared.extend_from_slice(&4u32.to_le_bytes());
+    }
+    let total = shared.len() as u32;
+    shared[32..36].copy_from_slice(&total.to_le_bytes());
+    shared[64..68].copy_from_slice(&17u32.to_le_bytes());
+    shared[68..72].copy_from_slice(&table.to_le_bytes());
+    let error = Dex::parse(&shared).unwrap_err();
+    assert!(error.to_string().contains("oversized DEX inventory"));
 }
 
 #[test]
