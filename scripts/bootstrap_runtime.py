@@ -141,7 +141,9 @@ PATCHES = {
         (
             'bionic-library-allocator.patch',
             {
-                'linker/linker.c': '4de159b63c8a85200f3073801e7f755a0db7c7ee9745ddb76644859c635c997a',
+                'linker/dlfcn.c': '3ec2db4512cf77207673e1efbc5c7cd7b7ab73d5e7a8db81deb3f25284d056c1',
+                'linker/linker.c': 'aa98f55c4d61eac11d9445a2e464dca5a1e7ccbfd76a9e5c43f6bdfdd38a0513',
+                'linker/linker.h': '548aab6c5921bc256568a1194632c56f004c85800d819150312ef334c23a2dde',
             },
         ),
     ],

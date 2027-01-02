@@ -118,6 +118,10 @@ class ApkTests(unittest.TestCase):
             self.assertEqual(len(Dex(with_string(size)).strings[4]), size)
         with self.assertRaisesRegex(FormatError, 'oversized DEX string'):
             Dex(with_string(limit + 1))
+        repeated = bytearray(with_string(1024))
+        repeated[112 : 112 + 4 * 4] = repeated[112 + 4 * 4 : 112 + 5 * 4] * 4
+        with self.assertRaisesRegex(FormatError, 'overlapping DEX strings'):
+            Dex(bytes(repeated))
 
     def test_missing_dex(self):
         with zipfile.ZipFile(self.path, 'w') as z:

@@ -1455,11 +1455,14 @@ opus-codec-smoke: framework system-video
 	java -Xcheck:jni -Djava.library.path=build -cp build/framework/classes:build/opus-smoke OpusCodecSmoke
 
 .PHONY: bionic-allocator-smoke
+BIONIC_ALLOCATOR_CFLAGS := -Wall -Wextra -Werror -fno-builtin -fPIC -shared -nostdlib
 bionic-allocator-smoke:
-	@mkdir -p build
-	$(CC) -Wall -Wextra -Werror -fno-builtin -fPIC -shared -nostdlib -DALLOCATOR_LIBRARY tests/bionic_allocator.c -o build/libtest-bionic-allocator.so
+	@mkdir -p build/bionic-allocator
+	$(CC) $(BIONIC_ALLOCATOR_CFLAGS) -DALLOCATOR_LIBRARY tests/bionic_allocator.c -o build/bionic-allocator/liballocator.so
+	$(CC) $(BIONIC_ALLOCATOR_CFLAGS) -DMIDDLE_LIBRARY tests/bionic_allocator.c -o build/bionic-allocator/libmiddle.so -Lbuild/bionic-allocator -lallocator
+	$(CC) $(BIONIC_ALLOCATOR_CFLAGS) -DDEPENDENT_LIBRARY tests/bionic_allocator.c -o build/bionic-allocator/libdependent.so -Lbuild/bionic-allocator -lmiddle -Wl,-rpath-link,build/bionic-allocator -Wl,--allow-shlib-undefined
 	$(CC) -Wall -Wextra -Werror -rdynamic tests/bionic_allocator.c -o build/test-bionic-allocator -L.local/lib -ldl_bio -Wl,-rpath-link,.local/lib -Wl,-rpath,'$$ORIGIN/../.local/lib'
-	LD_LIBRARY_PATH=$(CURDIR)/.local/lib build/test-bionic-allocator $(CURDIR)/build/libtest-bionic-allocator.so
+	LD_LIBRARY_PATH=$(CURDIR)/.local/lib BIONIC_LD_LIBRARY_PATH=$(CURDIR)/build/bionic-allocator build/test-bionic-allocator libdependent.so
 
 .PHONY: bionic-dladdr-smoke
 bionic-dladdr-smoke: runtime-bionic-smoke

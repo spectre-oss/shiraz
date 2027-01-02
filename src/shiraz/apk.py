@@ -37,6 +37,7 @@ class Dex:
         if self.u32(32) != len(data) or self.u32(36) != 112 or self.u32(40) != 0x12345678:
             raise FormatError('invalid DEX header size, file size, or endian tag')
         self.strings = []
+        string_bytes = 0
         for off in self.table(56, 4):
             pos = self.u32(off)
             # Skip bounded ULEB128 UTF-16 length; descriptors/method names are ASCII.
@@ -51,6 +52,10 @@ class Dex:
             end = data.find(b'\0', pos)
             if end < 0 or end - pos > MAX_DEX_STRING:
                 raise FormatError('unterminated or oversized DEX string')
+            # Distinct strings cannot overlap, so repeated offsets must not multiply the work.
+            string_bytes += end - pos
+            if string_bytes > len(data):
+                raise FormatError('overlapping DEX strings')
             self.strings.append(data[pos:end].decode('utf-8', errors='replace'))
         self.types = [self.index(self.strings, self.u32(off)) for off in self.table(64, 4)]
         self.protos = []

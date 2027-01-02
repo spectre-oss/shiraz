@@ -556,6 +556,14 @@ fn dex_string_limit_accepts_debug_checksum_maps() {
     assert!(Dex::parse(&with_string(limit)).is_ok());
     let error = Dex::parse(&with_string(limit + 1)).unwrap_err();
     assert!(error.to_string().contains("oversized DEX string"));
+
+    let mut repeated = with_string(1024);
+    let offset: [u8; 4] = repeated[112 + 4 * 4..112 + 5 * 4].try_into().unwrap();
+    for index in 0..4 {
+        repeated[112 + index * 4..116 + index * 4].copy_from_slice(&offset);
+    }
+    let error = Dex::parse(&repeated).unwrap_err();
+    assert!(error.to_string().contains("overlapping DEX strings"));
 }
 
 #[test]

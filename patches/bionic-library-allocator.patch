@@ -1,5 +1,31 @@
+diff --git a/linker/dlfcn.c b/linker/dlfcn.c
+index 977ef3f..d30ffd3 100644
+--- a/linker/dlfcn.c
++++ b/linker/dlfcn.c
+@@ -155,6 +155,13 @@ void *bionic_dlsym(void *handle, const char *symbol)
+ 		set_dlerror(DL_ERR_SYMBOL_NOT_FOUND);
+ 	}
+ 
++	/* an allocator looked up in a particular .so must match the one its relocations use */
++	if (is_this_our_handle && handle != RTLD_DEFAULT && handle != RTLD_NEXT && apkenv_is_allocator_symbol(symbol)) {
++		found = (soinfo *)handle;
++		if ((sym = apkenv_lookup_in_library(&found, symbol)))
++			goto found_symbol;
++	}
++
+ 	/* allow overriding stuff even when the app specifies a particular .so; TODO: we should probably not do this */
+ 	if ((sym = dlsym(RTLD_DEFAULT, wrap_sym_name))) {
+ 		pthread_mutex_unlock(&apkenv_dl_lock);
+@@ -181,6 +188,7 @@ void *bionic_dlsym(void *handle, const char *symbol)
+ 		sym = 0;
+ 	}
+ 
++found_symbol:
+ 	if (likely(sym != 0)) {
+ 		bind = ELF32_ST_BIND(sym->st_info);
+ 
 diff --git a/linker/linker.c b/linker/linker.c
-index 99e1bce..e4549a7 100644
+index 99e1bce..6eee431 100644
 --- a/linker/linker.c
 +++ b/linker/linker.c
 @@ -1802,6 +1802,17 @@ static inline ElfW(Addr) get_addend(REL_TYPE *rel) {
@@ -11,7 +37,7 @@ index 99e1bce..e4549a7 100644
 + * as Dart FFI. They must not replace an allocator shipped by the library itself
 + * (e.g. jemalloc in Gecko's libmozglue.so): its heap and glibc's are different.
 + */
-+static bool is_allocator_symbol(const char *name)
++bool apkenv_is_allocator_symbol(const char *name)
 +{
 +	return !strcmp(name, "malloc") || !strcmp(name, "calloc") ||
 +	       !strcmp(name, "realloc") || !strcmp(name, "free");
@@ -20,14 +46,28 @@ index 99e1bce..e4549a7 100644
  static int apkenv_reloc_library(soinfo *si, REL_TYPE *rel, size_t count)
  {
  	ElfW(Sym) *s;
-@@ -1829,7 +1840,9 @@ static int apkenv_reloc_library(soinfo *si, REL_TYPE *rel, size_t count)
+@@ -1829,7 +1840,11 @@ static int apkenv_reloc_library(soinfo *si, REL_TYPE *rel, size_t count)
  			memcpy(wrap_sym_name + 7, sym_name, MIN(sizeof(wrap_sym_name) - 7, strlen(sym_name)));
  			sym_addr = 0;
  
 -			if ((sym_addr = (uintptr_t)dlsym(RTLD_DEFAULT, wrap_sym_name))) {
-+			if (is_allocator_symbol(sym_name) && (s = apkenv__do_lookup(si, sym_name, &base))) {
++			soinfo *owner = si;
++			if (apkenv_is_allocator_symbol(sym_name) && (s = apkenv_lookup_in_library(&owner, sym_name))) {
 +				// allocator provided by the library or its dependencies
++				base = owner->base;
 +			} else if ((sym_addr = (uintptr_t)dlsym(RTLD_DEFAULT, wrap_sym_name))) {
  				LINKER_DEBUG_PRINTF("%s hooked symbol %s to %p\n", si->name, wrap_sym_name, (void *)sym_addr);
  			} else if ((s = apkenv__do_lookup(si, sym_name, &base))) {
  				// normal symbol
+diff --git a/linker/linker.h b/linker/linker.h
+index eeb61f3..163d713 100644
+--- a/linker/linker.h
++++ b/linker/linker.h
+@@ -275,6 +275,7 @@ extern soinfo apkenv_libdl_info;
+ soinfo *apkenv_find_library(const char *name, const bool try_glibc, int glibc_flags, void **glibc_handle);
+ unsigned apkenv_unload_library(soinfo *si);
+ ElfW(Sym) *apkenv_lookup_in_library(soinfo **found, const char *name);
++bool apkenv_is_allocator_symbol(const char *name);
+ ElfW(Sym) *apkenv_lookup(const char *name, soinfo **found, soinfo *start);
+ soinfo *apkenv_find_containing_library(const void *addr);
+ ElfW(Sym) *apkenv_find_containing_symbol(const void *addr, soinfo *si);

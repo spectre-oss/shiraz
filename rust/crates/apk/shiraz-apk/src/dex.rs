@@ -148,6 +148,7 @@ impl Dex {
         let (str_off, str_count) = Self::table(data, 56, 4)?;
         let capacity = |count| if INVENTORY { count } else { 0 };
         let mut strings = Vec::with_capacity(capacity(str_count));
+        let mut string_bytes = 0;
         for i in 0..str_count {
             let mut pos = Self::u32(data, str_off + i * 4)? as usize;
             let mut terminated = false;
@@ -173,6 +174,11 @@ impl Dex {
                 return Err(ApkError::Format(
                     "unterminated or oversized DEX string".to_owned(),
                 ));
+            }
+            // Distinct strings cannot overlap, so repeated offsets must not multiply the work.
+            string_bytes += rel_nul;
+            if string_bytes > data.len() {
+                return Err(ApkError::Format("overlapping DEX strings".to_owned()));
             }
             if INVENTORY {
                 strings.push(String::from_utf8_lossy(&data[pos..pos + rel_nul]).into_owned());
