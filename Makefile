@@ -329,7 +329,7 @@ digitalis-thread-smoke:
 
 .PHONY: framework-resources
 framework-resources: build/framework-res/framework-res.apk
-build/framework-res/framework-res.apk: scripts/bootstrap_framework_resources.py src/shiraz/framework_resources.py scripts/build_apk_fixture.py
+build/framework-res/framework-res.apk: scripts/bootstrap_framework_resources.py config/framework-api31-colors.xml src/shiraz/framework_resources.py scripts/build_apk_fixture.py
 	python3 scripts/bootstrap_framework_resources.py
 build: build/framework-res/framework-res.apk
 

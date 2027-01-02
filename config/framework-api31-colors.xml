@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+/* //device/apps/common/assets/res/any/colors.xml
+**
+** Copyright 2006, The Android Open Source Project
+**
+** Licensed under the Apache License, Version 2.0 (the "License");
+** you may not use this file except in compliance with the License.
+** You may obtain a copy of the License at
+**
+**     http://www.apache.org/licenses/LICENSE-2.0
+**
+** Unless required by applicable law or agreed to in writing, software
+** distributed under the License is distributed on an "AS IS" BASIS,
+** WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+** See the License for the specific language governing permissions and
+** limitations under the License.
+*/
+-->
+<!-- API 31 dynamic color palette: default values and public IDs copied from
+     frameworks/base core/res/res/values/{colors,public}.xml, android-12.0.0_r1. -->
+<resources>
+    <public type="color" name="system_neutral1_0" id="0x0106001d"/>
+    <color name="system_neutral1_0">#ffffff</color>
+    <public type="color" name="system_neutral1_10" id="0x0106001e"/>
+    <color name="system_neutral1_10">#FCFCFF</color>
+    <public type="color" name="system_neutral1_50" id="0x0106001f"/>
+    <color name="system_neutral1_50">#F0F0F3</color>
+    <public type="color" name="system_neutral1_100" id="0x01060020"/>
+    <color name="system_neutral1_100">#E1E3E5</color>
+    <public type="color" name="system_neutral1_200" id="0x01060021"/>
+    <color name="system_neutral1_200">#C5C7C9</color>
+    <public type="color" name="system_neutral1_300" id="0x01060022"/>
+    <color name="system_neutral1_300">#AAABAE</color>
+    <public type="color" name="system_neutral1_400" id="0x01060023"/>
+    <color name="system_neutral1_400">#8F9193</color>
+    <public type="color" name="system_neutral1_500" id="0x01060024"/>
+    <color name="system_neutral1_500">#747679</color>
+    <public type="color" name="system_neutral1_600" id="0x01060025"/>
+    <color name="system_neutral1_600">#5C5F61</color>
+    <public type="color" name="system_neutral1_700" id="0x01060026"/>
+    <color name="system_neutral1_700">#454749</color>
+    <public type="color" name="system_neutral1_800" id="0x01060027"/>
+    <color name="system_neutral1_800">#2E3133</color>
+    <public type="color" name="system_neutral1_900" id="0x01060028"/>
+    <color name="system_neutral1_900">#191C1E</color>
+    <public type="color" name="system_neutral1_1000" id="0x01060029"/>
+    <color name="system_neutral1_1000">#000000</color>
+    <public type="color" name="system_neutral2_0" id="0x0106002a"/>
+    <color name="system_neutral2_0">#ffffff</color>
+    <public type="color" name="system_neutral2_10" id="0x0106002b"/>
+    <color name="system_neutral2_10">#F9FCFF</color>
+    <public type="color" name="system_neutral2_50" id="0x0106002c"/>
+    <color name="system_neutral2_50">#EBF1F8</color>
+    <public type="color" name="system_neutral2_100" id="0x0106002d"/>
+    <color name="system_neutral2_100">#DCE3E9</color>
+    <public type="color" name="system_neutral2_200" id="0x0106002e"/>
+    <color name="system_neutral2_200">#C0C7CD</color>
+    <public type="color" name="system_neutral2_300" id="0x0106002f"/>
+    <color name="system_neutral2_300">#A5ACB2</color>
+    <public type="color" name="system_neutral2_400" id="0x01060030"/>
+    <color name="system_neutral2_400">#8A9297</color>
+    <public type="color" name="system_neutral2_500" id="0x01060031"/>
+    <color name="system_neutral2_500">#70777C</color>
+    <public type="color" name="system_neutral2_600" id="0x01060032"/>
+    <color name="system_neutral2_600">#585F65</color>
+    <public type="color" name="system_neutral2_700" id="0x01060033"/>
+    <color name="system_neutral2_700">#40484D</color>
+    <public type="color" name="system_neutral2_800" id="0x01060034"/>
+    <color name="system_neutral2_800">#2A3136</color>
+    <public type="color" name="system_neutral2_900" id="0x01060035"/>
+    <color name="system_neutral2_900">#161C20</color>
+    <public type="color" name="system_neutral2_1000" id="0x01060036"/>
+    <color name="system_neutral2_1000">#000000</color>
+    <public type="color" name="system_accent1_0" id="0x01060037"/>
+    <color name="system_accent1_0">#ffffff</color>
+    <public type="color" name="system_accent1_10" id="0x01060038"/>
+    <color name="system_accent1_10">#F9FCFF</color>
+    <public type="color" name="system_accent1_50" id="0x01060039"/>
+    <color name="system_accent1_50">#E0F3FF</color>
+    <public type="color" name="system_accent1_100" id="0x0106003a"/>
+    <color name="system_accent1_100">#C1E8FF</color>
+    <public type="color" name="system_accent1_200" id="0x0106003b"/>
+    <color name="system_accent1_200">#76D1FF</color>
+    <public type="color" name="system_accent1_300" id="0x0106003c"/>
+    <color name="system_accent1_300">#4BB6E8</color>
+    <public type="color" name="system_accent1_400" id="0x0106003d"/>
+    <color name="system_accent1_400">#219BCC</color>
+    <public type="color" name="system_accent1_500" id="0x0106003e"/>
+    <color name="system_accent1_500">#007FAC</color>
+    <public type="color" name="system_accent1_600" id="0x0106003f"/>
+    <color name="system_accent1_600">#00668B</color>
+    <public type="color" name="system_accent1_700" id="0x01060040"/>
+    <color name="system_accent1_700">#004C69</color>
+    <public type="color" name="system_accent1_800" id="0x01060041"/>
+    <color name="system_accent1_800">#003549</color>
+    <public type="color" name="system_accent1_900" id="0x01060042"/>
+    <color name="system_accent1_900">#001E2C</color>
+    <public type="color" name="system_accent1_1000" id="0x01060043"/>
+    <color name="system_accent1_1000">#000000</color>
+    <public type="color" name="system_accent2_0" id="0x01060044"/>
+    <color name="system_accent2_0">#ffffff</color>
+    <public type="color" name="system_accent2_10" id="0x01060045"/>
+    <color name="system_accent2_10">#F9FCFF</color>
+    <public type="color" name="system_accent2_50" id="0x01060046"/>
+    <color name="system_accent2_50">#E0F3FF</color>
+    <public type="color" name="system_accent2_100" id="0x01060047"/>
+    <color name="system_accent2_100">#D1E5F4</color>
+    <public type="color" name="system_accent2_200" id="0x01060048"/>
+    <color name="system_accent2_200">#B5CAD7</color>
+    <public type="color" name="system_accent2_300" id="0x01060049"/>
+    <color name="system_accent2_300">#9AAEBB</color>
+    <public type="color" name="system_accent2_400" id="0x0106004a"/>
+    <color name="system_accent2_400">#8094A0</color>
+    <public type="color" name="system_accent2_500" id="0x0106004b"/>
+    <color name="system_accent2_500">#657985</color>
+    <public type="color" name="system_accent2_600" id="0x0106004c"/>
+    <color name="system_accent2_600">#4E616C</color>
+    <public type="color" name="system_accent2_700" id="0x0106004d"/>
+    <color name="system_accent2_700">#374955</color>
+    <public type="color" name="system_accent2_800" id="0x0106004e"/>
+    <color name="system_accent2_800">#20333D</color>
+    <public type="color" name="system_accent2_900" id="0x0106004f"/>
+    <color name="system_accent2_900">#091E28</color>
+    <public type="color" name="system_accent2_1000" id="0x01060050"/>
+    <color name="system_accent2_1000">#000000</color>
+    <public type="color" name="system_accent3_0" id="0x01060051"/>
+    <color name="system_accent3_0">#ffffff</color>
+    <public type="color" name="system_accent3_10" id="0x01060052"/>
+    <color name="system_accent3_10">#FFFBFF</color>
+    <public type="color" name="system_accent3_50" id="0x01060053"/>
+    <color name="system_accent3_50">#F5EEFF</color>
+    <public type="color" name="system_accent3_100" id="0x01060054"/>
+    <color name="system_accent3_100">#E6DEFF</color>
+    <public type="color" name="system_accent3_200" id="0x01060055"/>
+    <color name="system_accent3_200">#CAC1EA</color>
+    <public type="color" name="system_accent3_300" id="0x01060056"/>
+    <color name="system_accent3_300">#AEA6CE</color>
+    <public type="color" name="system_accent3_400" id="0x01060057"/>
+    <color name="system_accent3_400">#938CB1</color>
+    <public type="color" name="system_accent3_500" id="0x01060058"/>
+    <color name="system_accent3_500">#787296</color>
+    <public type="color" name="system_accent3_600" id="0x01060059"/>
+    <color name="system_accent3_600">#605A7C</color>
+    <public type="color" name="system_accent3_700" id="0x0106005a"/>
+    <color name="system_accent3_700">#484264</color>
+    <public type="color" name="system_accent3_800" id="0x0106005b"/>
+    <color name="system_accent3_800">#322C4C</color>
+    <public type="color" name="system_accent3_900" id="0x0106005c"/>
+    <color name="system_accent3_900">#1D1736</color>
+    <public type="color" name="system_accent3_1000" id="0x0106005d"/>
+    <color name="system_accent3_1000">#000000</color>
+</resources>

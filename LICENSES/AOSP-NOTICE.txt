@@ -338,3 +338,8 @@ URLUtil.guessUrl, WebAddress, ParseException and Patterns.GOOD_IRI_CHAR are
 adapted from frameworks/base/core/java/android/{webkit,net,util},
 android-8.1.0_r1 (Apache-2.0). Debug logging and SystemApi annotations are omitted;
 original copyright and license headers are retained.
+
+config/framework-api31-colors.xml contains the API 31 system_neutral* and
+system_accent* default color values and public IDs copied from AOSP frameworks/base
+core/res/res/values/colors.xml and public.xml, android-12.0.0_r1,
+commit cebf5c06997b64f4e47a1611edb5f97044509d76 (Apache-2.0).
