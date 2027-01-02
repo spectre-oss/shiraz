@@ -126,3 +126,32 @@ jobs:
       # Report-only until landing/src is reformatted; that is a separate decision.
       - run: npm --prefix landing run format:check
         continue-on-error: true
+
+  bionic-linker:
+    # Ubuntu 24.04 ships libunwind 1.6; the pinned linker needs 1.8 or newer.
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 15
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates g++ gcc git \
+            libbsd-dev libegl-dev libelf-dev libunwind-dev make meson pkg-config python3
+      - uses: actions/checkout@v4
+      - name: Apply the pinned patches
+        working-directory: scripts
+        run: |
+          python3 - <<'PY'
+          import bootstrap_runtime as bootstrap
+
+          name = 'bionic_translation'
+          bootstrap.SOURCES = {name: bootstrap.SOURCES[name]}
+          bootstrap.sources()
+          PY
+      - name: Build and test the linker and pthread wrappers
+        run: |
+          meson setup build/bionic context/bionic_translation --prefix="$PWD/.local" --libdir=lib
+          meson compile -C build/bionic
+          meson install -C build/bionic
+          make bionic-static-sync-smoke bionic-allocator-smoke

@@ -19,6 +19,11 @@ MAX_NATIVE_ENTRY = 256 * 1024 * 1024
 # Game data packs are inventoried without reading/decompressing their contents.
 MAX_ASSET_ENTRY = 384 * 1024 * 1024
 MAX_TOTAL = 768 * 1024 * 1024
+# D8 stores a debug build's checksum map in one string, over 1 MiB for large apps.
+MAX_DEX_STRING = 8 * 1024 * 1024
+# Total size of the type, prototype, method and field names built from one DEX.
+# Many references may share one long string, so the file size does not bound them.
+MAX_DEX_INVENTORY = 128 * 1024 * 1024
 
 
 class FormatError(ValueError):
@@ -35,6 +40,7 @@ class Dex:
         if self.u32(32) != len(data) or self.u32(36) != 112 or self.u32(40) != 0x12345678:
             raise FormatError('invalid DEX header size, file size, or endian tag')
         self.strings = []
+        string_bytes = 0
         for off in self.table(56, 4):
             pos = self.u32(off)
             # Skip bounded ULEB128 UTF-16 length; descriptors/method names are ASCII.
@@ -47,10 +53,20 @@ class Dex:
             else:
                 raise FormatError('invalid string ULEB128')
             end = data.find(b'\0', pos)
-            if end < 0 or end - pos > 1024 * 1024:
+            if end < 0 or end - pos > MAX_DEX_STRING:
                 raise FormatError('unterminated or oversized DEX string')
+            # Distinct strings cannot overlap, so repeated offsets must not multiply the work.
+            string_bytes += end - pos
+            if string_bytes > len(data):
+                raise FormatError('overlapping DEX strings')
             self.strings.append(data[pos:end].decode('utf-8', errors='replace'))
-        self.types = [self.index(self.strings, self.u32(off)) for off in self.table(64, 4)]
+        self.inventory_bytes = 0
+        # Python shares these strings, but the limit must match the Rust parser.
+        self.types = []
+        for off in self.table(64, 4):
+            name = self.index(self.strings, self.u32(off))
+            self.charge(name)
+            self.types.append(name)
         self.protos = []
         for off in self.table(72, 12):
             result = self.index(self.types, self.u32(off + 4))
@@ -59,15 +75,19 @@ class Dex:
             if params_off:
                 count = self.u32(params_off)
                 self.bounds(params_off + 4, count * 2)
-                params = ''.join(
-                    self.index(self.types, self.u16(params_off + 4 + i * 2)) for i in range(count)
-                )
+                parts = []
+                for i in range(count):
+                    parts.append(self.index(self.types, self.u16(params_off + 4 + i * 2)))
+                    self.charge(parts[-1])
+                params = ''.join(parts)
+            self.charge(result)
             self.protos.append('(' + params + ')' + result)
         self.methods = []
         for off in self.table(88, 8):
             owner = self.index(self.types, self.u16(off))
             name = self.index(self.strings, self.u32(off + 4))
             proto = self.index(self.protos, self.u16(off + 2))
+            self.charge(owner, name, proto)
             self.methods.append(owner + '->' + name + proto)
         self.defined = {self.index(self.types, self.u32(off)) for off in self.table(96, 32)}
         self.fields = []
@@ -75,7 +95,13 @@ class Dex:
             owner = self.index(self.types, self.u16(off))
             kind = self.index(self.types, self.u16(off + 2))
             name = self.index(self.strings, self.u32(off + 4))
+            self.charge(owner, name, kind)
             self.fields.append(owner + '->' + name + ':' + kind)
+
+    def charge(self, *names):
+        self.inventory_bytes += sum(map(len, names))
+        if self.inventory_bytes > MAX_DEX_INVENTORY:
+            raise FormatError('oversized DEX inventory')
 
     def bounds(self, offset, size):
         if offset < 0 or size < 0 or offset + size > len(self.data):

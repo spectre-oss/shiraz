@@ -329,7 +329,7 @@ digitalis-thread-smoke:
 
 .PHONY: framework-resources
 framework-resources: build/framework-res/framework-res.apk
-build/framework-res/framework-res.apk: scripts/bootstrap_framework_resources.py src/shiraz/framework_resources.py scripts/build_apk_fixture.py
+build/framework-res/framework-res.apk: scripts/bootstrap_framework_resources.py config/framework-api31-colors.xml src/shiraz/framework_resources.py scripts/build_apk_fixture.py
 	python3 scripts/bootstrap_framework_resources.py
 build: build/framework-res/framework-res.apk
 
@@ -1453,6 +1453,16 @@ opus-codec-smoke: framework system-video
 	mkdir -p build/opus-smoke
 	javac --release 8 -cp build/framework/classes -d build/opus-smoke tests/java/OpusCodecSmoke.java
 	java -Xcheck:jni -Djava.library.path=build -cp build/framework/classes:build/opus-smoke OpusCodecSmoke
+
+.PHONY: bionic-allocator-smoke
+BIONIC_ALLOCATOR_CFLAGS := -Wall -Wextra -Werror -fno-builtin -fPIC -shared -nostdlib
+bionic-allocator-smoke:
+	@mkdir -p build/bionic-allocator
+	$(CC) $(BIONIC_ALLOCATOR_CFLAGS) -DALLOCATOR_LIBRARY tests/bionic_allocator.c -o build/bionic-allocator/liballocator.so
+	$(CC) $(BIONIC_ALLOCATOR_CFLAGS) -DMIDDLE_LIBRARY tests/bionic_allocator.c -o build/bionic-allocator/libmiddle.so -Lbuild/bionic-allocator -lallocator
+	$(CC) $(BIONIC_ALLOCATOR_CFLAGS) -DDEPENDENT_LIBRARY tests/bionic_allocator.c -o build/bionic-allocator/libdependent.so -Lbuild/bionic-allocator -lmiddle -Wl,-rpath-link,build/bionic-allocator -Wl,--allow-shlib-undefined
+	$(CC) -Wall -Wextra -Werror -rdynamic tests/bionic_allocator.c -o build/test-bionic-allocator -L.local/lib -ldl_bio -Wl,-rpath-link,.local/lib -Wl,-rpath,'$$ORIGIN/../.local/lib'
+	LD_LIBRARY_PATH=$(CURDIR)/.local/lib BIONIC_LD_LIBRARY_PATH=$(CURDIR)/build/bionic-allocator build/test-bionic-allocator libdependent.so
 
 .PHONY: bionic-dladdr-smoke
 bionic-dladdr-smoke: runtime-bionic-smoke

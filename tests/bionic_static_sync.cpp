@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <atomic>
 #include <cassert>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <dlfcn.h>
@@ -110,6 +111,8 @@ int main(int argc, char** argv) {
     auto condDestroy = loadSymbol<int (*)(void*)>(library, "bionic_pthread_cond_destroy");
     auto rwRdlock = loadSymbol<int (*)(void*)>(library, "bionic_pthread_rwlock_rdlock");
     auto rwWrlock = loadSymbol<int (*)(void*)>(library, "bionic_pthread_rwlock_wrlock");
+    auto rwTryRdlock = loadSymbol<int (*)(void*)>(library, "bionic_pthread_rwlock_tryrdlock");
+    auto rwTryWrlock = loadSymbol<int (*)(void*)>(library, "bionic_pthread_rwlock_trywrlock");
     auto rwUnlock = loadSymbol<int (*)(void*)>(library, "bionic_pthread_rwlock_unlock");
     auto rwDestroy = loadSymbol<int (*)(void*)>(library, "bionic_pthread_rwlock_destroy");
     auto semInit = loadSymbol<int (*)(void*, int, unsigned int)>(library, "bionic_sem_init");
@@ -164,6 +167,18 @@ int main(int argc, char** argv) {
     assert(rwRdlock(unalignedRw.storage) == 0);
     assert(rwUnlock(unalignedRw.storage) == 0);
     assert(rwWrlock(unalignedRw.storage) == 0);
+    assert(rwUnlock(unalignedRw.storage) == 0);
+    assert(rwDestroy(unalignedRw.storage) == 0);
+
+    // The try variants must use the same host lock, including on first use.
+    assert(rwTryWrlock(unalignedRw.storage) == 0);
+    assert(rwTryRdlock(unalignedRw.storage) == EBUSY);
+    assert(rwTryWrlock(unalignedRw.storage) == EBUSY);
+    assert(rwUnlock(unalignedRw.storage) == 0);
+    assert(rwRdlock(unalignedRw.storage) == 0);
+    assert(rwTryRdlock(unalignedRw.storage) == 0);
+    assert(rwTryWrlock(unalignedRw.storage) == EBUSY);
+    assert(rwUnlock(unalignedRw.storage) == 0);
     assert(rwUnlock(unalignedRw.storage) == 0);
     assert(rwDestroy(unalignedRw.storage) == 0);
 

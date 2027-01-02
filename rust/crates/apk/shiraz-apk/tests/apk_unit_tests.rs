@@ -538,6 +538,48 @@ fn launch_inspection_validates_the_same_dex_references_as_inventory() {
 }
 
 #[test]
+fn dex_string_limit_accepts_debug_checksum_maps() {
+    // Repoint the unreferenced-as-type string "onCreate" at a long one.
+    let with_string = |size: usize| {
+        let mut dex = dex_fixture();
+        let offset = dex.len() as u32;
+        dex.push(0); // The UTF-16 length is skipped, not trusted.
+        dex.resize(dex.len() + size, b'~');
+        dex.push(0);
+        let total = dex.len() as u32;
+        dex[32..36].copy_from_slice(&total.to_le_bytes());
+        dex[112 + 4 * 4..112 + 5 * 4].copy_from_slice(&offset.to_le_bytes());
+        dex
+    };
+    let limit = 8 * 1024 * 1024;
+    assert!(Dex::parse(&with_string(1_234_491)).is_ok());
+    assert!(Dex::parse(&with_string(limit)).is_ok());
+    let error = Dex::parse(&with_string(limit + 1)).unwrap_err();
+    assert!(error.to_string().contains("oversized DEX string"));
+
+    let mut repeated = with_string(1024);
+    let offset: [u8; 4] = repeated[112 + 4 * 4..112 + 5 * 4].try_into().unwrap();
+    for index in 0..4 {
+        repeated[112 + index * 4..116 + index * 4].copy_from_slice(&offset);
+    }
+    let error = Dex::parse(&repeated).unwrap_err();
+    assert!(error.to_string().contains("overlapping DEX strings"));
+
+    // Many type references to one long string must not multiply its copies.
+    let mut shared = with_string(limit);
+    let table = shared.len() as u32;
+    for _ in 0..17 {
+        shared.extend_from_slice(&4u32.to_le_bytes());
+    }
+    let total = shared.len() as u32;
+    shared[32..36].copy_from_slice(&total.to_le_bytes());
+    shared[64..68].copy_from_slice(&17u32.to_le_bytes());
+    shared[68..72].copy_from_slice(&table.to_le_bytes());
+    let error = Dex::parse(&shared).unwrap_err();
+    assert!(error.to_string().contains("oversized DEX inventory"));
+}
+
+#[test]
 fn test_dex_and_apk_inventory_and_bounds() {
     let dex = dex_fixture();
     let parsed = Dex::parse(&dex).expect("dex");
@@ -2049,6 +2091,61 @@ fn test_fast_inspect_and_flags_cache_with_temp_root() {
             );
         }
     }
+}
+
+#[test]
+fn test_inspect_mem_cache_detects_same_size_same_mtime_cache_rewrite() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let cache_root = tmp.path().join("cache");
+    let apk_path = tmp.path().join("cached.apk");
+    let manifest_xml = r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="sample.cache.rewrite"><application/></manifest>"#;
+    let apk = write_zip_stored(&[
+        ("AndroidManifest.xml", manifest_xml.as_bytes()),
+        ("classes.dex", &dex_fixture()),
+    ]);
+    std::fs::write(&apk_path, &apk).expect("write apk");
+
+    // Populate the on-disk and in-memory inspect caches.
+    let first =
+        inspect_apk_path_with_cache(&apk_path, true, Some(&cache_root)).expect("first inspect");
+    let inspect_dir = cache_root.join("shiraz").join("inspect");
+    let cache_files: Vec<_> = std::fs::read_dir(&inspect_dir)
+        .expect("read inspect dir")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .collect();
+    assert_eq!(cache_files.len(), 1);
+    let cache_file = &cache_files[0];
+
+    // Rewrite the cache file in place with a same-length sentinel and restore its
+    // original mtime, so size and mtime are identical to the cached entry. This is
+    // deterministic and does not depend on the filesystem timestamp resolution.
+    let before = std::fs::metadata(cache_file).expect("cache metadata");
+    let original_mtime = before.modified().expect("cache mtime");
+    let raw = std::fs::read_to_string(cache_file).expect("read cache");
+    let mut val: serde_json::Value = serde_json::from_str(&raw).expect("json");
+    let sentinel = "b".repeat(64);
+    assert_ne!(first.apk_sha256, sentinel);
+    val["report"]["apk_sha256"] = serde_json::json!(sentinel);
+    let rewritten = serde_json::to_vec(&val).expect("serialize sentinel");
+    assert_eq!(rewritten.len() as u64, before.len());
+    std::fs::write(cache_file, &rewritten).expect("rewrite cache");
+    std::fs::File::options()
+        .write(true)
+        .open(cache_file)
+        .expect("open cache")
+        .set_modified(original_mtime)
+        .expect("restore mtime");
+    let after = std::fs::metadata(cache_file).expect("cache metadata after");
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after.modified().expect("mtime after"), original_mtime);
+
+    let hit = inspect_apk_path_with_cache(&apk_path, true, Some(&cache_root)).expect("cache hit");
+    assert_eq!(hit.apk_sha256, sentinel);
+
+    // Unchanged cache file: the refreshed in-memory entry is still served.
+    let again = inspect_apk_path_with_cache(&apk_path, true, Some(&cache_root)).expect("again");
+    assert_eq!(again.apk_sha256, sentinel);
 }
 
 #[test]

@@ -954,9 +954,17 @@ impl OpenGL2DRenderer {
             }
         };
 
-        let copy_frag = if is_es { COPY_FRAG_GLES } else { COPY_FRAG_GL33 };
+        let copy_frag = if is_es {
+            COPY_FRAG_GLES
+        } else {
+            COPY_FRAG_GL33
+        };
         let copy_prog = unsafe { compile_program(&gl, tv, copy_frag, is_es, &["a_pos"])? };
-        let blit_frag = if is_es { BLIT_FRAG_GLES } else { BLIT_FRAG_GL33 };
+        let blit_frag = if is_es {
+            BLIT_FRAG_GLES
+        } else {
+            BLIT_FRAG_GL33
+        };
         let blit_prog = unsafe { compile_program(&gl, tv, blit_frag, is_es, &["a_pos"])? };
         let uniforms = |tex_prog| unsafe {
             TexUniforms {
@@ -2165,11 +2173,8 @@ impl OpenGL2DRenderer {
 
             self.gl
                 .uniform_matrix_3_f32_slice(u.matrix.as_ref(), false, &col_major);
-            self.gl.uniform_2_f32(
-                u.viewport.as_ref(),
-                target_w as f32,
-                target_h as f32,
-            );
+            self.gl
+                .uniform_2_f32(u.viewport.as_ref(), target_w as f32, target_h as f32);
             self.gl.uniform_1_f32(
                 u.top_down.as_ref(),
                 if target_is_top_down { 1.0 } else { 0.0 },
@@ -2197,13 +2202,8 @@ impl OpenGL2DRenderer {
                 .uniform_1_f32(u.swap_rb.as_ref(), if swap_rb { 1.0 } else { 0.0 });
             self.gl.uniform_1_f32(u.alpha.as_ref(), alpha);
             self.gl.uniform_1_i32(u.cf_mode.as_ref(), cf_mode);
-            self.gl.uniform_4_f32(
-                u.cf_color.as_ref(),
-                cf_c[0],
-                cf_c[1],
-                cf_c[2],
-                cf_c[3],
-            );
+            self.gl
+                .uniform_4_f32(u.cf_color.as_ref(), cf_c[0], cf_c[1], cf_c[2], cf_c[3]);
 
             if let Some(v) = self.vao {
                 self.gl.bind_vertex_array(Some(v));

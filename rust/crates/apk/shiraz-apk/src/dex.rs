@@ -13,6 +13,11 @@ use crate::manifest::{Manifest, inspect_manifest};
 use crate::zip_bounds::{BoundedZip, MAX_ENTRY, MAX_NATIVE_ENTRY, is_native_so_path};
 
 const FRAMEWORK_PREFIXES: [&str; 4] = ["Landroid/", "Lcom/android/", "Ldalvik/", "Llibcore/"];
+/// D8 stores a debug build's checksum map in one string, over 1 MiB for large apps.
+const MAX_DEX_STRING: usize = 8 * 1024 * 1024;
+/// Total size of the type, prototype, method and field names built from one DEX.
+/// Many references may share one long string, so the file size does not bound them.
+const MAX_DEX_INVENTORY: usize = 128 * 1024 * 1024;
 const ANALYSIS_KIND: &str = "conservative DEX identifier inventory; not call-graph reachability";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +151,7 @@ impl Dex {
         let (str_off, str_count) = Self::table(data, 56, 4)?;
         let capacity = |count| if INVENTORY { count } else { 0 };
         let mut strings = Vec::with_capacity(capacity(str_count));
+        let mut string_bytes = 0;
         for i in 0..str_count {
             let mut pos = Self::u32(data, str_off + i * 4)? as usize;
             let mut terminated = false;
@@ -161,28 +167,42 @@ impl Dex {
             if !terminated {
                 return Err(ApkError::Format("invalid string ULEB128".to_owned()));
             }
-            let search_end = data.len().min(pos.saturating_add(1024 * 1024 + 1));
+            let search_end = data.len().min(pos.saturating_add(MAX_DEX_STRING + 1));
             let Some(rel_nul) = data[pos..search_end].iter().position(|&b| b == 0) else {
                 return Err(ApkError::Format(
                     "unterminated or oversized DEX string".to_owned(),
                 ));
             };
-            if rel_nul > 1024 * 1024 {
+            if rel_nul > MAX_DEX_STRING {
                 return Err(ApkError::Format(
                     "unterminated or oversized DEX string".to_owned(),
                 ));
+            }
+            // Distinct strings cannot overlap, so repeated offsets must not multiply the work.
+            string_bytes += rel_nul;
+            if string_bytes > data.len() {
+                return Err(ApkError::Format("overlapping DEX strings".to_owned()));
             }
             if INVENTORY {
                 strings.push(String::from_utf8_lossy(&data[pos..pos + rel_nul]).into_owned());
             }
         }
 
+        let mut inventory_bytes = 0usize;
+        let mut charge = |size: usize| {
+            inventory_bytes = inventory_bytes.saturating_add(size);
+            if inventory_bytes > MAX_DEX_INVENTORY {
+                return Err(ApkError::Format("oversized DEX inventory".to_owned()));
+            }
+            Ok(())
+        };
         let (type_off, type_count) = Self::table(data, 64, 4)?;
         let mut types = Vec::with_capacity(capacity(type_count));
         for i in 0..type_count {
             let str_idx = Self::u32(data, type_off + i * 4)? as usize;
             Self::index(str_count, str_idx)?;
             if INVENTORY {
+                charge(strings[str_idx].len())?;
                 types.push(strings[str_idx].clone());
             }
         }
@@ -205,11 +225,13 @@ impl Dex {
                     let tidx = usize::from(Self::u16(data, params_off + 4 + j * 2)?);
                     Self::index(type_count, tidx)?;
                     if INVENTORY {
+                        charge(types[tidx].len())?;
                         params.push_str(&types[tidx]);
                     }
                 }
             }
             if INVENTORY {
+                charge(types[ret_idx].len())?;
                 protos.push(format!("({params}){}", types[ret_idx]));
             }
         }
@@ -222,6 +244,7 @@ impl Dex {
             let proto = Self::index(proto_count, usize::from(Self::u16(data, off + 2)?))?;
             let name = Self::index(str_count, Self::u32(data, off + 4)? as usize)?;
             if INVENTORY {
+                charge(types[owner].len() + strings[name].len() + protos[proto].len())?;
                 methods.push(format!(
                     "{}->{}{}",
                     types[owner], strings[name], protos[proto]
@@ -247,6 +270,7 @@ impl Dex {
             let kind = Self::index(type_count, usize::from(Self::u16(data, off + 2)?))?;
             let name = Self::index(str_count, Self::u32(data, off + 4)? as usize)?;
             if INVENTORY {
+                charge(types[owner].len() + strings[name].len() + types[kind].len())?;
                 fields.push(format!(
                     "{}->{}:{}",
                     types[owner], strings[name], types[kind]
@@ -551,6 +575,9 @@ pub fn inspect_apk_bytes(
 static NEXT_INSPECT_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(not(target_arch = "wasm32"))]
+/// In-memory inspect cache key. The last element is the SHA-256 of the cache
+/// file contents: file size and mtime alone cannot detect a same-size rewrite of
+/// the cache file when the filesystem timestamp does not advance between writes.
 type MemInspectKey = (
     std::path::PathBuf,
     std::path::PathBuf,
@@ -559,6 +586,7 @@ type MemInspectKey = (
     i128,
     u64,
     i128,
+    [u8; 32],
 );
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -707,39 +735,44 @@ pub fn inspect_apk_path_with_cache_arc(
         && !cmeta.file_type().is_symlink()
         && let Some(cns) = mtime_nanos(&cmeta)
     {
-        let mem_key = (
-            cp.clone(),
-            resolved.clone(),
-            require_dex,
-            meta.len(),
-            ns,
-            cmeta.len(),
-            cns,
-        );
-        if let Some(hit) = MEM_INSPECT_CACHE
-            .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&mem_key)
-            .cloned()
-        {
-            return Ok(hit);
-        }
-        if let Ok(raw) = std::fs::read(cp)
-            && let Ok(cached) = serde_json::from_slice::<FastInspectCache>(&raw)
-            && cached.size == meta.len()
-            && cached.mtime_ns == ns
-        {
-            let arc = std::sync::Arc::new(cached.report);
-            let mut guard = MEM_INSPECT_CACHE
+        // Read the small cache file before the in-memory lookup so the key can
+        // include its content digest; a stale entry is never served when the
+        // file was rewritten in place with the same size and timestamp.
+        if let Ok(raw) = std::fs::read(cp) {
+            let mem_key = (
+                cp.clone(),
+                resolved.clone(),
+                require_dex,
+                meta.len(),
+                ns,
+                cmeta.len(),
+                cns,
+                <[u8; 32]>::from(Sha256::digest(&raw)),
+            );
+            if let Some(hit) = MEM_INSPECT_CACHE
                 .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
                 .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if guard.len() >= MAX_MEM_INSPECT_ENTRIES {
-                guard.clear();
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&mem_key)
+                .cloned()
+            {
+                return Ok(hit);
             }
-            guard.insert(mem_key, std::sync::Arc::clone(&arc));
-            return Ok(arc);
+            if let Ok(cached) = serde_json::from_slice::<FastInspectCache>(&raw)
+                && cached.size == meta.len()
+                && cached.mtime_ns == ns
+            {
+                let arc = std::sync::Arc::new(cached.report);
+                let mut guard = MEM_INSPECT_CACHE
+                    .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if guard.len() >= MAX_MEM_INSPECT_ENTRIES {
+                    guard.clear();
+                }
+                guard.insert(mem_key, std::sync::Arc::clone(&arc));
+                return Ok(arc);
+            }
         }
     }
 
@@ -762,6 +795,7 @@ pub fn inspect_apk_path_with_cache_arc(
             mtime_ns: ns,
             report: (*report).clone(),
         }) {
+            let digest = <[u8; 32]>::from(Sha256::digest(&bytes));
             let stem = cp.file_stem().and_then(|s| s.to_str()).unwrap_or("inspect");
             let seq = NEXT_INSPECT_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let tmp = cp.with_file_name(format!(".{stem}.tmp.{}.{seq}", std::process::id()));
@@ -780,7 +814,7 @@ pub fn inspect_apk_path_with_cache_arc(
                     guard.clear();
                 }
                 guard.insert(
-                    (cp, resolved, require_dex, sz, ns, cmeta.len(), cns),
+                    (cp, resolved, require_dex, sz, ns, cmeta.len(), cns, digest),
                     std::sync::Arc::clone(&report),
                 );
             }

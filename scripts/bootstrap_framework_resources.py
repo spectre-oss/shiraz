@@ -26,6 +26,9 @@ URL = (
     + '/core/res.tar.gz'
 )
 CONTENT_SHA256 = '4160c9accff68d789228c201dbc4fc9c2ea2e437b7600413eb4aeab9bb3941ae'
+# Material dynamic color reads this API 31 palette directly; the pinned 8.1 tree lacks it.
+API31_COLORS = ROOT / 'config/framework-api31-colors.xml'
+API31_COMMIT = 'cebf5c06997b64f4e47a1611edb5f97044509d76'  # android-12.0.0_r1
 LICENSE_SHA256 = 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
 
 
@@ -136,6 +139,7 @@ def main():
     files = source_files(archive)
     if source_content_sha256(files) != CONTENT_SHA256:
         raise ValueError('framework source content checksum mismatch')
+    files['res/values/shiraz_api31_colors.xml'] = API31_COLORS.read_bytes()
     index = ResourceIndex(files)
     source_count = len(index.nodes)
     if not args.seed:
@@ -205,6 +209,12 @@ def main():
         'commit': COMMIT,
         'source_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
         'source_content_sha256': CONTENT_SHA256,
+        'additional_sources': {
+            'res/values/shiraz_api31_colors.xml': {
+                'repository_path': API31_COLORS.relative_to(ROOT).as_posix(),
+                'commit': API31_COMMIT,
+            }
+        },
         'aapt2_sha256': compiler_provenance.get(
             'archive_sha256', compiler_provenance['binary_sha256']
         ),

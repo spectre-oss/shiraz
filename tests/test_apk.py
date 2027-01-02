@@ -104,6 +104,32 @@ class ApkTests(unittest.TestCase):
         with self.assertRaisesRegex(FormatError, 'unsafe'):
             inspect_apk(self.apk({'../escape': b'x'}))
 
+    def test_string_limit_accepts_debug_checksum_maps(self):
+        def with_string(size):
+            data = bytearray(dex_fixture())
+            offset = len(data)
+            data += b'\0' + b'~' * size + b'\0'
+            struct.pack_into('<I', data, 32, len(data))
+            struct.pack_into('<I', data, 112 + 4 * 4, offset)
+            return bytes(data)
+
+        limit = 8 * 1024 * 1024
+        for size in (1_234_491, limit):
+            self.assertEqual(len(Dex(with_string(size)).strings[4]), size)
+        with self.assertRaisesRegex(FormatError, 'oversized DEX string'):
+            Dex(with_string(limit + 1))
+        repeated = bytearray(with_string(1024))
+        repeated[112 : 112 + 4 * 4] = repeated[112 + 4 * 4 : 112 + 5 * 4] * 4
+        with self.assertRaisesRegex(FormatError, 'overlapping DEX strings'):
+            Dex(bytes(repeated))
+        # Many type references to one long string must not multiply its copies.
+        shared = bytearray(with_string(limit))
+        struct.pack_into('<II', shared, 64, 17, len(shared))
+        shared += struct.pack('<I', 4) * 17
+        struct.pack_into('<I', shared, 32, len(shared))
+        with self.assertRaisesRegex(FormatError, 'oversized DEX inventory'):
+            Dex(bytes(shared))
+
     def test_missing_dex(self):
         with zipfile.ZipFile(self.path, 'w') as z:
             z.writestr('AndroidManifest.xml', b'<manifest package="sample.app"/>')
